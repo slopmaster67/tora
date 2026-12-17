@@ -7806,6 +7806,25 @@ function cartStop(){
 const CART_KEYS=['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
 cart.forced={}   // test aid: press() keys that stay down regardless of the real keyboard
 const cartSeat={drive(keys){for(const c of CART_KEYS)cart.keys[c]=!!(keys[c]||cart.forced[c])}}
+// Head bob (Mario Kart style): the head is on a spring that lags the car's acceleration, so it nods back when the car speeds up, rolls
+// away from a turn, dips over bumps and wobbles for a moment after. Numbers are in HEADBOB, one place to tune.
+const HEADBOB={freq:5.2,damping:.32,pitch:.028,roll:.04,bounce:.0045,steerLook:.28,maxPitch:.35,maxRoll:.4,maxBounce:.12}
+function cartHead(c,dt){
+ const b=c.body,k=cart.head||(cart.head={prev:null,s:[0,0,0],v:[0,0,0]})
+ const q=c.root.quaternion.clone().invert(),lv=new V(b.velocity.x,b.velocity.y,b.velocity.z).applyQuaternion(q)   // velocity in the car's own axes: x left, y up, z forward
+ if(k.prev&&dt>0){
+  const H=HEADBOB,w=2*Math.PI*H.freq,z=H.damping,a=[(lv.x-k.prev.x)/dt,(lv.y-k.prev.y)/dt,(lv.z-k.prev.z)/dt].map(x=>Math.max(-40,Math.min(40,x)))
+  const sub=Math.max(1,Math.ceil(dt/.008)),h=dt/sub
+  for(let n=0;n<sub;n++)for(let i=0;i<3;i++){const acc=-a[i]*.06   // target offset: the head hangs back from the acceleration
+   k.v[i]+=(w*w*(acc-k.s[i])-2*z*w*k.v[i])*h;k.s[i]+=k.v[i]*h}
+ }
+ k.prev=lv
+ const H=HEADBOB,cl=(x,m)=>Math.max(-m,Math.min(m,x))
+ head.rotation.x+=cl(-k.s[2]*H.pitch*60,H.maxPitch)          // speeding up: head back
+ head.rotation.z+=cl(-k.s[0]*H.roll*60,H.maxRoll)             // turning left: head rolls right
+ head.position.y+=cl(k.s[1]*H.bounce*60,H.maxBounce)          // bumps: head dips and rises
+ head.rotation.y+=cart.steer*H.steerLook                       // looks into the turn
+}
 function cartTrickReset(){cart.trick={air:0,flying:false,pitch:0,roll:0,yaw:0,chain:0,lastLand:-99,score:0,best:0,text:'',textAt:-99,clock:0,landed:[]}}
 function cartHud(on){
  let el=document.getElementById('cartHud')
@@ -7895,6 +7914,8 @@ function cartFrame(dt,headless=false){
  if(!cart.noToro){
   // Seated: smaller (sitScale in the car's row), in the seat, facing along the car and leaning with it.
   const seat=c.root.localToWorld(new V(...d.seatAt[0]));player.position.copy(seat);player.position.y-=altitude;player.quaternion.copy(c.root.quaternion);player.scale.setScalar(d.sitScale||.7)
+  vy=0   // the Toro's own step thinks it is falling off the seat; its fall speed tilted the head forward
+  cartHead(c,dt)
  }
  cart.speed=speed;cart.heading=new V(fwd.x,0,fwd.z).normalize();cart.dt=dt
 }
