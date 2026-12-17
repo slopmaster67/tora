@@ -48,8 +48,9 @@ input,select{max-width:60%;font:inherit;accent-color:#4265df;border:2px solid #2
 </style>
 <style>
  #meters,#prompt{position:fixed;pointer-events:none;transform:translate(-50%,-100%);z-index:2}
- #meters{width:43px;height:43px;fill:none;stroke-width:2.6;stroke-linecap:round;filter:drop-shadow(0 1px 1px #22334c88);transition:opacity .2s}
- #meters circle{transition:stroke-dashoffset .12s linear,stroke .2s}
+ .meters{position:fixed;pointer-events:none;transform:translate(-50%,-100%);z-index:2;width:50px;height:50px;fill:none;stroke-width:6;stroke-linecap:butt;transition:opacity .2s}
+ .meters circle{transition:stroke-dashoffset .12s linear,stroke .2s}
+ .meters .track{stroke:#ffffff26}.meters .energy{stroke:#fff4dc}.meters .balance{stroke:#7cc8ff}.meters .notch{stroke:#fff}
  #prompt{background:#fffff5;text-align:center;font-size:15px;border-radius:9px;padding:4px 8px}
  body.live header,body.live nav,body.live #status:not(.finished){display:none}
  </style>
@@ -81,10 +82,10 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 #panel #reefTrips button{background:#aff3e0;font-size:12px}
 #help,#status{padding:8px 13px;font-weight:800}
 #help:before,#status:before{content:"";display:inline-block;width:24px;height:12px;background:var(--check);margin-right:9px}
-#meters{filter:drop-shadow(1px 1px 0 #121027)}
 @media(max-width:600px){#panel h2{font-size:17px}#panel h2:after{width:32px}#panel .row button{font-size:12px}#help{white-space:normal;width:80%}}
 </style>
- <svg id="meters" viewBox="0 0 48 48" style="opacity:0"><g transform="rotate(-90 24 24)" stroke="#ffffff2e"><circle cx="24" cy="24" r="19"/><circle cx="24" cy="24" r="13.5"/><circle id="energy" cx="24" cy="24" r="19" pathLength="100" stroke-dasharray="100" stroke="#fff4dc"/><circle id="balance" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="100" stroke="#7cc8ff"/><circle id="notch" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="1.6 98.4" stroke-dashoffset="-49.2" stroke="#121027" stroke-linecap="butt"/></g></svg>
+ <!-- Two flat rings touching: stamina outside, balance inside; white notch at half balance (the crack point). -->
+ <svg id="meters" class="meters" viewBox="0 0 48 48" style="opacity:0"><g transform="rotate(-90 24 24)"><circle class="track" cx="24" cy="24" r="19.5"/><circle class="track" cx="24" cy="24" r="13.5"/><circle class="energy" cx="24" cy="24" r="19.5" pathLength="100" stroke-dasharray="100"/><circle class="balance" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="100"/><circle class="notch" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="1.4 98.6" stroke-dashoffset="-49.3"/></g></svg>
  <kbd id="prompt" hidden>E</kbd>
  <div id="status" hidden></div><div id="help">Click island to play &nbsp; · &nbsp; Esc for controls and rooms</div>
 <style>
@@ -1203,7 +1204,10 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   }
  }
  const pack=b=>[...b.position.toArray(),...b.quaternion.toArray()].map(n=>Math.round(n*1000)/1000)
- return {bowl:bowl?bowlShape:null,gravityScale,advance,blocked,grabs,struggle,equip,bombs,shots,ledges,platform,extra,radius,baseRadius,meter,world,ball,blocks,teams,fruit,items,scores,stock,players,mass,tick,leave,action,events,holding,gear,drops,
+ // A launched body slamming into a wall: a mini hit. Balance damage that never breaks by itself (the next real hit
+ // does), and it holds off balance recovery like a hit.
+ function wallBump(id,amount){const m=meter(id);m.balance=Math.min(BALANCE.max-1,Math.max(m.balance,m.balance+amount));m.lastHit=clock}
+ return {wallBump,bowl:bowl?bowlShape:null,gravityScale,advance,blocked,grabs,struggle,equip,bombs,shots,ledges,platform,extra,radius,baseRadius,meter,world,ball,blocks,teams,fruit,items,scores,stock,players,mass,tick,leave,action,events,holding,gear,drops,
  snapshot:()=>({grabs:[...grabs].map(([a,b])=>[a,b,Math.round((struggle.get(b)||0)*100)/100]),bombs,shots:[...shots.values()],stats:Object.fromEntries(stats),carriers:fruit.map(b=>b.carrier??-1),drops,items:[...items,...blocks].map(pack),types:blocks.map(b=>[b.team,b.spikes]),scores,stock,holding:[...holding.keys()],events:events.splice(0)})}
 }
 // Body proportions: width, height and depth (cfg[0..2]) may differ by at most BODY_RATIO (largest / smallest),
@@ -5555,9 +5559,17 @@ function climbPose(dt){
  }
 }
 
-function ragWalls(world,parts,origin){
+// Launched bodies bounce off pillars and walls (lively, so they come back for a wall combo). A slam of 6+ m/s is a
+// mini hit: balance damage by speed (offline: the local sim; online the host owns balance, so only the effect shows).
+const LAUNCH_CAP=19
+function wallHit(id,speed){
+ if(localMode&&id!=null)sim.wallBump(id,12+speed*1.6)
+ const d=trainees.get(id);if(d)d.until=max(d.until,t+.5)
+ tone(220,70,.12,.07)
+}
+function ragWalls(world,parts,origin,id){
  const rubber=new C.Material(),wallMat=new C.Material()
- world.addContactMaterial(new C.ContactMaterial(rubber,wallMat,{friction:.09,restitution:.64}))
+ world.addContactMaterial(new C.ContactMaterial(rubber,wallMat,{friction:.09,restitution:.82}))
  for(const b of parts)b.material=rubber
  let last=-1
  for(const slab of sim.ledges){
@@ -5570,7 +5582,7 @@ function ragWalls(world,parts,origin){
    last=t
    const b=e.body.position
    ringAt(new V(b.x,b.y,b.z),min(2.3,speed*.1),0xffe7a6,false)
-   swish(min(.85,speed*.033),0,true);tone(134,39,.14,.085)
+   swish(min(.85,speed*.033),0,true);tone(134,39,.14,.085);wallHit(id,speed)
   })
   world.addBody(wall)
  }
@@ -5582,6 +5594,7 @@ function knock(x,z,hard,counter=false,broken=false,lift=0,source){
  rigDrive.collide(x,z,hard?1:.78);pullUp=null;hitTime=t;vel.add(new V(x,0,z)).clampLength(0,19)
  surgeUntil=t+.19;clearStop();if(!hard){if(lift){vy=lift;player.position.y=max(.01,player.position.y);jumpAt=t-.1;flight=.3}return}
  resetWall();resetGear();attack='';hover=false;charging=throwStart=-1;vy=0;clearStop()
+ {const k=min(1,LAUNCH_CAP/(Math.hypot(x,z)||1));x*=k;z*=k}
  const world=new C.World({gravity:new C.Vec3(0,-23,0)})
  const floor=new C.Body({mass:0,shape:new C.Plane()});floor.quaternion.setFromEuler(-PI/2,0,0);world.addBody(floor)
  floor.position.y=ground(player.position.x,player.position.z)
@@ -5604,7 +5617,7 @@ function knock(x,z,hard,counter=false,broken=false,lift=0,source){
   const joint=pieces[0].position.vadd(v.scale(.53))
   world.addConstraint(new C.PointToPointConstraint(pieces[0],pieces[0].pointToLocalFrame(joint),b,b.pointToLocalFrame(joint),180))
  }
- ragWalls(world,pieces,player.position)
+ ragWalls(world,pieces,player.position,myId)
  recovery=null;altitude=0;rag={world,pieces,parts,neck,floor,duration:broken?2.8:1.08}
 }
 let recovery=null,bonkAt=-10
@@ -5656,6 +5669,7 @@ function tumble(dt){
 function launchDummy(x,z,lift,hard,broken,id=99){
  const d=trainees.get(id)
  if(!d)return
+ {const k=min(1,LAUNCH_CAP/(Math.hypot(x,z)||1));x*=k;z*=k}
  if(d.world){
   for(const b of d.parts)b.velocity.set(x*.8,Math.min(13,lift||3),z*.8)
   d.until=t+(broken?2.8:hard?1.08:.56);return
@@ -5672,7 +5686,7 @@ function launchDummy(x,z,lift,hard,broken,id=99){
   const joint=parts[0].position.vadd(b.position.vsub(parts[0].position).scale(.52))
   world.addConstraint(new C.PointToPointConstraint(parts[0],parts[0].pointToLocalFrame(joint),b,b.pointToLocalFrame(joint),180))
  }
- ragWalls(world,parts,d.q)
+ ragWalls(world,parts,d.q,id)
  Object.assign(d,{world,parts,floor,until:t+(broken?2.8:hard?1.08:.56)})
 }
 
@@ -8067,19 +8081,35 @@ function screenAnchor(el,v){
  v.project(camera);el.hidden=v.z>1||v.z< -1
  el.style.left=(v.x+1)*50+'%';el.style.top=(1-v.y)*50+'%'
 }
+// Stamina (outer, 0..125): one calm colour, coral when low or exhausted. Balance (inner): empties as balance damage
+// builds (0..200), blue, coral past
+// the crack (the white notch at half). Hidden when stamina is full and balance empty.
+function paintMeter(el,m){
+ const f=m.energy/125,e=el.querySelector('.energy'),b=el.querySelector('.balance')
+ el.style.opacity=f>=.999&&!m.balance?0:.95
+ e.style.stroke=m.fatigue||f<.25?'#ff7a5c':'#fff4dc';e.style.strokeDashoffset=100*(1-f)
+ b.style.strokeDashoffset=m.balance/2;b.style.stroke=m.balance>=100?'#ff7a5c':'#7cc8ff'
+}
+// The same meter over every practice dummy / zombie / attacker, so you can see what your hits do.
+const traineeMeters=new Map()
+function displayTraineeMeters(){
+ for(const [id,el] of traineeMeters)if(!trainees.has(id)||!localMode){el.remove();traineeMeters.delete(id)}
+ if(!localMode)return
+ for(const [id,d] of trainees){
+  let el=traineeMeters.get(id)
+  if(!el){el=$('#meters').cloneNode(true);el.removeAttribute('id');document.body.appendChild(el);traineeMeters.set(id,el)}
+  el.style.display=editing||paused?'none':'block';if(editing||paused)continue
+  paintMeter(el,sim.meter(id))
+  screenAnchor(el,d.nodes[1].localToWorld(new V(0,1.04,0)))
+ }
+}
 function displayMeters(){
+ displayTraineeMeters()
  document.body.classList.toggle('live',!!(active&&!paused))
  $('#status').classList.toggle('finished',!!finish)
  const ui=$('#meters');ui.style.display=editing||paused?'none':'block'
  if(editing||paused)return
- const m=meterNow(),f=m.energy/125
- ui.style.opacity=f>=.999&&!m.balance?0:.91
- // Stamina: one calm colour, coral only when low or exhausted.
- $('#energy').style.stroke=m.fatigue||f<.25?'#ff7a5c':'#fff4dc'
- $('#energy').style.strokeDashoffset=100*(1-f)
- // Balance: 0..200 on one ring, notch at the crack point; past the crack the ring turns coral.
- $('#balance').style.strokeDashoffset=m.balance/2
- $('#balance').style.stroke=m.balance>=100?'#ff7a5c':'#7cc8ff'
+ paintMeter(ui,meterNow())
  const v=head.localToWorld(new V(0,1.04,0))
  if(owner===myId)v.y+=1.22
  screenAnchor(ui,v)
