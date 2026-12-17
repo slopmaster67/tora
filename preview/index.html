@@ -2792,10 +2792,10 @@ function createInk(T,renderer,night){
  const temporal=new T.Scene()
  const pass=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
  const material=new T.ShaderMaterial({
-  uniforms:{grove:{value:0},beams:{value:null},eyeY:{value:0},camBasis:{value:new T.Matrix3()},seaTime:{value:0},radiance:{value:null},lightPixel:{value:new T.Vector2()},prev:{value:new T.Matrix4()},proj:{value:new T.Matrix4()},bounce:{value:true},blur:{value:0},paint:{value:target.texture},depthMap:{value:target.depthTexture},pixel:{value:new T.Vector2()},clip:{value:new T.Vector2()}},
+  uniforms:{aoDebug:{value:0},grove:{value:0},beams:{value:null},eyeY:{value:0},camBasis:{value:new T.Matrix3()},seaTime:{value:0},radiance:{value:null},lightPixel:{value:new T.Vector2()},prev:{value:new T.Matrix4()},proj:{value:new T.Matrix4()},bounce:{value:true},blur:{value:0},paint:{value:target.texture},depthMap:{value:target.depthTexture},pixel:{value:new T.Vector2()},clip:{value:new T.Vector2()}},
   depthTest:false,depthWrite:false,
   vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-  fragmentShader:`uniform float grove,eyeY,seaTime;uniform mat3 camBasis;uniform sampler2D paint,depthMap,radiance,beams;uniform vec2 lightPixel;uniform mat4 prev,proj;uniform bool bounce;uniform float blur;uniform vec2 pixel,clip;varying vec2 v;
+  fragmentShader:`uniform float grove,eyeY,seaTime;uniform mat3 camBasis;uniform sampler2D paint,depthMap,radiance,beams;uniform vec2 lightPixel;uniform mat4 prev,proj;uniform bool bounce;uniform float blur,aoDebug;uniform vec2 pixel,clip;varying vec2 v;
   float z(vec2 uv){
    float d=texture2D(depthMap,uv).x;
    return clip.x/(1.-d*(1.-clip.x/clip.y));
@@ -2819,6 +2819,7 @@ function createInk(T,renderer,night){
     float weight=1.-smoothstep(38.,72.,center);
     color*=1.-min(.6,.85*light.a)*weight*(1.-meadowMask);   // GTAO occlusion (radiance.js)
     color+=light.rgb*(.17+.39*color)*weight*(1.-meadowMask);
+    if(aoDebug>.5)color=mix(color,vec3(1.-light.a),1.-meadowMask);   // debug: toroGpu.ao(true) shows the occlusion as grey (white = open)
    }
    if(blur>.001&&meadowMask<.01){
     vec4 last=prev*vec4(2.*v-1.,2.*texture2D(depthMap,v).x-1.,1.);
@@ -2962,6 +2963,7 @@ function createInk(T,renderer,night){
  window.toroGpu={
   on:()=>{gpu.on=true;gpu.ms={};return timerExt?'timing on':'this browser has no GPU timer (EXT_disjoint_timer_query_webgl2)'},
   off:()=>{gpu.on=false;return 'off'},
+  ao:(on=true)=>{material.uniforms.aoDebug.value=on?1:0;return on?'AO view on':'AO view off'},
   report:()=>{let sum=0;const rows=Object.entries(gpu.ms).map(([k,v])=>{sum+=v.avg;return k.padEnd(14)+v.avg.toFixed(2)+' ms avg   '+v.max.toFixed(2)+' ms peak   ('+v.n+' samples)'});return rows.join('\n')+'\nTOTAL '+sum.toFixed(2)+' ms'}
  }
  const draw=(scene,camera,quality,lights)=>{
