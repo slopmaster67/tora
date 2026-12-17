@@ -10033,10 +10033,6 @@ function limboMenuFrame(){
   limbo.ray.setFromCamera(limbo.mouse,limbo.live?camera:limbo.cam)
   const hit=limbo.ray.intersectObjects(all.filter(p=>p.mesh.visible&&!p.closing).map(p=>p.box),false)[0]
   hover=hit?hit.object.userData.panel:null
-  // RESUME pulls the camera back, which slides the box out from under a still pointer: keep it pointed at while the
-  // pointer stays where it was and nothing else is under it.
-  if(hover?.click===limboExit)limbo.pullMouse=limbo.mouse.clone()
-  else if(!hover&&limbo.hover?.click===limboExit&&limbo.pullMouse?.distanceTo(limbo.mouse)<.04)hover=limbo.hover
  }
  if(hover!==limbo.hover&&hover)pauseSoundHover()
  limbo.hover=hover;canvas.style.cursor=hover?'pointer':''
@@ -10112,13 +10108,14 @@ function limboStage(){
  limbo.hand=[gearTwin(player,fig,sides[0].hand),gearTwin(player,fig,sides[1].hand)]
  limbo.held=[];limbo.leaving=null;limbo.pending=null;limbo.current=limbo.shown=equipped();limboHold(limbo.current,false)
  s.add(fig);fig.updateMatrixWorld(true)
- // Start view = the island camera's view of the Toro, carried over; menu view = a level three-quarter view of the body.
+ // Start view = the island camera's view of the Toro, carried over. Menu view = in front of the Toro wherever you came
+ // from: a random spot in a 40 degree cone round the way it faces, sometimes a bit above the body, sometimes a bit below.
  const worldFeet=player.position.clone().setY(player.position.y+altitude)
  limbo.from={pos:camera.position.clone().sub(worldFeet).add(fig.position),quat:camera.quaternion.clone(),fov:camera.fov}
  const box=new T.Box3().setFromObject(fig),centre=box.getCenter(new V),s3=max(.6,(box.max.y-box.min.y)/1.75)
- const flat=new V().subVectors(limbo.from.pos,centre).setY(0);if(flat.lengthSq()<.01)flat.set(0,0,1);flat.normalize()
- const side=flat.clone().applyAxisAngle(new V(0,1,0),-.42)
- limbo.menuView={centre,s:s3,pos:centre.clone().addScaledVector(side,3.7*s3).add(new V(0,.32*s3,0))}
+ const flat=fig.getWorldDirection(new V).setY(0);if(flat.lengthSq()<.01)flat.set(0,0,1);flat.normalize()   // the way the Toro faces (+z)
+ const side=flat.clone().applyAxisAngle(new V(0,1,0),(Math.random()*2-1)*20*PI/180),lift=(Math.random()*.75-.2)*s3
+ limbo.menuView={centre,s:s3,pos:centre.clone().addScaledVector(side,3.7*s3).add(new V(0,lift,0))}
  limbo.cam.position.copy(limbo.from.pos);limbo.cam.quaternion.copy(limbo.from.quat)
  limboMenuPlace()
 }
@@ -10309,22 +10306,16 @@ function limboCamera(dt){
  // A slow orbit round the Toro, 5 degrees each way (about 16 s a swing); the boxes stay put in the world, so they slide.
  const orbit=5*PI/180*sin(now*.39),up=new V(0,1,0)
  menuPos.sub(v.centre).applyAxisAngle(up,orbit).add(v.centre);menuLook.sub(v.centre).applyAxisAngle(up,orbit).add(v.centre)
- // While the weapon list is open the camera pans sideways (no zoom) over to the hand's side, easing in and out.
- limbo.pan+=((limbo.listOpen&&limbo.state==='meadow'?1:0)-limbo.pan)*(1-exp(-dt*5))
- if(limbo.hand[0]){
-  const side=Math.sign(limbo.hand[0].getWorldPosition(new V).sub(v.centre).dot(right))||-1
-  const shift=right.clone().multiplyScalar(side*.5*v.s*ease(limbo.pan))
-  menuPos.add(shift);menuLook.add(shift)
+ // While the weapon list is open the camera swings round towards the Toro's weapon hand (up to 40 degrees, never past
+ // it) and looks a little towards it, so the weapon in the hand shows clearly; it eases back when the list closes.
+ limbo.pan+=((limbo.listOpen&&limbo.state==='meadow'?1:0)-limbo.pan)*(1-exp(-dt*4))
+ if(limbo.hand[0]&&limbo.pan>.001){
+  const hand=limbo.hand[0].getWorldPosition(new V),c=menuPos.clone().sub(v.centre).setY(0),h=hand.clone().sub(v.centre).setY(0)
+  const turn=Math.sign(c.clone().cross(h).y)*min(40*PI/180,c.angleTo(h))*ease(limbo.pan)
+  menuPos.sub(v.centre).applyAxisAngle(up,turn).add(v.centre)
+  menuLook.sub(v.centre).applyAxisAngle(up,turn).add(v.centre).lerp(hand,.45*ease(limbo.pan))
  }
- // Pointing at RESUME starts to pull you out: the camera creeps back and up away from the Toro and the view widens, in
-// small uneven tugs, as if something is dragging you off; let go and it springs back into place.
- const pulling=limbo.state==='meadow'&&limbo.hover?.click===limboExit
- limbo.tugT=pulling?(limbo.tugT||0)+dt:0
- const want=pulling?min(1,limbo.tugT/1.4)*(1+.12*sin(now*7.3)*sin(now*3.1)):0
- limbo.tugV=(limbo.tugV||0)+((want-(limbo.tug||0))*120-(limbo.tugV||0)*16)*dt;limbo.tug=(limbo.tug||0)+limbo.tugV*dt
- const tug=max(0,limbo.tug)
- menuPos.add(menuPos.clone().sub(v.centre).setY(0).setLength(1.3*v.s*tug)).add(new V(0,.35*v.s*tug,0))
- cam.position.copy(menuPos);cam.lookAt(menuLook);cam.fov=46+9*tug
+ cam.position.copy(menuPos);cam.lookAt(menuLook);cam.fov=46
  // Glide between the carried-over island view and the menu view.
  const g=limbo.state==='in'?0:limbo.state==='meadow'?ease(min(1,limbo.t/LIMBO_GLIDE)):limbo.state==='back'?1-ease(min(1,limbo.t/(LIMBO_GLIDE*.8))):0
  if(g<1){const f=limbo.from;cam.position.lerpVectors(f.pos,cam.position,g);cam.quaternion.slerpQuaternions(f.quat,cam.quaternion.clone(),g);cam.fov=f.fov+(cam.fov-f.fov)*g}
