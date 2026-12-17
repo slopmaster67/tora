@@ -7800,7 +7800,7 @@ function cartStart(name='pickup'){
 function cartStop(){
  if(!cart.on)return
  if(cart.oldScale)player.scale.copy(cart.oldScale)
- cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;seatedIn=null;cart.keys={};cart.car=null;cart.world=null;cart.cam=null;cartHud(false)
+ cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.ejected=false;cart.pv=null;seatedIn=null;cart.keys={};cart.car=null;cart.world=null;cart.cam=null;cartHud(false)
 }
 // Keys come from the game's seat hook (input.js): while seatedIn is set the game's key map is the car's, the Toro does not act on them.
 const CART_KEYS=['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
@@ -7824,6 +7824,46 @@ function cartHead(c,dt){
  head.rotation.z+=cl(-k.s[0]*H.roll*60,H.maxRoll)             // turning left: head rolls right
  head.position.y+=cl(k.s[1]*H.bounce*60,H.maxBounce)          // bumps: head dips and rises
  head.rotation.y+=cart.steer*H.steerLook                       // looks into the turn
+}
+// Braking and crashing (owner: hard braking rolls the car hard forward, sometimes flips it; a hard crash throws the Toro out of the car with the
+// speed it had before the crash). One place to tune:
+const CRASH={diveGain:.09,          // extra nose-down spin per m/s of braking deceleration (weight moving to the front wheels), on top of the suspension
+ diveMax:3.2,                       // the spin braking alone can add, rad/s: this is where a very hard stop can tip the car onto its nose
+ hitDrop:7,hitAccel:220,            // a crash is a loss of forward speed of at least hitDrop m/s at hitAccel m/s^2 or more (braking is about 12-60)
+ flipGain:.34,                      // nose-down spin added per m/s lost in a crash, rad/s
+ ejectDrop:14,                      // forward speed lost in a crash that throws the Toro out
+ ejectLift:3.5,                     // the Toro is thrown this much upward as well, m/s
+ reseatAfter:3.2}                   // seconds before the car is put back on the grid with the Toro in it
+function cartImpact(c,dt,fwd){
+ const b=c.body,vn=b.velocity,pv=cart.pv,q=new T.Quaternion(b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w)
+ const right=new V(1,0,0).applyQuaternion(q),H=CRASH
+ if(pv&&dt>0){
+  const drop=(pv.x-vn.x)*fwd.x+(pv.z-vn.z)*fwd.z,accel=drop/Math.max(dt,1/120),braking=cart.keys.KeyS||cart.keys.Space
+  if(braking&&accel>2&&accel<H.hitAccel&&pv.speed>3){      // hard braking: nose dives (and can tip over at speed)
+   const w=b.angularVelocity,along=w.x*right.x+w.y*right.y+w.z*right.z,add=Math.min(accel*H.diveGain*dt,Math.max(0,H.diveMax-along))
+   w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add
+  }
+  if(drop>H.hitDrop&&accel>=H.hitAccel&&!cart.ejected){    // crash: the rear keeps going, the nose goes down
+   const w=b.angularVelocity,add=Math.min(drop*H.flipGain,9)
+   w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add;cart.lastCrash={drop:+drop.toFixed(1),accel:Math.round(accel)}
+   if(drop>=H.ejectDrop&&!cart.noToro)cartEject(c,pv)
+  }
+ }
+ cart.pv={x:vn.x,y:vn.y,z:vn.z,speed:Math.hypot(vn.x,vn.z)}
+ if(cart.ejected&&(cart.clock=(cart.clock||0)+dt)-cart.ejectAt>H.reseatAfter)cartReseat(c)
+}
+// The Toro leaves the car with the car's velocity from just before the hit and is the game's own Toro again (walk, fall, land) until the car is reset.
+function cartEject(c,pv){
+ cart.ejected=true;cart.ejectAt=cart.clock||0;cart.clock=cart.ejectAt
+ const seat=c.root.localToWorld(new V(...c.def.seatAt[0]));player.position.copy(seat);player.position.y-=altitude-.3
+ player.scale.copy(cart.oldScale);player.quaternion.identity();player.rotation.y=Math.atan2(pv.x,pv.z)
+ vel.set(pv.x,0,pv.z);vy=Math.max(pv.y,0)+CRASH.ejectLift
+ seatedIn=null;cart.keys={};cart.head=null
+}
+function cartReseat(c){
+ const d=c.def,b=c.body;cart.ejected=false;cart.clock=0
+ b.position.set(cartAt.x,cartAt.y+d.wheelRadius+d.rest+.5,cartAt.z-82);b.quaternion.set(0,0,0,1);b.velocity.set(0,0,0);b.angularVelocity.set(0,0,0)
+ vel.set(0,0,0);vy=0;seatedIn=cartSeat;cart.snap=true;cart.pv=null
 }
 function cartTrickReset(){cart.trick={air:0,flying:false,pitch:0,roll:0,yaw:0,chain:0,lastLand:-99,score:0,best:0,text:'',textAt:-99,clock:0,landed:[]}}
 function cartHud(on){
@@ -7900,6 +7940,7 @@ function cartFrame(dt,headless=false){
  const trickKey=k.ArrowUp||k.ArrowDown||k.ArrowLeft||k.ArrowRight||k.KeyQ||k.KeyE
  body.angularDamping=v.wheelInfos.some(w=>w.isInContact)?d.groundSpin:trickKey?d.airSpin*.4:TRICKS.idleDamping
  cart.world.step(1/60,dt,4)
+ cartImpact(c,dt,fwd)
  cartTricks(dt)
  if(headless){cart.speed=speed;return}
  cartTrickDraw()
@@ -7911,7 +7952,7 @@ function cartFrame(dt,headless=false){
   wm.quaternion.copy(c.root.quaternion).invert().multiply(new T.Quaternion(t.quaternion.x,t.quaternion.y,t.quaternion.z,t.quaternion.w))
  })
   // The game's own Toro sits in the driver's seat (placed after the game's step each frame).
- if(!cart.noToro){
+ if(!cart.noToro&&!cart.ejected){
   // Seated: smaller (sitScale in the car's row), in the seat, facing along the car and leaning with it.
   const seat=c.root.localToWorld(new V(...d.seatAt[0]));player.position.copy(seat);player.position.y-=altitude;player.quaternion.copy(c.root.quaternion);player.scale.setScalar(d.sitScale||.7)
   vy=0   // the Toro's own step thinks it is falling off the seat; its fall speed tilted the head forward
@@ -7921,7 +7962,7 @@ function cartFrame(dt,headless=false){
 }
 // Chase camera, called by render() after the game's own camera is placed: behind and above the direction the truck is travelling, eased.
 function cartCamera(){
- if(!cart.on||!cart.heading)return
+ if(!cart.on||!cart.heading||cart.ejected)return
  if(cart.look){camera.position.copy(cart.look.p);camera.lookAt(cart.look.t);return}
  const p=cart.car.root.position,want=p.clone().addScaledVector(cart.heading,-8.5);want.y=p.y+3.4
  // render() puts the camera back on the island every frame, so the eased position is kept here and copied in.
@@ -7948,7 +7989,7 @@ function cartHeight(x,z){const r=new C.RaycastResult();cart.world.raycastClosest
 function cartDbg(){const c=cart.car,b=c.body,q=b.quaternion,e=new T.Euler().setFromQuaternion(new T.Quaternion(q.x,q.y,q.z,q.w),'YXZ');const hits=cart.world.contacts.filter(k=>k.bi===b||k.bj===b).map(k=>{const o=k.bi===b?k.bj:k.bi;return [+(o.position.x-cartAt.x).toFixed(1),+(o.position.y-cartAt.y).toFixed(1),+(o.position.z-cartAt.z).toFixed(1)].join('/')});return {pos:[b.position.x-cartAt.x,b.position.y-cartAt.y,b.position.z-cartAt.z].map(n=>+n.toFixed(2)),hits,pitch:+e.x.toFixed(2),roll:+e.z.toFixed(2),yaw:+e.y.toFixed(2),vel:[b.velocity.x,b.velocity.y,b.velocity.z].map(n=>+n.toFixed(1)),wheels:c.vehicle.wheelInfos.map(w=>({hit:w.isInContact,len:+w.suspensionLength.toFixed(2),force:Math.round(w.suspensionForce),eng:w.engineForce,slip:+(w.skidInfo||0).toFixed(2)}))}}
 // bodies(z0,z1) lists the static pieces whose centre is in that z range of the arena: centre, half sizes, tilt.
 function cartBodies(z0,z1){return cart.world.bodies.filter(b=>b.mass===0&&b.shapes[0]instanceof C.Box&&b.position.z-cartAt.z>=z0&&b.position.z-cartAt.z<=z1).map(b=>{const h=b.shapes[0].halfExtents,q=b.quaternion,e=new T.Euler().setFromQuaternion(new T.Quaternion(q.x,q.y,q.z,q.w),'YXZ');return [+(b.position.x-cartAt.x).toFixed(1),+(b.position.y-cartAt.y).toFixed(2),+(b.position.z-cartAt.z).toFixed(1),'half',+h.x.toFixed(1),+h.y.toFixed(2),+h.z.toFixed(1),'pitch',+e.x.toFixed(2)].join(' ')})}
-window.toroCart={tricks:()=>cart.trick,trickTable:TRICKS,noToro:v=>{cart.noToro=v},bodies:cartBodies,dbg:cartDbg,heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
+window.toroCart={tricks:()=>cart.trick,trickTable:TRICKS,noToro:v=>{cart.noToro=v},crash:()=>cart.lastCrash,crashTable:CRASH,ejected:()=>cart.ejected,bodies:cartBodies,dbg:cartDbg,heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
  press:(code,on=true)=>{cart.forced[code]=on;cart.keys[code]=on},cars:CARS}
 
 // Infinite Parkour course generator (PLAN_parkour.md, layer 1). Pure logic, no drawing: given a seed it produces an endless chain of segments, each
