@@ -9594,6 +9594,18 @@ function pauseSoundPick(){
  const s=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();s.buffer=pauseSoundNoise;f.type='highpass';f.frequency.value=4200
  g.gain.setValueAtTime(.05,n);g.gain.exponentialRampToValueAtTime(.0001,n+.07);s.connect(f).connect(g).connect(a.destination);s.start(n,Math.random()*2);s.stop(n+.08)
 }
+// Weapon preview (fires every time you point at another weapon in the list): a short digital burst, three crackle ticks that fall in pitch, then a soft pop. Quiet, so cycling is not tiring.
+function pauseSoundPreview(){
+ if(!pauseSoundReady())return
+ const a=audio,n=a.currentTime
+ for(let i=0;i<3;i++){
+  const t=n+i*.018,s=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain(),st=a.createStereoPanner()
+  s.buffer=pauseSoundNoise;f.type='bandpass';f.frequency.value=5200-i*1500+Math.random()*900;f.Q.value=3;st.pan.value=Math.random()*.8-.4
+  g.gain.setValueAtTime(.05-i*.01,t);g.gain.exponentialRampToValueAtTime(.0001,t+.03);s.connect(f).connect(g).connect(st).connect(a.destination);s.start(t,Math.random()*2);s.stop(t+.04)
+ }
+ const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.setValueAtTime(520,n+.05);o.frequency.exponentialRampToValueAtTime(980,n+.13)
+ g.gain.setValueAtTime(.0001,n+.05);g.gain.linearRampToValueAtTime(.03,n+.065);g.gain.exponentialRampToValueAtTime(.0001,n+.3);o.connect(g).connect(a.destination);pauseSoundSend(g,.6);o.start(n+.05);o.stop(n+.32)
+}
 function pauseSoundExit(){
  if(!pauseSoundReady())return
  const a=audio,n=a.currentTime
