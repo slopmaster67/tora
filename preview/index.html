@@ -9333,16 +9333,27 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
   fragmentShader:`uniform float time,fogDensity;uniform vec3 fogColor;uniform sampler2D foamTex;varying vec3 P,waveN;varying float waveJ,waveCrest;${pauseShoreGroundGLSL}${pauseShoreSkyGLSL}
   float h(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
   float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+  // Dense fine chop: three octaves of drifting noise read as a slope, strong up close and fading with distance.
+  vec2 chop(vec2 p,float t){
+   vec2 g=vec2(0.);
+   for(int i=0;i<3;i++){
+    float sc=1.1*pow(2.65,float(i)),amp=.75/pow(1.9,float(i));vec2 q=p*sc+t*vec2(.3,.2)*(1.+float(i)*.6)+float(i)*7.3;
+    g+=amp*vec2(noise(q+vec2(.35,0.))-noise(q-vec2(.35,0.)),noise(q+vec2(0.,.35))-noise(q-vec2(0.,.35)));
+   }
+   return g;
+  }
   void main(){
    vec2 p=P.xz;
    float depth=P.y-groundBase(p.y);
    if(depth<0.)discard;
    vec3 eye=normalize(cameraPosition-P);
    float n1=noise(p*.8+time*vec2(.2,-.35)),n2=noise(p*2.3-time*vec2(.3,.1));
-   vec3 N=normalize(waveN+vec3((n1-.5)*.07,0.,(n2-.5)*.07));
+   float near=1.-smoothstep(30.,260.,distance(cameraPosition,P));
+   vec2 cg=chop(p,time);
+   vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*near));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
-   vec3 water=vec3(.0008,.0015,.003);
+   vec3 water=vec3(.0008,.0015,.003)+vec3(.002,.007,.014)*smoothstep(-.2,1.,waveCrest);
    vec3 color=mix(water,skySample(R)*.4,clamp(f*.5,0.,1.));
    vec3 H=normalize(eye+normalize(vec3(${pauseShoreSun.join(',')})));
    color+=vec3(1.,.93,.78)*pow(max(0.,dot(N,H)),420.)*.55;
@@ -9357,7 +9368,17 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    float breaking=max(smoothstep(.86,.62,waveJ),smoothstep(.55,.95,waveCrest)*(1.-smoothstep(.6,2.6,depth)))*smoothstep(.05,.4,depth);
    foam=max(foam,breaking*(.3+.7*broken));
    color=mix(color,vec3(.86,.9,.92)*.98,clamp(foam,0.,1.));
+   // Open-water whitecaps: irregular clumps, stretched along the crests, drifting with the swell; soft wispy edges, grey-blue in their shade.
+   vec2 cq=p*vec2(.05,.085)+vec2(0.,-time*.2)+vec2(sin(time*.05),0.);
+   float clump=noise(cq)*.5+noise(cq*2.3+4.)*.3+noise(cq*5.1+9.)*.2;
+   float v=clump+.3*waveCrest+.08*(n1-.5);
+   float patch=smoothstep(.73,.9,v);
+   float wisp=noise(p*vec2(.9,.55)+vec2(0.,-time*.35)+clump*3.)*.6+texture2D(foamTex,p*.13+vec2(0.,-time*.04)).g*.4;
+   float patchFoam=clamp(patch*(.45+.75*wisp),0.,1.);
+   vec3 patchCol=mix(vec3(.5,.56,.64),vec3(.94,.96,.98),smoothstep(.25,.85,wisp*patch+.35));
+   color=mix(color,patchCol,patchFoam);
    float opacity=1.-exp(-depth*2.6);
+   foam=max(foam,patchFoam);
    opacity=max(mix(.04+.94*opacity,1.,f),clamp(foam,0.,1.));
    float dist=distance(cameraPosition,P);float fogAmount=1.-exp(-fogDensity*fogDensity*dist*dist);
    gl_FragColor=vec4(mix(color,fogColor,fogAmount*.45),opacity);
