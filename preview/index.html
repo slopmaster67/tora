@@ -12222,7 +12222,7 @@ function menuToroStart(){
  menuFloorFn=menuFloor   // the floor is the shore; with it on, the island's ledges, trees and physics are skipped (climb.js, player.js)
  M.lift??=new T.Group();limbo.scene.add(M.lift);M.lift.add(player)
  player.position.set(0,0,0);player.rotation.y=0;vel.set(0,0,0);vy=0;altitude=menuFloor(0,0)
- M.home=new V(0,0,0);M.camPos=M.camLook=null;M.ai={act:'idle',until:1.5,t:0}
+ M.home=new V(0,0,0);M.camPos=M.camLook=M.camFov=M.shot=M.fwd=null;M.turn=0;M.ai={act:'idle',until:1.5,t:0}
  menuToroFrame(0)
 }
 function menuToroStop(){
@@ -12248,19 +12248,67 @@ function menuToroFrame(dt){
 // ---- layer 2: the beach camera and the boxes pinned to it ----------------------------------------------------------------
 // Where the Toro is in the shore scene (its middle).
 const menuToroAt=()=>new V(player.position.x,menuToro.lift.position.y+player.position.y+.8,player.position.z)
-// The usual view: high on the land side (+z), looking down at the Toro and out to sea, about 65 degrees down; the aim
-// point is a little left of the Toro so it stands right of the middle, clear of the box column. It follows smoothly.
-function menuToroCamera(dt,cam){
- const M=menuToro,at=menuToroAt(),k=dt>0?1-exp(-dt*5):1
- const want=at.clone().add(new V(1.4,10,4.6)),look=at.clone().add(new V(-3,-.4,-.9))
- M.camPos=M.camPos?M.camPos.lerp(want,k):want.clone();M.camLook=M.camLook?M.camLook.lerp(look,k):look.clone()
- // never more than 2.5 m behind (a fast run toward the camera came right up to the lens)
- for(const [c,w] of [[M.camPos,want],[M.camLook,look]]){const off=c.clone().sub(w);if(off.length()>2.5)c.copy(w).add(off.setLength(2.5))}
- cam.aspect=innerWidth/innerHeight;cam.fov=46;cam.position.copy(M.camPos);cam.lookAt(M.camLook);cam.updateProjectionMatrix();cam.updateMatrixWorld()
+// ---- layer 5: camera styles -------------------------------------------------------------------------------------------
+// The usual view ('home'): high on the land side (+z), about 65 degrees down at the Toro and out to sea; the aim point is
+// left of him so he stands right of the middle, clear of the box column. Shots of 6 to 9 s take turns with it (every
+// other shot is home, so it stays calm); using the menu (layer 4) brings home back. Each style gives where the lens
+// is, where it looks and its lens angle, from: at (his middle), f (where he heads, smoothed), r (his right), g (the
+// heading when the shot began), sg (a side, picked per shot), u (the shot's age), w (his hand). The lens never goes
+// under the sand or the sea (30 cm above both). Shots blend in over about a second.
+const MENU_SHOTS={
+ home:(at)=>[at.clone().add(new V(1.4,10,4.6)),at.clone().add(new V(-3,-.4,-.9)),46],
+ chase:(at,f)=>[at.clone().addScaledVector(f,-4.5).setY(at.y+1.6),at.clone().addScaledVector(f,4),55],
+ sideTrack:(at,f,r,g,sg)=>[at.clone().addScaledVector(r,5*sg).addScaledVector(f,-1).setY(at.y+.8),at.clone().addScaledVector(f,1.5),40],
+ helmet:(at,f)=>[at.clone().addScaledVector(f,-1.3).setY(at.y+1.1),at.clone().addScaledVector(f,6).setY(at.y-.4),70],
+ weaponCam:(at,f,r,g,sg,u,w)=>{const out=w.clone().sub(at).setY(0);if(out.lengthSq()<.01)out.copy(r);return [at.clone().addScaledVector(out.normalize(),2.4).setY(w.y+.45),at,66]},
+ feet:(at,f)=>[at.clone().addScaledVector(f,-1.8).setY(-9),at.clone().addScaledVector(f,3).setY(at.y+.3),62],
+ lead:(at,f)=>[at.clone().addScaledVector(f,4).setY(at.y+1),at,50],
+ orbit:(at,f,r,g,sg,u)=>{const t=Math.atan2(g.x,g.z)+sg*u*.25;return [at.clone().add(new V(Math.sin(t)*7,5,Math.cos(t)*7)),at,48]},
+ topDown:(at)=>[at.clone().add(new V(0,14,.01)),at,50],
+ tripod:(at,f,r,g,sg,u,w,M)=>[M.shot.fixed,at,40],
+ tele:(at,f,r,g)=>[at.clone().addScaledVector(g,-26).setY(at.y+6),at,16],
+ lowFront:(at,f,r,g,sg)=>[at.clone().addScaledVector(f,4).addScaledVector(r,2*sg).setY(-9),at.clone().setY(at.y+.6),58],
+ crane:(at,f,r,g,sg,u)=>[at.clone().addScaledVector(g,-6).setY(at.y+.6+min(8,u*1.2)),at,48],
+ vertigo:(at,f,r,g,sg,u)=>{const d=4+u*.9;return [at.clone().addScaledVector(g,-d).setY(at.y+1.5),at,2*Math.atan(1.6/d)*180/PI]},
+ sea:(at,f,r,g,sg)=>[new V(at.x+4*sg,at.y+2,min(at.z-12,-14)),at,42],
+ shoulder:(at,f,r,g,sg)=>[at.clone().addScaledVector(f,-1.5).addScaledVector(r,.8*sg).setY(at.y+1.1),at.clone().addScaledVector(f,8),60],
+ profile:(at,f,r,g,sg)=>[at.clone().addScaledVector(r,3.4*sg).setY(-9),at.clone().setY(at.y+.4),50],
+ spiral:(at,f,r,g,sg,u)=>{const t=Math.atan2(g.x,g.z)+sg*u*.4,d=max(4,9-u*.6);return [at.clone().add(new V(Math.sin(t)*d,max(2,7-u*.6),Math.cos(t)*d)),at,50]},
+ skyWide:(at)=>[at.clone().add(new V(0,30,18)),at,40],
+ handheld:(at,f,r,g,sg,u)=>{const n=new V(Math.sin(u*1.3)+.5*Math.sin(u*2.9),Math.sin(u*1.7+1),Math.sin(u*1.1+2)).multiplyScalar(.07)
+  return [at.clone().addScaledVector(f,-3).setY(at.y+1.6).add(n),at.clone().addScaledVector(f,2).add(n.multiplyScalar(-1.5)),52]},
 }
-// The box layout's frame (limbo.js limboMenuPlace): 3.7 m in front of the camera, sizes as the old menu view had them.
+const MENU_SHOT_NAMES=Object.keys(MENU_SHOTS).filter(n=>n!=='home')
+function menuShot(name){
+ const M=menuToro,at=menuToroAt(),g=M.fwd?M.fwd.clone():new V(0,0,1),rnd=Math.random()
+ M.shot={name,age:0,len:name==='home'?8+4*rnd:6+3*rnd,sg:rnd<.5?-1:1,g,fixed:at.clone().add(new V(Math.cos(rnd*9)*10,2.5,Math.sin(rnd*9)*10))}
+ M.shotCount=(M.shotCount||0)+1
+}
+function menuToroCamera(dt,cam){
+ const M=menuToro,at=menuToroAt()
+ // where he heads: his facing, smoothed (no jitter when he turns on the spot)
+ const face=new V(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));M.fwd=M.fwd?M.fwd.lerp(face,1-exp(-dt*3)).normalize():face
+ const f=M.fwd,r=new V(-f.z,0,f.x),w=sides[0].hand.getWorldPosition(new V())
+ if(!M.shot)menuShot('home')
+ if(M.ai?.act==='attend'){if(M.shot.name!=='home')menuShot('home')}
+ else if((M.shot.age+=dt)>M.shot.len)menuShot(M.shot.name==='home'?MENU_SHOT_NAMES[Math.floor(Math.random()*MENU_SHOT_NAMES.length)]:'home')
+ const S=M.shot,[want,look,fov]=MENU_SHOTS[S.name](at,f,r,S.g,S.sg,S.age,w,M)
+ want.y=max(want.y,pauseShoreGround(want.x,want.z)+.3,.3)
+ // blend: soft for the first second and a half of a shot, then the style's own tight follow; home keeps a 2.5 m leash
+ const k=dt>0?1-exp(-dt*(S.age<1.5?2.2:S.name==='home'?5:8)):1
+ M.camPos=M.camPos?M.camPos.lerp(want,k):want.clone();M.camLook=M.camLook?M.camLook.lerp(look,k):look.clone()
+ M.camFov=M.camFov?M.camFov+(fov-M.camFov)*k:fov
+ if(S.age>1.5)for(const [c,v] of [[M.camPos,want],[M.camLook,look]]){const off=c.clone().sub(v);if(off.length()>2.5)c.copy(v).add(off.setLength(2.5))}
+ cam.aspect=innerWidth/innerHeight;cam.fov=M.camFov;cam.position.copy(M.camPos);cam.lookAt(M.camLook);cam.updateProjectionMatrix();cam.updateMatrixWorld()
+ // keep him right of the box column (the boxes are see-through glass with white letters: a white Toro right behind
+ // them makes them unreadable): turn the lens so he sits 35% right of the middle, eased like the shot (home has its own)
+ const tx=Math.tan(cam.fov*PI/360)*cam.aspect,q=at.clone().project(cam),turn=S.name==='home'||q.z>1?0:Math.atan(tx*.35)-Math.atan(tx*q.x)
+ M.turn=(M.turn||0)+(turn-(M.turn||0))*k;cam.rotateY(M.turn);cam.updateMatrixWorld()
+}
+// The box layout's frame (limbo.js limboMenuPlace): close in front of the lens (.74 m at the usual lens), so the Toro
+// is behind the boxes even in the close shots; scaled with the lens angle so the boxes keep their size on screen.
 function menuToroLayout(){
- const cam=limbo.cam,fwd=cam.getWorldDirection(new V()),s=1
+ const cam=limbo.cam,fwd=cam.getWorldDirection(new V()),s=.2*Math.tan(cam.fov*PI/360)/Math.tan(46*PI/360)
  return {pos:cam.position.clone(),centre:cam.position.clone().addScaledVector(fwd,3.7*s),s,quat:cam.quaternion.clone(),
   right:new V(1,0,0).applyQuaternion(cam.quaternion),up:new V(0,1,0).applyQuaternion(cam.quaternion)}
 }
