@@ -9482,10 +9482,10 @@ window.toroPauseShoreDebug={
 //
 // 1. Time stop (p 0 .. .4): the world slows (tvTimeScale) while a white shockwave ring runs out from the Toro and the picture goes properly dark: colour
 //    drains, only the brightest highlights survive, and every edge in the scene is drawn as a thin white outline, so the dark frame keeps its contrast.
-// 2. Datamosh (p .3 .. .95). One thing a broken video decoder does: it lost the keyframe, so it keeps applying motion vectors to the LAST picture it had. Old pixels
+// 2. Datamosh (p .5 .. .95). One thing a broken video decoder does: it lost the keyframe, so it keeps applying motion vectors to the LAST picture it had. Old pixels
 //    are dragged along the motion (the picture "marches"; the pixels become a texture on whatever moves) and repeated dragging smears and stretches them. The vectors are
-//    real: block matching between consecutive frames, held when the motion stops. The shore then arrives block by block at scattered moments (intra refresh), with the
-//    shore's own motion dragging what is left. No lines, no sweeps, no noise.
+//    real (block matching between consecutive frames, held when motion stops) and smoothly interpolated, so there is no visible grid. It stays local: around the Toro
+//    and the moving parts. Then the next keyframe (the shore) lands as a fast clean cut. No lines, no block swaps, no noise.
 // 3. p = 1: clean shore.
 // Three passes per frame: grade (time stop), motion (vectors), mosh (feedback). Idle: rare short bursts on the pause place itself (burstStep).
 const moshVertex='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}'
@@ -9515,24 +9515,23 @@ void main(){
  gl_FragColor=vec4(length(bd)>.75?bd:h*.97,0.,1.);                   // real motion, kept going when it stops (the decoder keeps applying the last vectors)
 }`
 const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,refresh,gain;
-float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
 void main(){
- vec2 px=floor(vUv*res),blk=floor(px/16.);
- vec2 v=texture2D(mv,(blk+.5)/blocks).xy;
- vec3 col=texture2D(now,vUv).rgb;
+ vec2 px=floor(vUv*res);
+ vec2 v=texture2D(mv,vUv).xy;                 // the motion vectors, smoothly interpolated between blocks: no grid shows
+ vec3 live=texture2D(now,vUv).rgb,col=live;
  if(lost>.5){
-  // Local: the mosh lives around the Toro and wherever something really moves; the rest of the frame keeps showing the live picture.
-  vec2 d=((blk*16.+8.)/res-centre)*vec2(res.x/res.y,1.);
-  float w=exp(-dot(d,d)/.085)+.7*smoothstep(1.,5.,length(v));
-  if(w>.25+.6*hash(blk+3.)){
-   // no keyframe here: the block keeps taking the last picture, dragged along its motion vector, so pixels smear and stretch by themselves as it repeats.
-   vec2 o=px-v*gain;
-   col=vec3(texture2D(prevOut,(o+vec2(2.,0.)+.5)/res).r,texture2D(prevOut,(o+.5)/res).g,texture2D(prevOut,(o-vec2(2.,0.)+.5)/res).b);   // a slight channel split, the only added colour
-   col=mix(col,vec3(dot(col,vec3(.299,.587,.114))),.8);                 // mostly mono: what colour is left is the smeared picture's own
-  }
+  // Local: around the Toro and wherever something really moves, blended smoothly; the rest of the frame keeps showing the live picture.
+  vec2 d=(vUv-centre)*vec2(res.x/res.y,1.);
+  float w=exp(-dot(d,d)/.12)+.9*smoothstep(.8,4.,length(v));
+  float m=smoothstep(.15,.5,w);
+  // no keyframe: the last picture is dragged along each pixel's motion vector, over and over, so it smears and stretches by itself
+  vec2 o=px-v*gain;
+  vec3 fb=vec3(texture2D(prevOut,(o+vec2(2.,0.)+.5)/res).r,texture2D(prevOut,(o+.5)/res).g,texture2D(prevOut,(o-vec2(2.,0.)+.5)/res).b);   // a slight channel split, the only added colour
+  fb=mix(fb,vec3(dot(fb,vec3(.299,.587,.114))),.8);                    // mostly mono: what colour is left is the smeared picture's own
+  col=mix(live,fb,m);
  }
- // a block that gets the keyframe becomes the new picture at its own moment (intra refresh), scattered over the frame, not swept
- if(hash(blk)<refresh)col=texture2D(key,vUv).rgb;
+ // the new keyframe arrives: a clean, fast cut to the new picture (what a decoder does when the next I-frame lands)
+ col=mix(col,texture2D(key,vUv).rgb,refresh);
  gl_FragColor=vec4(col,1.);
 }`
 const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_FragColor=vec4(texture2D(tex,vUv).rgb,1.);}'
@@ -9542,7 +9541,7 @@ function moshParams(p,out={}){
  out.edge=ss(.03,.2,p)*(1-.6*ss(.6,.85,p))
  out.ring=p>.02&&p<.4?p/.4*1.5:0
  out.lost=p>.5?1:0                                                // from here the decoder has lost the keyframe: pixels only move
-  out.refresh=p>=.985?2:ss(.72,.95,p)                               // blocks refresh to the shore at scattered times
+  out.refresh=ss(.9,.96,p)                                         // the shore keyframe cuts in
  out.gain=1.3
  out.useKey=p>.7?1:0                                             // which picture's motion drags the old one
  return out
@@ -9561,7 +9560,7 @@ function moshBuild(renderer){
  }
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),mats.copy),scene=new T.Scene,cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
  scene.add(quad)
- const target=(w,h,half)=>new T.WebGLRenderTarget(w,h,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthBuffer:false,type:half?T.HalfFloatType:T.UnsignedByteType})
+ const target=(w,h,half)=>new T.WebGLRenderTarget(w,h,{minFilter:half?T.LinearFilter:T.NearestFilter,magFilter:half?T.LinearFilter:T.NearestFilter,depthBuffer:false,type:half?T.HalfFloatType:T.UnsignedByteType})
  const draw=(material,to)=>{quad.material=material;renderer.setRenderTarget(to);renderer.render(scene,cam)}
  function ensure(){
   const s=renderer.getDrawingBufferSize(new T.Vector2())
@@ -9600,7 +9599,7 @@ function moshBuild(renderer){
   const ss=(a,c,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(c-a)));return t*t*(3-2*t)}
   const p=m.params
   p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=1.5
-  p.lost=u>.08?1:0;p.refresh=u>.92?2:ss(.55,.9,u)
+  p.lost=u>.08?1:0;p.refresh=ss(.9,.97,u)
   return p
  }
  m.burstNow=()=>{m.burst.t=-1;m.burst.wait=0}
