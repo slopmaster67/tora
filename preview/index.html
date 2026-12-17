@@ -7697,7 +7697,7 @@ function cartStart(){
 }
 function cartStop(){
  if(!cart.on)return
- cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.car=null;cart.world=null
+ cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.car=null;cart.world=null;cart.cam=null
 }
 addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
 addEventListener('keyup',e=>{cart.keys[e.code]=false;if(!cart.on)return;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft'].includes(e.code)){e.stopImmediatePropagation()}},true)
@@ -7734,8 +7734,9 @@ function cartFrame(dt){
 function cartCamera(){
  if(!cart.on||!cart.heading)return
  const p=cart.car.root.position,want=p.clone().addScaledVector(cart.heading,-8.5);want.y=p.y+3.4
- if(cart.snap){camera.position.copy(want);cart.snap=false}
- camera.position.lerp(want,1-exp(-(cart.dt||.016)*4.5));camera.lookAt(p.x,p.y+1,p.z)
+ // render() puts the camera back on the island every frame, so the eased position is kept here and copied in.
+ if(cart.snap||!cart.cam){cart.cam=want.clone();cart.snap=false}
+ cart.cam.lerp(want,1-exp(-(cart.dt||.016)*4.5));camera.position.copy(cart.cam);camera.lookAt(p.x,p.y+1,p.z)
 }
 window.toroCart={start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
  press:(code,on=true)=>{cart.keys[code]=on},cars:CARS}
