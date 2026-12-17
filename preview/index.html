@@ -701,6 +701,8 @@ function arena(C,count=0,mode=''){
   const lock=i===8?target(id,p,24):null,vy=lock?(lock.y-p.y)*speed/Math.max(1,Math.hypot(lock.x-p.x,lock.z-p.z)):slope*speed
   shots.set(id,{id,i,x:p.x,y:p.y+1.24,z:p.z,vy,vx:speed*Math.sin(a),vz:speed*Math.cos(a),age:0,a})
  }
+ // The axe and the scythe turn back to their owner from wherever they are (hit a surface, or the owner did something).
+ function recallShot(b){if(b.returnAt||b.i!==1&&b.i!==7)return;b.victim=null;b.returnAt=b.age;b.ox=b.x;b.oy=b.y;b.oz=b.z}
  function fly(dt){
   for(const [id,b] of shots){
    const p=players.get(id),i=b.i
@@ -719,8 +721,8 @@ function arena(C,count=0,mode=''){
     continue
    }
    if(i===8&&b.anchor){
-    if(p.down>clock||b.age>b.until||Math.hypot(b.x-p.x,b.z-p.z)<1.3||
-       (b.x-p.x)*Math.sin(b.a)+(b.z-p.z)*Math.cos(b.a)<-.35)shots.delete(id)
+    // Swing grapple: the rope stays until it times out, you get knocked down, or you let go (action 'unhook').
+    if(p.down>clock||b.age>b.until)shots.delete(id)
     continue
    }
    if(i===7&&b.victim!=null){
@@ -747,6 +749,8 @@ function arena(C,count=0,mode=''){
     if(u>=1){shots.delete(id);continue}
 
    }else{b.x+=dt*b.vx;b.z+=dt*b.vz}
+   // Thrown weapons do not pass through the floor or a ledge: the axe and the scythe turn back at once.
+   if((i===1||i===7)&&!b.returnAt&&b.y<platform(b.x,b.z)+.2){b.y=Math.max(b.y,platform(b.x,b.z)+.2);recallShot(b)}
    if(i===2){
     b.y+=b.vy*dt-11*dt*dt;b.vy-=22*dt
     if(b.y<platform(b.x,b.z)+.12){shots.delete(id);continue}
@@ -754,11 +758,11 @@ function arena(C,count=0,mode=''){
    if(i===8){
     b.y+=b.vy*dt
     if(b.y<platform(b.x,b.z)&&b.y>.1){
-     b.anchor=true;b.until=b.age+1.45;b.length=Math.hypot(b.x-p.x,b.y-p.y-1,b.z-p.z)
+     b.anchor=true;b.until=b.age+6;b.length=Math.hypot(b.x-p.x,b.y-p.y-1,b.z-p.z)
      continue
     }
    }
-   if(i===4){b.y+=dt*(b.vy-12*dt);b.vy-=24*dt}
+   if(i===4){b.y+=dt*(b.vy-12*dt);b.vy-=24*dt;if(b.y<platform(b.x,b.z)+.12){shots.delete(id);continue}}
    if(i===9){
     b.vy=(b.vy??4)-dt*19;b.y+=dt*b.vy
     if(b.y<platform(b.x,b.z)+.35){b.y=platform(b.x,b.z)+.35;b.vy*=-.67;b.vx*=.85;b.vz*=.85}
@@ -864,6 +868,9 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   const s=Math.sin(a),c=Math.cos(a)
   if(kind==='spikes'||kind==='wall'){build(p);return} // both old build keys make the same spiked wall
   const mtr=meter(id)
+  if(kind==='recall'){const b=shots.get(id);if(b)recallShot(b);return}
+  if(kind==='unhook'){if(shots.get(id)?.i===8)shots.delete(id);return}
+  if(kind!=='select'&&kind!=='unguard'&&kind!=='free'&&shots.has(id))recallShot(shots.get(id))   // doing anything calls a flying axe or scythe back
   if(kind==='clasp'){clasp(id,p);return}
   if(kind==='free'){
    if(grabs.has(id)){mtr.released=grabs.get(id);mtr.shoveUntil=clock+.38}
@@ -909,7 +916,7 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   if(kind==='dive'&&!dive)kind='use'
   const special=kind==='special',skill=kind==='skill',item=['dive','use','guard','special','skill'].includes(kind)?gear.get(id):0
   if(kind==='unguard'){mtr.cross=0;mtr.guard=0;return}
-  if(mtr.fatigue||shots.has(id)&&[1,2,7,8].includes(shots.get(id).i))return
+  if(mtr.fatigue||shots.has(id)&&[1,2,7,8].includes(shots.get(id).i)&&!shots.get(id).anchor)return
   if(kind==='guard'){
    if(item===8&&clock>=(mtr.crossNext||0)){mtr.crossNext=clock+.88;mtr.cross=clock+.57}
    if(item===5&&clock>=(mtr.parryNext||0)){mtr.parry=clock+.28;mtr.parryNext=clock+.74}
@@ -3483,7 +3490,7 @@ function p2pRoom(code,tickWorker){
   if(msg.type==='action'&&c.last){
    const k=msg.kind
    if(k==='charge'){if(!c.holding)c.holding=now;return}
-   if(!['ram','punch','throw','drop','grab','wall','spikes','dive','clasp','free','shove','select','skill','use','special','guard','unguard'].includes(k))return
+   if(!['ram','punch','throw','drop','grab','wall','spikes','dive','clasp','free','shove','select','skill','use','special','guard','unguard','recall','unhook'].includes(k))return
    if((k==='use'||k==='dive'||k==='special'||k==='skill'&&[3,5,6].includes(sim.gear.get(c.id)))&&!Array.isArray(msg.sweep))return
    let force=k==='select'?msg.choice:0
    if(k==='punch'||k==='ram'){
@@ -3760,33 +3767,48 @@ const styles=['','-cat','-evil'].map((suffix,i)=>{
  pivot.y-=.789
  return {ears,pivot,tail}
 })
-// Cat and evil tails are cut into three chained pieces (by where each triangle sits along the tail, which runs back along -z from its pivot).
-// Each piece hangs from the one before it, so the jiggle spring can whip through the whole tail. The ball tail stays one puff.
-function splitTail(geo,length){
- const pos=geo.attributes.position,nor=geo.attributes.normal,idx=geo.index.array,third=length/3
- const joints=[0,1,2].map(j=>{
+// Tail bones. The cat and evil tails run back along -z from their pivot; each is weighted to a chain of TAIL_BONES bones spaced along that axis
+// (a vertex blends the two bones around it, smoothly). Bone 0 is the root and is the tail mesh's own rotation; the others are springs.
+// Every Toro skins its own copy of the tail on the CPU (about 100 vertices), because cloned rigs would otherwise share one skeleton.
+const TAIL_BONES=4
+function tailSkin(geo,length){
+ const pos=geo.attributes.position,seg=length/TAIL_BONES
+ const joints=Array.from({length:TAIL_BONES},(_,k)=>{
   let x=0,y=0,n=0
-  for(let i=0;i<pos.count;i++)if(Math.abs(pos.getZ(i)+third*j)<.07){x+=pos.getX(i);y+=pos.getY(i);n++}
-  return new V(n?x/n:0,n?y/n:0,-third*j)
+  for(let i=0;i<pos.count;i++)if(Math.abs(pos.getZ(i)+seg*k)<.07){x+=pos.getX(i);y+=pos.getY(i);n++}
+  return new V(n?x/n:0,n?y/n:0,-seg*k)
  })
- const geos=[0,1,2].map(k=>{
-  const map=new Map(),p=[],nn=[],ix=[]
-  for(let f=0;f<idx.length;f+=3){
-   const zc=-(pos.getZ(idx[f])+pos.getZ(idx[f+1])+pos.getZ(idx[f+2]))/3
-   if(Math.min(2,Math.max(0,Math.floor(zc/third)))!==k)continue
-   for(let c=0;c<3;c++){
-    const v=idx[f+c]
-    if(!map.has(v)){map.set(v,p.length/3);p.push(pos.getX(v)-joints[k].x,pos.getY(v)-joints[k].y,pos.getZ(v)-joints[k].z);nn.push(nor.getX(v),nor.getY(v),nor.getZ(v))}
-    ix.push(map.get(v))
-   }
-  }
-  const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.Float32BufferAttribute(nn,3));g.setIndex(ix)
-  return g
- })
- return {geos,offsets:[new V(),joints[1].clone().sub(joints[0]),joints[2].clone().sub(joints[1])]}
+ const bone=new Uint8Array(pos.count),blend=new Float32Array(pos.count)
+ for(let i=0;i<pos.count;i++){
+  const u=Math.min(TAIL_BONES-.001,Math.max(0,-pos.getZ(i)/seg)),b=Math.floor(u),f=u-b
+  bone[i]=b;blend[i]=b+1<TAIL_BONES?f*f*(3-2*f):0
+ }
+ return {joints,bone,blend,rest:Float32Array.from(pos.array),restNormal:Float32Array.from(geo.attributes.normal.array)}
 }
-styles[1].segs=splitTail(styles[1].tail,.74);styles[2].segs=splitTail(styles[2].tail,.94)
+styles[1].skin=tailSkin(styles[1].tail,.74);styles[2].skin=tailSkin(styles[2].tail,.94)
+const skinMatrices=Array.from({length:TAIL_BONES},()=>new T.Matrix4()),skinLocal=new T.Matrix4(),skinTo=new T.Matrix4(),skinFrom=new T.Matrix4(),skinEuler=new T.Euler(),skinA=new V(),skinB=new V()
+// angles: yaw and pitch per bone (bone 0 unused). Chains the bones, then writes the skinned positions and normals into the tail's own geometry.
+function skinTailMesh(geo,skin,yaw,pitch){
+ skinMatrices[0].identity()
+ for(let k=1;k<TAIL_BONES;k++){
+  const j=skin.joints[k]
+  skinEuler.set(pitch[k],yaw[k],0)
+  skinLocal.makeRotationFromEuler(skinEuler)
+  skinTo.makeTranslation(j.x,j.y,j.z);skinFrom.makeTranslation(-j.x,-j.y,-j.z)
+  skinMatrices[k].copy(skinMatrices[k-1]).multiply(skinTo).multiply(skinLocal).multiply(skinFrom)
+ }
+ const pos=geo.attributes.position,nor=geo.attributes.normal,r=skin.rest,rn=skin.restNormal
+ for(let i=0;i<pos.count;i++){
+  const b=skin.bone[i],w=skin.blend[i],o=i*3
+  skinA.set(r[o],r[o+1],r[o+2]).applyMatrix4(skinMatrices[b])
+  if(w>0){skinB.set(r[o],r[o+1],r[o+2]).applyMatrix4(skinMatrices[b+1]);skinA.lerp(skinB,w)}
+  pos.setXYZ(i,skinA.x,skinA.y,skinA.z)
+  skinA.set(rn[o],rn[o+1],rn[o+2]).transformDirection(skinMatrices[b])
+  if(w>0){skinB.set(rn[o],rn[o+1],rn[o+2]).transformDirection(skinMatrices[b+1]);skinA.lerp(skinB,w).normalize()}
+  nor.setXYZ(i,skinA.x,skinA.y,skinA.z)
+ }
+ pos.needsUpdate=nor.needsUpdate=true
+}
 const tailMesh=mesh(styles[0].tail,white,torso)
 // Frog and Capi (Tora-charas.blend, species.json merged into MODEL) replace the whole body: same anchors as Tora, different meshes.
 // Their faces are flat ink geometry (Frog: mouth 'spface' + pupils parented to the eye stubs; Capi: 'spface' + a darker lit 'spsnout'),
@@ -3943,11 +3965,11 @@ function jiggle(core,h,style,dt,color=1,look=null){
  h.children[1].visible=h.children[2].visible=shape>=STYLE_FIRST_FULL||earPick!==PICK_NONE
  if(shape>=STYLE_FIRST_FULL)return
  h.children[1].geometry=model.ears[0];h.children[2].geometry=model.ears[1]
- tail.geometry=tailModel.segs?tailModel.segs.geos[0]:tailModel.tail;tail.position.copy(tailModel.pivot)
+ tail.position.copy(tailModel.pivot)
  const at=tail.getWorldPosition(new V()),rotation=core.getWorldQuaternion(new T.Quaternion())
  let state=springs.get(tail)
  if(!state){
-  state={at:at.clone(),pitch:spring(17,9),yaw:spring(14,8),prev:rotation.clone(),seg:[{pitch:spring(13,8),yaw:spring(11,7)},{pitch:spring(10,7),yaw:spring(8.5,6)}]}
+  state={at:at.clone(),pitch:spring(17,9),yaw:spring(14,8),prev:rotation.clone(),bones:[null,{pitch:spring(13,8),yaw:spring(11,7)},{pitch:spring(10,7),yaw:spring(8.5,6)},{pitch:spring(7.5,6),yaw:spring(6.5,5.5)}],angle:{yaw:[0,0,0,0],pitch:[0,0,0,0]}}
   springs.set(tail,state)
  }
  const delta=at.clone().sub(state.at).applyQuaternion(rotation.clone().invert())
@@ -3958,15 +3980,20 @@ function jiggle(core,h,style,dt,color=1,look=null){
  const size=[.25,.46,.37][min(tailPick,2)]
  tail.rotation.x=state.pitch(size*(bounce+.12*sin(3.8*t)),dt)
  tail.rotation.y=state.yaw(size*(lag+.29*sin(3*t)),dt)
- // The outer pieces: looser springs, so each one lags the one before it and the tail curls through a turn or a hop.
- const segs=tailModel.segs
- if(segs&&!tail.children.length){const a=mesh(segs.geos[1],tail.material,tail);mesh(segs.geos[2],tail.material,a)}
- const mid=tail.children[0],end=mid?.children[0]
- if(mid)mid.visible=!!segs
- if(segs&&mid&&end){
-  mid.geometry=segs.geos[1];mid.position.copy(segs.offsets[1]);end.geometry=segs.geos[2];end.position.copy(segs.offsets[2])
-  mid.rotation.x=state.seg[0].pitch(size*(1.3*bounce+.16*sin(3.8*t-.8)),dt);mid.rotation.y=state.seg[0].yaw(size*(1.4*lag+.3*sin(3*t-.8)),dt)
-  end.rotation.x=state.seg[1].pitch(size*(1.5*bounce+.2*sin(3.8*t-1.6)),dt);end.rotation.y=state.seg[1].yaw(size*(1.6*lag+.32*sin(3*t-1.6)),dt)
+ // Bones 1..3: each a looser spring than the one before (heavier toward the tip), driven by the same motion plus its parent's swing, so the
+ // tail whips through a turn or a hop. The ball tail is a single puff with no bones.
+ const skin=tailModel.skin
+ tail.frustumCulled=false
+ if(!skin){if(tail.geometry!==tailModel.tail){tail.geometry=tailModel.tail;state.skinFor=null}}
+ else if(tail.visible){
+  if(state.skinFor!==skin){state.geo?.dispose();state.geo=tailModel.tail.clone();state.skinFor=skin;tail.geometry=state.geo}
+  const A=state.angle
+  for(let k=1;k<TAIL_BONES;k++){
+   const weight=1+.5*k,fol=.45*(A.yaw[k-1]||0),folP=.45*(A.pitch[k-1]||0)
+   A.pitch[k]=state.bones[k].pitch(size*(weight*.9*bounce+.16*sin(3.8*t-.8*k))+folP,dt)
+   A.yaw[k]=state.bones[k].yaw(size*(weight*lag+.3*sin(3*t-.8*k))+fol,dt)
+  }
+  skinTailMesh(state.geo,skin,A.yaw,A.pitch)
  }
  state.at.copy(at);state.prev.copy(rotation)
 }
@@ -4702,6 +4729,25 @@ function slide(dt,dir,grounded,action){
  return stop.weight
 }
 let flight=0
+// Twin-blade grapple, swing mode: the hook sticks in a surface and the rope is a distance limit on your body. Gravity and your
+// own momentum make the pendulum; W reels the rope in, the move keys pump the swing, Space or E lets go.
+let ropeFor=-1,ropeLen=0
+function roped(){return projectiles().some(q=>q.i===8&&q.id===myId&&q.anchor)}
+function swingRope(b,p,dt,dir){
+ if(ropeFor!==b.length){ropeFor=b.length;ropeLen=b.length}
+ if(keys.KeyW||keys.ArrowUp)ropeLen=max(3.2,ropeLen-7*dt)
+ const rope=new V(b.x-p.x,b.y-(p.y+altitude+1),b.z-p.z),dist=rope.length()
+ if(dist<.01)return
+ const n=rope.divideScalar(dist)              // from your body toward the anchor
+ if(dist>ropeLen){
+  const e=dist-ropeLen
+  p.x+=n.x*e;p.z+=n.z*e;p.y=max(.01,p.y+n.y*e)
+  const along=vel.x*n.x+vy*n.y+vel.z*n.z      // speed toward the anchor; negative means moving away
+  if(along<0){vel.x-=n.x*along;vel.z-=n.z*along;vy-=n.y*along}
+ }
+ if(dir.lengthSq()>.01)vel.addScaledVector(dir,dt*7)
+ vel.clampLength(0,32)
+}
 function step(dt){
  t+=dt;clock.value=t;petals.tick(dt)
  let p=player.position,old=age;age+=dt
@@ -4808,7 +4854,8 @@ function step(dt){
  const tether=projectiles().find(b=>b.i===8&&(b.hooked===myId||b.id===myId&&(b.anchor||b.hooked!=null)))
  if(tether){
   const target=tether.id===myId?tether:remote.get(tether.id)?.pos
-  if(target){
+  if(target&&tether.anchor&&tether.id===myId)swingRope(tether,p,dt,dir)
+  else if(target){
    const axis=new V(target.x-p.x,target.y-p.y-altitude-(tether.id===myId?1:0),target.z-p.z)
    const distance=axis.length();axis.normalize()
    const inward=vel.dot(axis)+vy*axis.y
@@ -6674,6 +6721,7 @@ function faceSkill(range){
  player.rotation.y+=Math.atan2(sin(delta),cos(delta))
 }
 function skill(){
+ if(roped()){action('unhook');return}
  if(owner===myId||meterNow().bomb){toss('throw');return}
  const i=equipped()
  if(!i){fistGrab();return}
@@ -8244,6 +8292,9 @@ function control(k){
  if(k==='ShiftLeft'||k==='ShiftRight')sprintPressed=t
  if(k==='KeyC'){yaw=player.rotation.y+PI;pitch=.19;dist=13;lastLook=t}
  if(k==='KeyM'){enabled=!enabled;$('#waves').setAttribute('d',enabled?'M15 8Q19 12 15 16M18 4Q26 12 18 20':'M16 9L22 15M16 15L22 9')}
+ // Doing anything while your axe or scythe is out calls it back; Space lets go of a grapple rope (with a small hop).
+ if(k==='Space'&&roped()){action('unhook');vy=max(vy,5.5);return}
+ if(away(myId)&&[1,7].includes(equipped())&&['primary','secondary','skill','grab'].includes(k)){action('recall');return}
  if(k==='grab'&&(owner===myId||meterNow().bomb)){toss('throw');return}
  if((k==='grab'&&(t<shoveUntil||holdingPlayer(myId)!=null))||(k==='skill'&&holdingPlayer(myId)!=null)){toss('shove');return}
  if(['Space','primary','secondary','skill'].includes(k))releaseHold(false)
