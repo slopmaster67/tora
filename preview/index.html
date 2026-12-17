@@ -709,7 +709,7 @@ function arena(C,count=0,mode=''){
   const slope=Math.tan(Math.max(-1.12,Math.min(1.12,Number.isFinite(elevation)?elevation:0)))
   if(Number.isFinite(heading))p={...p,a:heading,elevation:Math.atan(slope)}
   if(i===1||i===7){
-   const a=p.a+.45*(aim(id,p,32,14)-p.a)
+   const a=p.a+(i===1?1:.45)*(aim(id,p,32,i===1?18:14)-p.a)   // the axe snaps to its target
    const x=p.x-.65*Math.cos(p.a),z=p.z+.65*Math.sin(p.a),y=p.y+1.12
    shots.set(id,{id,i,a,x,y,z,slope,ox:x,oy:y,oz:z,age:0})
    return
@@ -738,6 +738,7 @@ function arena(C,count=0,mode=''){
   shots.set(id,{id,i,x:p.x,y:p.y+1.24,z:p.z,vy,vx:speed*Math.sin(a),vz:speed*Math.cos(a),age:0,a})
  }
  // The axe and the scythe turn back to their owner from wherever they are (hit a surface, or the owner did something).
+ const AXE_TURN=9,axeAim={x:0,y:0,z:0,a:0,vx:0,vz:0}   // AXE_TURN: rad/s the thrown axe can turn toward its target; axeAim: scratch point for picking it
  function recallShot(b){if(b.returnAt||b.i!==1&&b.i!==7)return;b.victim=null;b.returnAt=b.age;b.ox=b.x;b.oy=b.y;b.oz=b.z}
  function fly(dt){
   for(const [id,b] of shots){
@@ -761,23 +762,37 @@ function arena(C,count=0,mode=''){
     if(p.down>clock||b.age>b.until)shots.delete(id)
     continue
    }
-   if(i===7&&b.victim!=null){
+   if((i===7||i===1)&&b.victim!=null){
+    // Locked on: the weapon rides the victim and chews at them. The scythe grinds (.09 s beat, 3 weight, 12 on the eject); the axe locks for .6 s with a faster, heavier beat.
     const q=players.get(b.victim)
     if(q&&b.age<b.until&&q.down<=clock&&Math.hypot(q.x-b.x,q.z-b.z)<3.6){
      b.x=q.x;b.y=q.y+1;b.z=q.z
      if(b.age>=b.beat){
-      b.beat+=.09
-      knock(b.victim,q,.24*Math.sin(b.a),.24*Math.cos(b.a),false,false,3,0,id,'grind')
+      b.beat+=i===1?.06:.09
+      knock(b.victim,q,.24*Math.sin(b.a),.24*Math.cos(b.a),false,false,i===1?4.5:3,0,id,'grind')
      }
      continue
     }
-    if(q&&q.down<=clock&&b.age>=b.until)knock(b.victim,q,19*Math.sin(b.a),19*Math.cos(b.a),true,false,12,9,id,'eject')
+    if(q&&q.down<=clock&&b.age>=b.until)knock(b.victim,q,(i===1?16:19)*Math.sin(b.a),(i===1?16:19)*Math.cos(b.a),true,false,i===1?15:12,i===1?7:9,id,'eject')
     b.victim=null;b.returnAt=b.age;b.ox=b.x;b.oy=b.y;b.oz=b.z
+   }
+   if(i===1&&!b.returnAt&&b.victim==null){
+    // Homing: keep one target (the best one in front, re-picked if it falls or leaves), turn hard toward it every tick.
+    let q=b.tgt!=null?players.get(b.tgt):null
+    if(!q||q.down>clock||protection.get(b.tgt)>clock||Math.hypot(q.x-b.ox,q.z-b.oz)>22){
+     axeAim.x=b.ox;axeAim.y=p.y;axeAim.z=b.oz;axeAim.a=b.a
+     q=target(id,axeAim,20);b.tgt=q?[...players].find(e=>e[1]===q)?.[0]:null
+    }
+    if(q){
+     const dx=q.x-b.ox,dz=q.z-b.oz,d=Math.max(1,Math.hypot(dx,dz)),da=Math.atan2(Math.sin(Math.atan2(dx,dz)-b.a),Math.cos(Math.atan2(dx,dz)-b.a))
+     b.a+=Math.max(-AXE_TURN*dt,Math.min(AXE_TURN*dt,da))
+     b.slope+=((q.y+1-(b.oy))/d-b.slope)*Math.min(1,dt*14)
+    }
    }
    if(i===1||i===7){
     // Out and back in one continuous arc, with a moving endpoint at the owner's right hand.
     const u=Math.min(1,b.returnAt?(b.age-b.returnAt)/.39:b.age/.84),mix=u*u*(3-2*u)
-    const f=b.returnAt?0:13.6*Math.sin(Math.PI*u)/Math.hypot(1,b.slope),side=3.15*Math.sin(Math.PI*u)**2*Math.sin(2*Math.PI*u)
+    const f=b.returnAt?0:13.6*Math.sin(Math.PI*u)/Math.hypot(1,b.slope),side=3.15*(i===1&&b.tgt!=null&&!b.returnAt?.2:1)*Math.sin(Math.PI*u)**2*Math.sin(2*Math.PI*u)
     const x=p.x-.65*Math.cos(p.a)+.35*Math.sin(p.a),z=p.z+.65*Math.sin(p.a)+.35*Math.cos(p.a)
     b.x=b.ox+(x-b.ox)*mix+f*Math.sin(b.a)+side*Math.cos(b.a)
     b.z=b.oz+(z-b.oz)*mix+f*Math.cos(b.a)-side*Math.sin(b.a)
@@ -805,7 +820,7 @@ function arena(C,count=0,mode=''){
    }
    const range=i===2?1.16:i===4?.424:i===8?.66:i===9?2:.56
    if(i!==1&&i!==7&&((b.age>range)||Math.hypot(b.x,b.z)>radius)){shots.delete(id);continue}
-   const near=q=>Math.hypot(q.x-b.x,q.z-b.z,q.y-b.y)<(i===9?3.5:i===4?1.75:1.48)
+   const near=q=>Math.hypot(q.x-b.x,q.z-b.z,q.y-b.y)<(i===9?3.5:i===4?1.75:i===1?1.9:1.48)
    function hook(q){
     let a=Math.atan2(q.x-p.x,q.z-p.z)
     const speed=Math.hypot(q.x-p.x,q.z-p.z)<2.5?6:23
@@ -813,9 +828,9 @@ function arena(C,count=0,mode=''){
    }
    for(const [other,q] of players){
     if(other===id||!near(new V(q.x,q.y+1,q.z)))continue
-    if(i===7){
+    if(i===7||i===1){
      if(!b.returnAt&&b.victim==null&&!(q.down>clock)&&!(protection.get(other)>clock)){
-      b.victim=other;b.until=b.age+.7;b.beat=b.age
+      b.victim=other;b.until=b.age+(i===1?.6:.7);b.beat=b.age
      }
      break
     }
