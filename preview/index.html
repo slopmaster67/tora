@@ -9293,7 +9293,7 @@ function pauseShoreBuild(scene){
  const sp=sg.attributes.position
  for(let i=0;i<sp.count;i++)sp.setY(i,pauseShoreGround(sp.getX(i),sp.getZ(i)))
  sg.computeVertexNormals()
- const sandMaterial=new T.MeshStandardMaterial({color:0xf0e6cf,roughness:1})
+ const sandMaterial=new T.MeshStandardMaterial({color:0xf6f3ec,roughness:1})
  sandMaterial.onBeforeCompile=shader=>{
   shader.uniforms.pauseTime=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 pauseWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\npauseWorld=(modelMatrix*vec4(position,1.)).xyz;')
@@ -9334,8 +9334,8 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    vec3 N=normalize(vec3(-hx/(2.*e)+(n1-.5)*.07,1.,-hz/(2.*e)+(n2-.5)*.07));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
-   vec3 water=vec3(.006,.011,.02);
-   vec3 color=mix(water,skySample(R)*.8,clamp(f*.9,0.,1.));
+   vec3 water=vec3(.003,.006,.011);
+   vec3 color=mix(water,skySample(R)*.55,clamp(f*.7,0.,1.));
    vec3 H=normalize(eye+normalize(vec3(${pauseShoreSun.join(',')})));
    color+=vec3(1.,.93,.78)*pow(max(0.,dot(N,H)),420.)*.55;
    // Foam: the texture drifts with the swell; the front sits where the water is thinnest, and a second band rides each breaking crest.
