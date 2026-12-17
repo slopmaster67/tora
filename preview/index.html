@@ -12623,6 +12623,36 @@ const modeGo=fn=>()=>{modeStop();fn()}
 function modeStop(){if(cart.on)cartStop();pkStop();kitchenStop();juiceStop()}   // pkStop is safe when the course is not on
 function cartGo(name){modeStop();playSolo();cartStart(name)}
 
+// Focus pause: when the window loses focus (or the tab is hidden) during a solo game, the game pauses by itself. The world winds down (the same slow-down as Esc),
+// then everything is frozen, dark, with white outlines and a datamosh smear (datamosh.js) on the last motion. Coming back to the window resumes at once.
+// Not in online matches (the server keeps running) or in the Studio / pause place. Off for tests with ?nofp in the address.
+const focusPause={on:false,t:0,mosh:null,world:null,params:{},centre:null,enabled:!/[?&]nofp\b/.test(location.search)}
+function focusPauseOk(){return focusPause.enabled&&!focusPause.on&&localMode&&!socket&&gameOn&&!paused&&!editing&&!limbo.state&&!limbo.studio&&!limbo.live}
+function focusPauseStart(){
+ if(!focusPauseOk())return
+ focusPause.on=true;focusPause.t=0;paused=true;active=false;clearKeys()
+ focusPause.mosh=focusPause.mosh||moshBuild(renderer);focusPause.centre=focusPause.centre||new T.Vector2(.5,.45);focusPause.mosh.reseed()
+}
+function focusPauseEnd(){
+ if(!focusPause.on)return
+ focusPause.on=false;paused=false;active=true;soundSlow(1)
+}
+// Called by the main loop instead of the normal frame while the focus pause is on.
+function focusPauseFrame(dt,dt0){
+ const f=focusPause;f.t+=dt0
+ const scale=tvTimeScale(f.t/1.2)
+ if(scale>.002){seatedIn?.drive?.(keys);limboStep(dt*scale)}
+ soundSlow(scale)
+ f.world=limboTex(f.world)
+ impacts.paint(render);renderer.copyFramebufferToTexture(f.world)
+ const p=Math.min(.55,f.t/1.8*.55)
+ f.mosh.render(f.world,f.world,moshParams(p,f.params),f.t,f.centre)
+}
+addEventListener('blur',focusPauseStart)
+addEventListener('focus',focusPauseEnd)
+document.addEventListener('visibilitychange',()=>document.hidden?focusPauseStart():focusPauseEnd())
+window.toroFocusPause={start:focusPauseStart,end:focusPauseEnd,state:()=>({on:focusPause.on,t:+focusPause.t.toFixed(2),enabled:focusPause.enabled})}
+
 // The main menu's Toro (PLAN_menu.md): the REAL Toro on the pause shore, run by the game's own step() so its idle, weapon
 // hold, runs, jumps and swimming are the base game's. Layer 1: it stands at the home spot and idles.
 //
@@ -13475,6 +13505,7 @@ function frame(now){
   $('#guide').innerHTML=gamepad?'Left stick move · Right stick camera<br>LT sprint · A jump · X attack · Y special<br>B tap item / hold player · LB / RB build · Back throw · ↑ wave':guide+'<br>E skill / throw · B wall · V spikes'
   previousDevice=gamepad
  }
+ if(focusPause.on){focusPauseFrame(dt,dt0);if(perf.on)perfFrame(now,0,0);requestAnimationFrame(frame);return}   // window out of focus: wound down, frozen, datamoshed (client/focuspause.js)
  // Pause place (client/limbo.js) runs the frame itself: slows and stops the world, draws the shore and the menu.
  if(limbo.state){limboFrame(dt);if(perf.on)perfFrame(now,0,0);requestAnimationFrame(frame);return}
  if(!paused||editing||!localMode&&playing){
