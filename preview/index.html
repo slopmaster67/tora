@@ -9525,15 +9525,12 @@ void main(){
  vec2 px=floor(vUv*res),asp=vec2(res.x/res.y,1.);
  vec3 live=texture2D(now,vUv).rgb,col=live;
  if(lost>.001){
-  // 1. The vectors the decoder keeps applying: the real motion (it dies as the world stops) plus the push, a synthetic move that drags the old picture
-  //    outward from the Toro and a little downward, stronger or weaker from place to place (smooth noise, no blocks). The push is what gives the smear its direction.
+  // 1. The vectors the decoder keeps applying are the NEW footage's own motion (the shore: waves rolling toward the camera, the Toro's idle), found by block matching
+  //    between its consecutive frames and smoothly interpolated. Nothing is added: still parts of the new picture leave the old picture still, moving parts drag it.
   vec2 v=texture2D(mv,vUv).xy*gain*step60;
-  vec2 d=(vUv-centre)*asp;
-  float vary=.55+.9*fbm(vUv*asp*3.2+seed);
-  v+=(d*.009+vec2(0.,-.0015))*push*res.y*vary*step60;
-  // 2. Drag the last output along those vectors, over and over: it smears and stretches by itself. The colour channels separate a little more the harder it is pushed
-  //    (the only colour added), and what is left is mostly mono.
-  vec2 o=px-v;float sp=2.+14.*push;vec2 sh=vec2(sp,0.);
+  // 2. Drag the last output along those vectors, over and over: it smears and stretches by itself. The colour channels separate slightly (the only colour added),
+  //    and what is left is mostly mono.
+  vec2 o=px-v;vec2 sh=vec2(2.,0.);
   vec3 fb=vec3(texture2D(prevOut,(o+sh+.5)/res).r,texture2D(prevOut,(o+.5)/res).g,texture2D(prevOut,(o-sh+.5)/res).b);
   fb=mix(fb,vec3(dot(fb,vec3(.299,.587,.114))),.75);
   col=mix(live,fb,lost);
@@ -9548,14 +9545,14 @@ void main(){
 const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_FragColor=vec4(texture2D(tex,vUv).rgb,1.);}'
 function moshParams(p,out={}){
  const ss=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
- out.dark=.92*ss(0,.42,p)*(1-ss(.75,.92,p))                        // properly dark, with the white outlines and ring for contrast
- out.edge=ss(.03,.2,p)*(1-.75*ss(.44,.6,p))*(1-.25*ss(.8,.95,p))
+ out.dark=.8*ss(0,.42,p)*(1-ss(.78,.95,p))                        // properly dark, with the white outlines and ring for contrast
+ out.edge=ss(.03,.2,p)*(1-.4*ss(.82,.97,p))
  out.ring=0
  out.lost=ss(.46,.56,p)                                      // from here the decoder has lost the keyframe
- out.push=ss(.46,.68,p)*(1-ss(.74,.97,p))                         // action: the push accelerates (ease in), then settles (ease out)
- out.reveal=ss(.62,.97,p)                                         // the shore arrives through the smear, everywhere by p .97
- out.gain=1.0
- out.useKey=p>.7?1:0                                             // which picture's motion drags the old one
+ out.push=0
+ out.reveal=ss(.58,.97,p)                                         // the shore arrives through the smear, everywhere by p .97
+ out.gain=4.2                                                     // the shore's motion is small: the vectors are amplified so the drag is clear
+ out.useKey=p>.4?1:0                                             // which picture's motion drags the old one
  return out
 }
 // Time scale for the world during the time stop: s = 0..1 across the slow-down. Gentle at first, then it winds down hard and stops (a record player cut off).
@@ -9610,8 +9607,8 @@ function moshBuild(renderer){
   if(u>=1){b.t=-1;b.wait=25+Math.random()*45;return null}
   const ss=(a,c,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(c-a)));return t*t*(3-2*t)}
   const p=m.params
-  p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=1.5
-  p.lost=ss(.04,.2,u);p.push=.8*ss(.04,.32,u)*(1-ss(.5,.9,u));p.reveal=ss(.45,.95,u)
+  p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=4.2
+  p.lost=ss(.04,.2,u);p.push=0;p.useKey=1;p.reveal=ss(.45,.95,u)
   return p
  }
  m.burstNow=()=>{m.burst.t=-1;m.burst.wait=0}
@@ -9801,7 +9798,7 @@ window.toroPauseSoundDebug={
 // visible pixels of that part, so anything in front still covers it). Weapon: pick from the list; the one in the hand flashes
 // white, bursts into pixel sparkles that drift up and fade, and the new one pops in white and settles into its colours.
 // Online rooms keep the old Esc menu: time can't stop there.
-const LIMBO_SLOW=1.1,LIMBO_IN=2,LIMBO_OUT=.9,LIMBO_RAMP=.3,LIMBO_SHORE_FROM=.55,LIMBO_GLIDE=.55   // seconds; the pixel warp (tvglitch.js) owns the whole p curve, the shore is drawn from p .4
+const LIMBO_SLOW=1.1,LIMBO_IN=2,LIMBO_OUT=.9,LIMBO_RAMP=.3,LIMBO_SHORE_FROM=.3,LIMBO_GLIDE=.55   // seconds; the pixel warp (tvglitch.js) owns the whole p curve, the shore is drawn from p .4
 const LIMBO_OUTLINE_LAYER=5
 const limbo={state:'',t:0,real:0,scene:null,cam:null,figure:null,hand:[],held:[],leaving:null,pending:null,current:0,shown:0,pan:0,
  sparks:null,quad:null,quadScene:null,quadCam:null,world:null,shoreTex:null,ray:new T.Raycaster,mouse:new T.Vector2(9,9),look:new T.Vector2,
