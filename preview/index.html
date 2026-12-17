@@ -7794,16 +7794,18 @@ function cartField(C){
 function cartStart(name='pickup'){
  if(cart.on)return
  cart.world=new C.World({gravity:new C.Vec3(0,-19,0)});cart.world.defaultContactMaterial.friction=.4
- cart.oldScale=player.scale.clone();cart.field=cartField(C);cart.car=cartBuildCar(C,CARS[name]||CARS.pickup);cart.on=true;cartTrickReset();cartHud(true)
+ cart.oldScale=player.scale.clone();cart.field=cartField(C);cart.car=cartBuildCar(C,CARS[name]||CARS.pickup);cart.on=true;seatedIn=cartSeat;cartTrickReset();cartHud(true)
  cart.heading=new V(0,0,1);cart.snap=true
 }
 function cartStop(){
  if(!cart.on)return
  if(cart.oldScale)player.scale.copy(cart.oldScale)
- cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.car=null;cart.world=null;cart.cam=null;cartHud(false)
+ cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;seatedIn=null;cart.keys={};cart.car=null;cart.world=null;cart.cam=null;cartHud(false)
 }
-addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
-addEventListener('keyup',e=>{cart.keys[e.code]=false;if(!cart.on)return;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){e.stopImmediatePropagation()}},true)
+// Keys come from the game's seat hook (input.js): while seatedIn is set the game's key map is the car's, the Toro does not act on them.
+const CART_KEYS=['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
+cart.forced={}   // test aid: press() keys that stay down regardless of the real keyboard
+const cartSeat={drive(keys){for(const c of CART_KEYS)cart.keys[c]=!!(keys[c]||cart.forced[c])}}
 function cartTrickReset(){cart.trick={air:0,flying:false,pitch:0,roll:0,yaw:0,chain:0,lastLand:-99,score:0,best:0,text:'',textAt:-99,clock:0,landed:[]}}
 function cartHud(on){
  let el=document.getElementById('cartHud')
@@ -7926,7 +7928,115 @@ function cartDbg(){const c=cart.car,b=c.body,q=b.quaternion,e=new T.Euler().setF
 // bodies(z0,z1) lists the static pieces whose centre is in that z range of the arena: centre, half sizes, tilt.
 function cartBodies(z0,z1){return cart.world.bodies.filter(b=>b.mass===0&&b.shapes[0]instanceof C.Box&&b.position.z-cartAt.z>=z0&&b.position.z-cartAt.z<=z1).map(b=>{const h=b.shapes[0].halfExtents,q=b.quaternion,e=new T.Euler().setFromQuaternion(new T.Quaternion(q.x,q.y,q.z,q.w),'YXZ');return [+(b.position.x-cartAt.x).toFixed(1),+(b.position.y-cartAt.y).toFixed(2),+(b.position.z-cartAt.z).toFixed(1),'half',+h.x.toFixed(1),+h.y.toFixed(2),+h.z.toFixed(1),'pitch',+e.x.toFixed(2)].join(' ')})}
 window.toroCart={tricks:()=>cart.trick,trickTable:TRICKS,noToro:v=>{cart.noToro=v},bodies:cartBodies,dbg:cartDbg,heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
- press:(code,on=true)=>{cart.keys[code]=on},cars:CARS}
+ press:(code,on=true)=>{cart.forced[code]=on;cart.keys[code]=on},cars:CARS}
+
+// Infinite Parkour course generator (PLAN_parkour.md, layer 1). Pure logic, no drawing: given a seed it produces an endless chain of segments, each
+// checked against the real player's jump numbers. pkSegment(seed,i,entry) is deterministic: the same seed and index always give the same segment.
+const PK={
+ gravity:27,jump:16.8,run:12,            // from client/player.js: jump launch speed, gravity while Space is held, sprint speed
+ safetyStart:.55,safetyEnd:.97,          // share of the true maximum reach a gap may use, at the start and at full difficulty
+ rampLength:35,                          // segments for difficulty to reach 63% of its top
+ checkpointEvery:6,
+ hookReady:false,                        // grapple and balloon segments need the hook (layer 5); off until it exists
+ maxRise:3.2,                           // the tallest step up a jump may ask for (the jump itself peaks near 5.2 m)
+ homeHeight:60,                          // heights pull back toward 0 over about this many metres, so a long run never climbs forever
+ padMin:3.2,padMax:9,                    // landing pad half-size: large at the start, small when hard
+ wallPanel:4.5,wallHeight:5.5
+}
+function pkRng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
+function pkDifficulty(i){return 1-Math.exp(-i/PK.rampLength)}
+// Longest horizontal distance a sprinting jump can cover from one height to a landing that is dy higher (negative = lower).
+function pkReach(dy){const v=PK.jump,g=PK.gravity,disc=v*v-2*g*dy;if(disc<0)return 0;return PK.run*((v+Math.sqrt(disc))/g)}
+function pkSafety(d){return PK.safetyStart+(PK.safetyEnd-PK.safetyStart)*d}
+// Is a jump over a horizontal gap of `gap` metres, landing `dy` metres higher, within the safety share at difficulty d?
+function pkJumpOk(gap,dy,d){return gap<=pkReach(dy)*pkSafety(d)+1e-9}
+const PK_TYPES=['pad','gap','steps','wallrun','grapple','balloon','beam']
+function pkPickType(rng,i,prevType,d){
+ const w={pad:i<2?6:2.2*(1-d)+.3,gap:4,steps:2.5,wallrun:i<5?0:2+2*d,grapple:i<8?0:1.5+2*d,balloon:i<6?0:1.5+1.5*d,beam:i<4?0:1+2*d}
+ if(!PK.hookReady){w.grapple=0;w.balloon=0}
+ if(prevType)w[prevType]*=.25                                   // the same type twice in a row is rare
+ if(prevType==='grapple'||prevType==='wallrun'){w.grapple*=.4;w.wallrun*=.4}   // two of the hard air sections in a row are limited
+ let sum=0;for(const t of PK_TYPES)sum+=w[t];let r=rng()*sum
+ for(const t of PK_TYPES){r-=w[t];if(r<=0)return t}
+ return 'pad'
+}
+// entry: {x,y,z,heading} (heading in radians, 0 = +z). Returns {index,type,pieces,exit,checkpoint,maxGap,difficulty,bounds}.
+function pkSegment(seed,i,entry,prevType=null){
+ const rng=pkRng(seed*7919+i*104729+13),d=pkDifficulty(i)
+ for(let attempt=0;attempt<40;attempt++){
+  const type=attempt<30?pkPickType(rng,i,prevType,d):'pad'
+  const seg=pkBuild(type,rng,i,d,entry)
+  if(seg&&seg.valid)return seg
+ }
+ return pkBuild('pad',rng,i,d,entry)
+}
+// Pull back toward height 0: positive above home (go down more often), negative below, capped at 0.4 so it only tilts the odds.
+function pkPull(y){return Math.max(-.4,Math.min(.4,y/PK.homeHeight))}
+function pkTurn(rng,d,h){const t=(rng()-.5)*(.5+1.1*d);return h+t}
+function pkAdvance(e,heading,dist,dy){return {x:e.x+Math.sin(heading)*dist,y:e.y+dy,z:e.z+Math.cos(heading)*dist,heading}}
+function pkBuild(type,rng,i,d,entry){
+ const pad=PK.padMax-(PK.padMax-PK.padMin)*d,pieces=[],e=entry
+ const seg={index:i,type,pieces,difficulty:d,checkpoint:(i+1)%PK.checkpointEvery===0,maxGap:0,valid:true}
+ const heading=pkTurn(rng,d,e.heading)
+ if(type==='pad'){
+  const len=pad*2+rng()*4,ex=pkAdvance(e,heading,len,0)
+  pieces.push({kind:'island',x:e.x+Math.sin(heading)*len/2,y:e.y,z:e.z+Math.cos(heading)*len/2,w:pad*2,l:len,heading,walls:i%3===0})
+  seg.exit=ex
+ }else if(type==='gap'){
+  const dy=Math.min(PK.maxRise,(rng()-.5-pkPull(e.y))*(2+4*d)),gapMax=pkReach(dy)*pkSafety(d),gap=gapMax*(.78+.22*rng())
+  if(!pkJumpOk(gap,dy,d)){seg.valid=false;return seg}
+  const kick=4,land=pad*1.4+rng()*2
+  pieces.push({kind:'island',x:e.x+Math.sin(heading)*kick/2,y:e.y,z:e.z+Math.cos(heading)*kick/2,w:pad*2,l:kick,heading,walls:false})
+  const far=pkAdvance(e,heading,kick+gap+land/2,dy)
+  pieces.push({kind:'island',x:far.x,y:far.y,z:far.z,w:pad*2,l:land,heading,walls:false})
+  seg.exit=pkAdvance(e,heading,kick+gap+land,dy);seg.maxGap=gap;seg.dy=dy
+ }else if(type==='steps'){
+  const n=3+Math.floor(rng()*(2+3*d)),dir=rng()<.5-pkPull(e.y)?1:-1,riser=1.2+1.8*d
+  let cur=e,dist=0
+  for(let k=0;k<n;k++){
+   const gap=Math.min(pkReach(dir*riser)*pkSafety(d)*.7,2+4*d)
+   const nx=pkAdvance(cur,heading,gap+pad*.9,dir*riser)
+   pieces.push({kind:'island',x:nx.x-Math.sin(heading)*pad*.45,y:nx.y,z:nx.z-Math.cos(heading)*pad*.45,w:pad*1.5,l:pad*.9,heading,walls:false})
+   cur=nx;dist+=gap+pad*.9;seg.maxGap=Math.max(seg.maxGap,gap)
+  }
+  seg.exit=cur
+ }else if(type==='wallrun'){
+  const panels=4+Math.floor(d*5),spacing=PK.wallPanel+1.5+2.5*d
+  for(let k=0;k<panels;k++){
+   const side=k%2?1:-1,at=pkAdvance(e,heading,6+k*spacing,Math.sin(k*.9)*.8*d)
+   pieces.push({kind:'wall',x:at.x-Math.cos(heading)*side*3.2,y:at.y+PK.wallHeight/2,z:at.z+Math.sin(heading)*side*3.2,w:PK.wallPanel,h:PK.wallHeight,heading,balloon:true})
+   seg.maxGap=Math.max(seg.maxGap,spacing)
+  }
+  const end=pkAdvance(e,heading,6+panels*spacing+3,0)
+  pieces.push({kind:'island',x:end.x,y:end.y,z:end.z,w:pad*2,l:pad*1.6,heading,walls:false});seg.exit=pkAdvance(e,heading,6+panels*spacing+3+pad*.8,0)
+ }else if(type==='grapple'){
+  const gap=(pkReach(0)*pkSafety(d))*(1.25+.5*d),n=1+Math.floor(d*3),span=gap/(n+1)
+  for(let k=1;k<=n;k++){const at=pkAdvance(e,heading,k*span,8+rng()*3);pieces.push({kind:'anchor',x:at.x,y:at.y,z:at.z,radius:.9})}
+  const far=pkAdvance(e,heading,gap+pad*.6,rng()*2-.5)
+  pieces.push({kind:'island',x:far.x,y:far.y,z:far.z,w:pad*2,l:pad*1.2,heading,walls:false});seg.exit=pkAdvance(e,heading,gap+pad*1.2,far.y-e.y)
+  seg.maxGap=gap;seg.needsHook=true
+ }else if(type==='balloon'){
+  const n=2+Math.floor(d*4),step=pkReach(0)*pkSafety(d)*.8
+  for(let k=1;k<=n;k++){const at=pkAdvance(e,heading+(rng()-.5)*.3*d,k*step,2+rng()*5+k*.8);pieces.push({kind:'balloon',x:at.x,y:at.y,z:at.z,boost:11+3*d,radius:.9-.35*d})}
+  const far=pkAdvance(e,heading,(n+1)*step,n*.8);pieces.push({kind:'island',x:far.x,y:far.y,z:far.z,w:pad*2,l:pad*1.4,heading,walls:false})
+  seg.exit=pkAdvance(e,heading,(n+1)*step+pad*.7,n*.8);seg.maxGap=step;seg.needsHook=true
+ }else{ // beam
+  const len=10+rng()*12*(1+d),width=Math.max(.8,2.2-1.4*d)
+  pieces.push({kind:'island',x:e.x+Math.sin(heading)*len/2,y:e.y,z:e.z+Math.cos(heading)*len/2,w:width,l:len,heading,walls:false,beam:true})
+  seg.exit=pkAdvance(e,heading,len+1.5,0)
+ }
+ // bounds for the overlap check
+ let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9,y0=1e9,y1=-1e9
+ for(const p of pieces){const r=(p.l||p.w||2)/2+(p.w||2)/2;x0=Math.min(x0,p.x-r);x1=Math.max(x1,p.x+r);z0=Math.min(z0,p.z-r);z1=Math.max(z1,p.z+r);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y)}
+ seg.bounds={x0,x1,z0,z1,y0,y1}
+ return seg
+}
+// The course so far: makes segments 0..count-1 from a seed.
+function pkCourse(seed,count){
+ const out=[];let entry={x:0,y:0,z:0,heading:0},prev=null
+ for(let i=0;i<count;i++){const s=pkSegment(seed,i,entry,prev);out.push(s);entry=s.exit;prev=s.type}
+ return out
+}
 
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
 // Spring grab. The grabber's hands and the held Tora are joined by a damped spring; each client moves its own end.
@@ -11162,6 +11272,7 @@ function control(k){
  // Solo island play: Esc goes to the pause place (limbo.js); in a room it opens the same menu in the live world.
  if(k==='Escape'){if(captured())document.exitPointerLock();else if(performance.now()-lockLostAt>300){if(limboOk())limboEnter();else if(liveMenuOk())liveMenuOpen();else menu(true)}return}
  if(paused||rag||!k)return
+ if(seatedIn&&SEAT_KEYS.has(k)){keys[k]=true;return}   // seated: the key is the vehicle's (seatStep), no Toro action
  active=true;keys[k]=true
  if(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(k))autoFollow=true
  if(k==='ShiftLeft'||k==='ShiftRight')sprintPressed=t
@@ -11201,7 +11312,7 @@ function control(k){
 }
 function release(k){
  keys[k]=false
- if(paused||rag)return
+ if(paused||rag||seatedIn&&SEAT_KEYS.has(k))return   // (seated: no dash on Shift up etc.)
  if(k==='ShiftLeft'||k==='ShiftRight'){
   if(t-sprintPressed<.18&&t>=dashReady&&(!player.position.y||!airDash)&&!grip&&!pullUp&&!vault&&altitude> -1.5&&owner!==myId){
    const look=new V(-sin(yaw),0,-cos(yaw))
@@ -11247,9 +11358,9 @@ onkeydown=e=>{
  if(!paused&&e.ctrlKey&&['KeyW','KeyS','KeyA','KeyD','KeyR','KeyE','KeyF'].includes(e.code))e.preventDefault()
  if(e.repeat||paused&&e.target.matches?.('input,select')&&e.code!=='Escape')return
  if(e.code==='Space'||!paused&&e.ctrlKey)e.preventDefault()
- gamepad=false;unlockAudio();control(keyAction[e.code]||e.code)
+ gamepad=false;unlockAudio();control(seatedIn&&SEAT_KEYS.has(e.code)?e.code:keyAction[e.code]||e.code)   // seated: Q and E stay keys (the vehicle's)
 }
-onkeyup=e=>release(keyAction[e.code]||e.code)
+onkeyup=e=>release(seatedIn&&SEAT_KEYS.has(e.code)?e.code:keyAction[e.code]||e.code)
 onblur=clearKeys
 document.addEventListener('pointerlockchange',()=>{
  pendingLock=false
@@ -11302,6 +11413,18 @@ function pad(dt){
 }
 // Sound on/off (M key, the speaker button, the pause menu's Settings).
 function toggleSound(){enabled=!enabled;$('#waves').setAttribute('d',enabled?'M15 8Q19 12 15 16M18 4Q26 12 18 20':'M16 9L22 15M16 15L22 9')}
+// Seat hook (vehicles, client/cart.js): while seatedIn is set, the keys below belong to the vehicle. They still go into
+// keys (seatedIn.drive(keys) runs once a frame, main.js) but the Toro does not act on them: no press actions (control)
+// and its own step sees them as up (seatStep), so it does not walk, jump, glide or sprint. Camera and mouse-look go on.
+// Set by the vehicle: seatedIn={drive(keys){...}} on entry, null on exit.
+let seatedIn=null
+const SEAT_KEYS=new Set(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'])
+function seatStep(h){
+ if(!seatedIn)return step(h)
+ const all=keys,sx=dx,sz=dz
+ keys=Object.fromEntries(Object.entries(all).filter(([k])=>!SEAT_KEYS.has(k)));dx=dz=0   // the stick is the vehicle's too
+ try{step(h)}finally{keys=all;dx=sx;dz=sz}
+}
 
 for(const obj of [player,ball,mast])obj.traverse(o=>{if(o.isMesh&&o!==face)o.castShadow=o.receiveShadow=true})
 makeTerrain();expandIsland();focus.y=1.65;t=.5;step(.001);practice()
@@ -11358,7 +11481,7 @@ function frame(now){
   stillSig=sig
   if(still){}
   else if(freeze>0)freeze-=dt
-  else{const a=perf.on?performance.now():0;while(dt>.000001){let h=min(dt,.005);step(h);dt-=h;perf.steps++}if(perf.on)stepMs=performance.now()-a}
+  else{const a=perf.on?performance.now():0;seatedIn?.drive?.(keys);while(dt>.000001){let h=min(dt,.005);seatStep(h);dt-=h;perf.steps++}if(perf.on)stepMs=performance.now()-a}
  }
  cartFrame(dt0)
  if(!paused||editing||!localMode){const a=perf.on?performance.now():0;if(limbo.studio)studioPlaceFrame(dt0);else impacts.paint(render);if(perf.on)renderMs=performance.now()-a}   // the Studio stands in the pause place (studiomenu.js)
