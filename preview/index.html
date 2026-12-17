@@ -9281,18 +9281,18 @@ vec3 oceanSurface(vec3 p,float t,out vec3 normal,out float j,out float crest){
 }`
 const pauseShoreSkyGLSL=`vec3 skySample(vec3 d){
  float h=d.y;
- vec3 horizon=vec3(.698,.725,.757),zenith=vec3(.49,.565,.66);
- vec3 c=mix(horizon,zenith,pow(clamp(h,0.,1.),.55));
+ vec3 horizon=vec3(1.),zenith=vec3(.05,.055,.065);          // pure white at the horizon, nearly black overhead
+ vec3 c=mix(horizon,zenith,pow(clamp(h,0.,1.),.8));
  c=mix(c,horizon,smoothstep(.22,0.,abs(h))*.7);   // the mist hugs the horizon
- if(h<0.)c=mix(horizon,vec3(.58,.62,.66),clamp(-h*3.,0.,1.));
+ if(h<0.)c=horizon;
  vec3 sun=normalize(vec3(${pauseShoreSun.join(',')}));
  float s=max(0.,dot(d,sun));
- c+=vec3(1.,.93,.78)*(pow(s,900.)*.7+pow(s,14.)*.1);   // a soft sun, no clouds
+ c+=vec3(1.)*(pow(s,900.)*.5)*step(.001,h);   // the sun is only a faint white point, no clouds
  return c;
 }`
 function pauseShoreBuild(scene){
  const clock={value:0}
- scene.fog=new T.FogExp2(pauseShoreFog,.011)
+ scene.fog=new T.FogExp2(0xffffff,.02)   // white and thick enough that the far edge of the sand has fully faded into the white horizon
  // Lights: the island's pair (cool-white sky over violet ground, warm key), duller and bluer. The key casts a shadow around the Toro.
  const hemi=new T.HemisphereLight(0xe8ecf2,0x8a90a8,1.45),sun=new T.DirectionalLight(0xffefda,2.05)
  const sd=new V(...pauseShoreSun).normalize();sun.position.copy(sd).multiplyScalar(30)
@@ -9309,14 +9309,14 @@ function pauseShoreBuild(scene){
  const sp=sg.attributes.position
  for(let i=0;i<sp.count;i++)sp.setY(i,pauseShoreGround(sp.getX(i),sp.getZ(i)))
  sg.computeVertexNormals()
- const sandMaterial=new T.MeshStandardMaterial({color:0xd3d0c8,roughness:1})
+ const sandMaterial=new T.MeshStandardMaterial({color:0xffffff,roughness:1,emissive:0xffffff,emissiveIntensity:.5})   // pure white sand
  sandMaterial.onBeforeCompile=shader=>{
   shader.uniforms.pauseTime=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 pauseWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\npauseWorld=(modelMatrix*vec4(position,1.)).xyz;')
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>\nvarying vec3 pauseWorld;uniform float pauseTime;
 float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}`).replace('#include <color_fragment>',`#include <color_fragment>
  float grain=pauseHash(floor(pauseWorld.xz*38.))*.5+pauseHash(floor(pauseWorld.xz*9.))*.5;
- diffuseColor.rgb*=.95+.09*grain;
+ diffuseColor.rgb*=.985+.03*grain;
  float reach=.14+.07*sin(pauseTime*.55+pauseWorld.x*.09);     // how high the last wave left the sand wet
  float wet=1.-smoothstep(reach-.03,reach+.07,pauseWorld.y);
  diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.58,.54,.5),wet);`)
@@ -9340,6 +9340,23 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
   fragmentShader:`uniform float time,fogDensity;uniform vec3 fogColor;uniform sampler2D foamTex;varying vec3 P,waveN;varying float waveJ,waveCrest;${pauseShoreGroundGLSL}${pauseShoreSkyGLSL}
   float h(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
   float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+  // Foam clouds like the reference: sparse, soft, rounded clumps sitting on the swell, each one growing and fading on its own clock, drifting with the water.
+  // Cells of cell metres, a clump in some of them (jittered, own size); x = how much foam, y = how deep inside the clump (for shading).
+  vec2 clumps(vec2 p,float cell,float presence,float seed,float t){
+   vec2 g=p/cell,i=floor(g),f=fract(g);vec2 best=vec2(0.);
+   float warp=noise(p*.55+t*.12)-.5,warp2=noise(p*1.7-t*.2)-.5;
+   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    vec2 c=i+vec2(float(x),float(y));
+    if(h(c+seed)>presence)continue;
+    float life=sin(3.14159*fract(t*.022+h(c+seed+3.)));life=life*life*(3.-2.*life);
+    vec2 ctr=vec2(float(x),float(y))+.15+.7*vec2(h(c+seed+17.),h(c+seed+41.));
+    float rad=(.2+.22*h(c+seed+7.))*(.55+.6*life);
+    float d=length((f-ctr)*vec2(1.,1.5))/rad+.55*warp+.3*warp2;
+    float m=(1.-smoothstep(.45,1.1,d))*(.25+.75*life);
+    if(m>best.x)best=vec2(m,clamp(1.-d,0.,1.));
+   }
+   return best;
+  }
   // Dense fine chop: three octaves of drifting noise read as a slope, strong up close and fading with distance.
   vec2 chop(vec2 p,float t){
    vec2 g=vec2(0.);
@@ -9375,14 +9392,15 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    float breaking=max(smoothstep(.86,.62,waveJ),smoothstep(.55,.95,waveCrest)*(1.-smoothstep(.6,2.6,depth)))*smoothstep(.05,.4,depth);
    foam=max(foam,breaking*(.3+.7*broken));
    color=mix(color,vec3(.86,.9,.92)*.98,clamp(foam,0.,1.));
-   // Open-water whitecaps: irregular clumps, stretched along the crests, drifting with the swell; soft wispy edges, grey-blue in their shade.
-   vec2 cq=p*vec2(.05,.085)+vec2(0.,-time*.2)+vec2(sin(time*.05),0.);
-   float clump=noise(cq)*.5+noise(cq*2.3+4.)*.3+noise(cq*5.1+9.)*.2;
-   float v=clump+.3*waveCrest+.08*(n1-.5);
-   float whitecap=smoothstep(.73,.9,v);
-   float wisp=noise(p*vec2(.9,.55)+vec2(0.,-time*.35)+clump*3.)*.6+texture2D(foamTex,p*.13+vec2(0.,-time*.04)).g*.4;
-   float patchFoam=clamp(whitecap*(.45+.75*wisp),0.,1.);
-   vec3 patchCol=mix(vec3(.5,.56,.64),vec3(.94,.96,.98),smoothstep(.25,.85,wisp*whitecap+.35));
+   // Open-water foam clouds (see the clumps function): two sizes, big ones on the swell and smaller ones scattered between, wispy soft edges, grey-blue in their shade.
+   vec2 dp=p+vec2(0.,-time*.3);
+   vec2 big=clumps(dp,12.,.55,0.,time),small=clumps(dp*1.3+31.,5.,.4,60.,time);
+   float swellLift=.65+.5*smoothstep(-.3,.9,waveCrest);                 // the clumps sit on the humps of the swell
+   float wisp=noise(p*vec2(1.3,.9)+vec2(0.,-time*.4)+big.y*2.)*.6+texture2D(foamTex,p*.17+vec2(0.,-time*.04)).g*.4;
+   float body=max(big.x,small.x*.85)*swellLift;
+   float core=max(big.y,small.y);
+   float patchFoam=clamp(body*(.55+.8*wisp)*1.25-.12*(1.-core),0.,1.);
+   vec3 patchCol=mix(vec3(.46,.52,.6),vec3(.96,.97,.98),smoothstep(.15,.75,core*.8+wisp*.35));
    color=mix(color,patchCol,patchFoam);
    float opacity=1.-exp(-depth*2.6);
    foam=max(foam,patchFoam);
@@ -9576,6 +9594,7 @@ window.toroMoshDebug={
 // Sound for the Esc pause place. Everything is made with Web Audio here (no files). Uses the game's shared `audio` context and `enabled` flag (sound.js).
 // Calls (limbo.js): pauseSoundEnter() when Esc is pressed, pauseSoundGlitch(p,dt) every frame while the transition runs (p as for tvGlitchFragment, 0..1 in, 1..0 out),
 // pauseSoundHover(), pauseSoundPick(), pauseSoundExit() when leaving, pauseSoundStop() once back on the island.
+const pauseSoundMoshPlan={base:200,steps:12,div:6,reps:3,wave:'square'}
 let pauseSoundBed=null,pauseSoundVerb=null,pauseSoundNoise=null,pauseSoundTick=0,pauseSoundLast=0
 function pauseSoundReady(){
  if(!enabled||!audio)return false
@@ -9596,27 +9615,33 @@ function pauseSoundSend(node,amount){const g=audio.createGain();g.gain.value=amo
 function pauseSoundOcean(){
  const a=audio,n=a.currentTime,bed={out:a.createGain(),parts:[]}
  bed.out.gain.setValueAtTime(0,n);bed.out.connect(a.destination);pauseSoundSend(bed.out,.35)
- const layer=(type,freq,q,gain,rate,pan,lfoRate,lfoPhase,depth)=>{
+ const layer=(type,freq,q,gain,rate,pan,lfoRate,lfoPhase,depth,fm)=>{
   const src=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain(),st=a.createStereoPanner(),lfo=a.createOscillator(),lg=a.createGain(),base=a.createConstantSource()
   src.buffer=pauseSoundNoise;src.loop=true;src.playbackRate.value=rate;f.type=type;f.frequency.value=freq;f.Q.value=q;st.pan.value=pan
   g.gain.value=0;lfo.frequency.value=lfoRate;lg.gain.value=gain*depth;base.offset.value=gain*(1-depth)
+  if(fm){const fg=a.createGain();fg.gain.value=fm;lfo.connect(fg).connect(f.frequency);bed.parts.push(fg)}   // the filter opens as the wave swells: brighter at the crest, duller as it drains
   lfo.connect(lg).connect(g.gain);base.connect(g.gain)           // gain = base + lfo*depth: it swells, never fully silent
   src.connect(f).connect(g).connect(st).connect(bed.out)
   src.start(0,Math.random()*3);lfo.start(n+lfoPhase);base.start()
   bed.parts.push(src,lfo,base)
  }
- // wash left/right (swell period 6.2 s and 5.5 s, offset), surf rumble, foam hiss (a little behind the wash)
- layer('bandpass',900,.5,.11,.8,-.5,1/6.2,0,.86);layer('bandpass',1300,.5,.1,.9,.5,1/5.5,1.1,.86)
- layer('lowpass',240,.7,.16,.6,0,1/9.1,.4,.6)
- layer('highpass',5200,.4,.028,1.1,-.2,1/6.2,.9,.9);layer('highpass',6300,.4,.022,1.2,.25,1/5.5,2.0,.9)
+ // wash left/right and a third one behind them (swell periods 6.2, 5.5 and 7.7 s, offset), the surf rumble and a deeper one under it, the foam hiss, fizz (bubbles popping in the
+ // draining foam, a fast shimmer) and a faint wind that gusts on its own slow clocks. Every wash brightens as it swells.
+ layer('bandpass',900,.5,.1,.8,-.55,1/6.2,0,.86,520);layer('bandpass',1300,.5,.09,.9,.55,1/5.5,1.1,.86,700);layer('bandpass',520,.4,.07,.7,-.15,1/7.7,2.3,.85,280)
+ layer('lowpass',240,.7,.15,.6,0,1/9.1,.4,.6,90);layer('lowpass',110,.8,.14,.5,0,1/11.3,3.1,.55,30)
+ layer('highpass',5200,.4,.026,1.1,-.25,1/6.2,.9,.9);layer('highpass',6300,.4,.02,1.2,.3,1/5.5,2.0,.9)
+ layer('bandpass',3400,1.3,.014,1.0,-.35,7.3,0,.65);layer('bandpass',4300,1.3,.011,1.1,.4,9.1,.3,.65)
+ layer('bandpass',650,.6,.035,1.0,.6,1/13,.5,.85,200);layer('bandpass',480,.6,.03,.9,-.6,1/17,4.2,.85,160)
  return bed
 }
 function pauseSoundEnter(){
  if(!pauseSoundReady())return
+ // a new glitch character each time: root pitch, scale spread, repeat count and wave shape are re-rolled
+ Object.assign(pauseSoundMoshPlan,{base:90+Math.random()*500,steps:4+Math.floor(Math.random()*14),div:[5,6,7,12][Math.floor(Math.random()*4)],reps:2+Math.floor(Math.random()*4),wave:['square','triangle','sawtooth'][Math.floor(Math.random()*3)]})
  const a=audio,n=a.currentTime
  if(!pauseSoundBed)pauseSoundBed=pauseSoundOcean()
  pauseSoundBed.out.gain.cancelScheduledValues(n);pauseSoundBed.out.gain.setValueAtTime(pauseSoundBed.out.gain.value,n);pauseSoundBed.out.gain.linearRampToValueAtTime(.0001,n+.01)
- pauseSoundBed.out.gain.setValueAtTime(.0001,n+.02);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.001,n+.7);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.55,n+2.2)   // the sea comes up late, under the glitch
+ pauseSoundBed.out.gain.setValueAtTime(.0001,n+.02);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.001,n+.7);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.62,n+2.2)   // the sea comes up late, under the glitch
  // Tape stop: a saw falls from a low note to nothing while a lowpass shuts, plus a sub thump as the world halts.
  const o=a.createOscillator(),f=a.createBiquadFilter(),g=a.createGain()
  o.type='sawtooth';o.frequency.setValueAtTime(196,n);o.frequency.exponentialRampToValueAtTime(34,n+.9)
@@ -9632,6 +9657,21 @@ function pauseSoundGlitch(p,dt){
  if(!pauseSoundReady())return
  const a=audio,n=a.currentTime,k=max(0,min(1,(p-.5)/.25))*(1-max(0,min(1,(p-.7)/.2)))
  // No noise, blips or static during the mosh: the picture does the glitching, the sound only slows down (the tape stop in pauseSoundEnter).
+ // Very subtle glitch sound, different on every Esc: a few tiny clipped blips, each with its own pitch, length and repeat count, quiet enough to sit under the tape stop.
+ if(k>.02){
+  pauseSoundTick-=dt
+  while(pauseSoundTick<=0){
+   pauseSoundTick+=.12+Math.random()*.5
+   if(Math.random()>k*1.2)continue
+   const t0=n+Math.random()*.04,f=pauseSoundMoshPlan.base*Math.pow(2,Math.floor(Math.random()*pauseSoundMoshPlan.steps)/pauseSoundMoshPlan.div),reps=1+Math.floor(Math.random()*pauseSoundMoshPlan.reps),gap=.012+Math.random()*.03,pan=Math.random()*1.2-.6
+   for(let i=0;i<reps;i++){
+    const t=t0+i*gap,o=a.createOscillator(),g=a.createGain(),st=a.createStereoPanner()
+    o.type=pauseSoundMoshPlan.wave;o.frequency.value=f*(1-i*.03);st.pan.value=pan
+    g.gain.setValueAtTime(.0035+.006*k,t);g.gain.exponentialRampToValueAtTime(.0001,t+gap*.85)
+    o.connect(g).connect(st).connect(a.destination);o.start(t);o.stop(t+gap)
+   }
+  }
+ }
  // The lock-in: once, as p crosses .9 going in (and once, backwards, going out) a quiet open fifth blooms and fades in the room.
  if((pauseSoundLast<.9&&p>=.9)||(pauseSoundLast>.9&&p<=.9)){
   const up=p>pauseSoundLast
