@@ -7712,7 +7712,7 @@ const CARS={
   rest:.42,travel:.38,stiffness:30,compress:4.4,relax:2.4,       // suspension: rest length, how far it may move, spring stiffness, damping in and out
   roll:.12,grip:2.6,                                              // body roll (0 = none, higher = leans more in turns), tyre grip
   engine:3200,reverse:1600,brake:60,handbrake:36,steerMax:.52,steerAtSpeed:.2,top:30,   // engine push, reverse push, brakes, steering angle (full at rest, less when fast), top speed m/s
-  seatAt:[[.42,.18,-.05],[-.42,.18,-.05],[.42,.5,-1.3],[-.42,.5,-1.3]],groundSpin:.35,airSpin:.75,body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a,model:'pickup',seats:4
+  sitScale:.62,seatAt:[[.4,-.2,.0],[-.4,-.2,.0],[.4,.35,-1.35],[-.4,.35,-1.35]],groundSpin:.35,airSpin:.75,body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a,model:'pickup',seats:4
  },
  roadster:{
   mass:380,size:[1.55,.36,3.4],comY:-.3,
@@ -7720,7 +7720,7 @@ const CARS={
   rest:.32,travel:.28,stiffness:40,compress:5,relax:2.9,
   roll:.07,grip:3.3,
   engine:2700,reverse:1300,brake:60,handbrake:40,steerMax:.62,steerAtSpeed:.24,top:36,
-  seatAt:[[.4,-.02,-.4],[-.4,-.02,-.4]],groundSpin:.35,airSpin:.8,body:0xd9483b,cab:0xe9e2d0,trim:0x2a2b31,model:'roadster',seats:2
+  sitScale:.55,seatAt:[[.4,-.22,-.4],[-.4,-.22,-.4]],groundSpin:.35,airSpin:.8,body:0xd9483b,cab:0xe9e2d0,trim:0x2a2b31,model:'roadster',seats:2
  },
  monster:{
   mass:1100,size:[2.3,.9,4.5],comY:-1.2,
@@ -7728,7 +7728,7 @@ const CARS={
   rest:.8,travel:.65,stiffness:19,compress:3.3,relax:1.8,
   roll:.07,grip:3.0,
   engine:9500,reverse:4500,brake:130,handbrake:80,steerMax:.46,steerAtSpeed:.2,top:26,
-  seatAt:[[.5,1.9,-.1],[-.5,1.9,-.1],[.5,2.0,-1.1],[-.5,2.0,-1.1]],groundSpin:.35,airSpin:.6,body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
+  sitScale:.7,seatAt:[[.5,1.75,-.1],[-.5,1.75,-.1],[.5,1.9,-1.1],[-.5,1.9,-1.1]],groundSpin:.35,airSpin:.6,body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
  }
 }
 // Tricks (layer 5): in the air the arrow keys pitch the car (Down = backflip, Up = frontflip) and roll it (Left/Right = side flip), Q/E spin it; W/S/A/D only drive on the ground. Landing on the wheels after enough air scores; flips and spins multiply it;
@@ -7842,11 +7842,12 @@ function cartField(C){
 function cartStart(name='pickup'){
  if(cart.on)return
  cart.world=new C.World({gravity:new C.Vec3(0,-19,0)});cart.world.defaultContactMaterial.friction=.4
- cart.field=cartField(C);cart.car=cartBuildCar(C,CARS[name]||CARS.pickup);cart.on=true;cartTrickReset();cartHud(true)
+ cart.oldScale=player.scale.clone();cart.field=cartField(C);cart.car=cartBuildCar(C,CARS[name]||CARS.pickup);cart.on=true;cartTrickReset();cartHud(true)
  cart.heading=new V(0,0,1);cart.snap=true
 }
 function cartStop(){
  if(!cart.on)return
+ if(cart.oldScale)player.scale.copy(cart.oldScale)
  cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.car=null;cart.world=null;cart.cam=null;cartHud(false)
 }
 addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
@@ -7937,7 +7938,10 @@ function cartFrame(dt,headless=false){
   wm.quaternion.copy(c.root.quaternion).invert().multiply(new T.Quaternion(t.quaternion.x,t.quaternion.y,t.quaternion.z,t.quaternion.w))
  })
   // The game's own Toro sits in the driver's seat (placed after the game's step each frame).
- if(!cart.noToro){const seat=c.root.localToWorld(new V(...d.seatAt[0]));player.position.copy(seat);player.rotation.y=Math.atan2(fwd.x,fwd.z)}
+ if(!cart.noToro){
+  // Seated: smaller (sitScale in the car's row), in the seat, facing along the car and leaning with it.
+  const seat=c.root.localToWorld(new V(...d.seatAt[0]));player.position.copy(seat);player.quaternion.copy(c.root.quaternion);player.scale.setScalar(d.sitScale||.7)
+ }
  cart.speed=speed;cart.heading=new V(fwd.x,0,fwd.z).normalize();cart.dt=dt
 }
 // Chase camera, called by render() after the game's own camera is placed: behind and above the direction the truck is travelling, eased.
