@@ -8552,14 +8552,21 @@ function pkFmt(s){const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padS
 function pkStart(seed=PKG.seed){
  if(pk.on)return
  sim.equip?.(myId,0)
- pk.on=true;pk.seed=seed;pk.segs=[];pk.entry={x:0,y:PK.midHeight,z:0,heading:0};pk.prev=null;pk.at=0;pk.splits=[];pk.falls=0;pk.clock=0;pk.lastCp=0;pk.score=0;pk.chain=0;pk.air=null;pk.lastLand=-99;pk.text='';pk.textAt=-99
+ pk.on=true;pk.best=pkBest();pk.seed=seed;pk.segs=[];pk.entry={x:0,y:PK.midHeight,z:0,heading:0};pk.prev=null;pk.at=0;pk.splits=[];pk.falls=0;pk.clock=0;pk.lastCp=0;pk.score=0;pk.chain=0;pk.air=null;pk.lastLand=-99;pk.text='';pk.textAt=-99
  for(let n=0;n<PKG.ahead;n++)pkMakeSeg()
  pk.cp=pk.segs[0];pkHud(true);pkSpawnAt(pk.segs[0])
  // the first pad is the start: put the Toro at its start end, not the far end
  const s0=pk.segs[0].pieces[0],q=pkWorld(s0);player.position.set(q.x-Math.sin(s0.heading)*(s0.l/2-1.2),0,q.z-Math.cos(s0.heading)*(s0.l/2-1.2))
 }
+// Best run (kept on this device): the furthest segment reached and the highest score.
+function pkBest(){try{return JSON.parse(localStorage.toraParkourBest||'{}')}catch{return{}}}
+function pkSaveBest(){
+ const b=pkBest(),seg=pk.at|0,score=pk.score|0,t=Math.max(b.seg|0,seg),sc=Math.max(b.score|0,score)
+ if(t!==(b.seg|0)||sc!==(b.score|0))try{localStorage.toraParkourBest=JSON.stringify({seg:t,score:sc})}catch{}
+}
 function pkStop(){
  if(!pk.on)return
+ pkSaveBest()
  for(const s of pk.segs)pkDrop(s)
  pk.segs=[];pk.on=false;runScale=1;pkHud(false)
 }
@@ -8595,14 +8602,14 @@ function pkFrame(dt){
  const wx=p.x,wz=p.z,wy=p.y+altitude
  const at=pkNearest(wx,wz,wy);if(at>pk.at)pk.at=at
  // a checkpoint segment finished: the Toro is on a later segment
- for(const s of pk.segs)if(s.checkpoint&&s.index<pk.at&&(!pk.cp||s.index>pk.cp.index)){pk.cp=s;pk.splits.push(+(pk.clock-pk.lastCp).toFixed(1));pk.lastCp=pk.clock}
+ for(const s of pk.segs)if(s.checkpoint&&s.index<pk.at&&(!pk.cp||s.index>pk.cp.index)){pk.cp=s;pk.splits.push(+(pk.clock-pk.lastCp).toFixed(1));pk.lastCp=pk.clock;pkSaveBest()}
  while(pk.segs[pk.segs.length-1].index<pk.at+PKG.ahead)pkMakeSeg()
  while(pk.segs[0].index<pk.at-PKG.behind){pkDrop(pk.segs.shift())}
  pkTricks(dt,p)
  // a fall: far below the lowest part of the course nearby (the sea), back to the last checkpoint
  const lowest=Math.min(...pk.segs.map(s=>Math.min(...s.pieces.map(q=>q.y))))
  if(wy<Math.max(1.2,lowest-PKG.fallBelow)||wy<-.6&&!p.y){pk.falls++;pk.air=null;pk.chain=0;pkSpawnAt(pk.cp)}
- if(pk.hud)pk.hud.textContent='CHECKPOINT '+(pk.splits.length)+'   '+pkFmt(pk.clock-pk.lastCp)+'\nSEGMENT '+pk.at+(pk.splits.length?'   LAST '+pkFmt(pk.splits[pk.splits.length-1]):'')+'   FALLS '+pk.falls+'\nSPEED x'+runScale.toFixed(1)+'   SCORE '+pk.score+(pk.clock-pk.textAt<2.5?'\n'+pk.text:'')
+ if(pk.hud)pk.hud.textContent='CHECKPOINT '+(pk.splits.length)+'   '+pkFmt(pk.clock-pk.lastCp)+'\nSEGMENT '+pk.at+(pk.splits.length?'   LAST '+pkFmt(pk.splits[pk.splits.length-1]):'')+'   FALLS '+pk.falls+'\nSPEED x'+runScale.toFixed(1)+'   SCORE '+pk.score+'\nBEST  SEGMENT '+Math.max(pk.best.seg|0,pk.at)+'   SCORE '+Math.max(pk.best.score|0,pk.score|0)+(pk.clock-pk.textAt<2.5?'\n'+pk.text:'')
 }
 function pkGo(seed){playSolo();pkStart(seed)}
 window.toroParkour={start:pkGo,stop:()=>{pkStop();playSolo()},state:()=>({on:pk.on,at:pk.at,segs:pk.segs.map(s=>s.index+':'+s.type),cp:pk.cp&&pk.cp.index,splits:pk.splits,falls:pk.falls,score:pk.score,chain:pk.chain,text:pk.text,scoreTable:PKSCORE,pos:[player.position.x,player.position.y,altitude].map(n=>+n.toFixed(2))}),tp:i=>{const s=pk.segs.find(s=>s.index===i);if(s)pkSpawnAt(s);return !!s},sim:()=>sim.ledges.length}
