@@ -158,6 +158,7 @@ body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #he
 <div id="mmJoinRow" hidden><input id="mmCode" placeholder="Paste your friend's invite link" autocomplete="off" spellcheck="false"><button id="mmJoinGo">Join</button></div>
 <button id="mmBowl">Bowl ball (low gravity)</button>
 <button id="mmHorde">Horde survival</button>
+<button id="mmCrate">Loot crate</button>
 <button id="mmPractice">Fruit practice</button>
 <button id="mmSettings">Settings</button>
 <small>Drag Toro to turn · Esc in game opens the controls</small>
@@ -7722,6 +7723,205 @@ function hordeFrame(dt){
  if(pools.length||gibs.length||moteList.length){updatePools();updateGibs(dt);updateMotes(dt)}
 }
 
+// Loot crate (for absolutely no reason). A full-screen canvas show: the crate drops in and squashes on landing, shakes while the rarity glow
+// climbs white > green > blue > purple > pink > red > ULTRA GOLD (slower at each step, so the end feels earned), crouches, a short hit-stop,
+// then pops: lid spins off in an arc, the crate stretches, a beam shoots up, rings and sparks burst, the screen kicks, and the prize
+// springs out with overshoot and floats. Richer tiers get more of everything. Close with Esc or the buttons; Space/Enter opens another.
+const openCrate=(()=>{
+ const TIERS=[
+  {n:'Common',c:'#eef0f4',w:40,items:['🧦 Lost Sock','🥄 Spoon (Used)','🪨 Suspicious Pebble']},
+  {n:'Uncommon',c:'#5be35b',w:28,items:['🍌 Banana of Mild Speed','🧢 Backwards Cap','🧀 Cheese Wedge']},
+  {n:'Rare',c:'#4f8dff',w:17,items:['🦆 Rubber Duck Deluxe','🎩 Tiny Top Hat','🪁 Pocket Kite']},
+  {n:'Epic',c:'#a55bff',w:9,items:['🐉 Dragon Egg (Cold)','🛸 Pocket UFO','🕶️ Shades of Destiny']},
+  {n:'Mythic',c:'#ff4fd8',w:4.2,items:['🌈 Bottled Rainbow','🪐 Mini Saturn','🦄 Unicorn Horn Polish']},
+  {n:'Legendary',c:'#ff3434',w:1.5,items:['🔥 Blazing Toro Crown','⚔️ Sword of 1000 Slashes','🐲 Dragon Who Listens']},
+  {n:'ULTRA GOLD',c:'#ffd23a',w:.5,items:['👑 THE GOLDEN TORO','💎 Infinite Cheeseburger','🏆 Trophy of Everything']}
+ ]
+ let root=null,raf=0,keyHandler=null,resizeHandler=null
+ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
+ const rgba=(hex,a)=>{const n=parseInt(hex.slice(1),16);return 'rgba('+(n>>16)+','+(n>>8&255)+','+(n&255)+','+a+')'}
+ const spring=(u,k=6,w=14)=>u<=0?0:1-Math.exp(-k*u)*Math.cos(w*u)       // 0 -> overshoot -> settles at 1
+ const roll=()=>{let r=Math.random()*TIERS.reduce((s,q)=>s+q.w,0);for(let i=0;i<TIERS.length;i++){r-=TIERS[i].w;if(r<=0)return i}return 0}
+ function stop(){
+  cancelAnimationFrame(raf);raf=0
+  if(keyHandler)removeEventListener('keydown',keyHandler,true);keyHandler=null
+  if(resizeHandler)removeEventListener('resize',resizeHandler);resizeHandler=null
+  root?.remove();root=null
+ }
+ function start(force){
+  stop()
+  const tier=force!=null?clamp(force|0,0,TIERS.length-1):roll(),T=TIERS[tier],item=T.items[Math.floor(Math.random()*T.items.length)]
+  root=document.createElement('div')
+  root.style.cssText='position:fixed;inset:0;z-index:60;background:#070a14;touch-action:none;user-select:none'
+  const cv=document.createElement('canvas');cv.style.cssText='position:absolute;inset:0;width:100%;height:100%';root.appendChild(cv)
+  const bar=document.createElement('div');bar.style.cssText='position:absolute;left:0;right:0;bottom:6vh;display:flex;gap:14px;justify-content:center;opacity:0;pointer-events:none;transition:opacity .3s'
+  const mk=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.style.cssText='padding:12px 22px;font:900 16px Arial,sans-serif;border:3px solid #111;background:#fff8e7;color:#111;box-shadow:4px 4px #111;cursor:pointer';b.onclick=fn;bar.appendChild(b)}
+  mk('Open another (Space)',()=>start());mk('Close (Esc)',stop)
+  root.appendChild(bar);document.body.appendChild(root)
+  const ctx=cv.getContext('2d');let W=0,H=0,S=0
+  const fit=()=>{const d=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);S=Math.min(W,H)*.2}
+  fit();resizeHandler=fit;addEventListener('resize',fit)
+  keyHandler=e=>{
+   if(e.code==='Escape'){stop();e.stopPropagation();e.preventDefault()}
+   else if((e.code==='Space'||e.code==='Enter')&&done){start();e.stopPropagation();e.preventDefault()}
+  }
+  addEventListener('keydown',keyHandler,true)
+
+  // ---- timeline -------------------------------------------------------------------------------------------------------------------
+  const DROP=.55,LAND=DROP,LS=1.0
+  const stepAt=[LS];for(let k=1;k<=tier;k++)stepAt.push(stepAt[k-1]+.26+.085*k)   // each tier takes a little longer than the last
+  const LADDER_END=stepAt[tier],CROUCH=LADDER_END+.5+.06*tier,POP=CROUCH+.2
+  let t=0,freeze=0,popped=false,done=false,flash=0,shake=0,last=performance.now(),steppedTo=-1
+  const parts=[],rings=[]
+  const lid={x:0,y:0,vx:0,vy:0,r:0,vr:0,on:false,a:1}
+  const spawn=(n,x,y,o)=>{for(let i=0;i<n;i++){
+   const a=o.angle!=null?o.angle+(Math.random()-.5)*o.spread:Math.random()*Math.PI*2,v=o.speed*(.35+Math.random()*.9)
+   parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:0,max:o.life*(.6+Math.random()*.7),size:o.size*(.5+Math.random()),g:o.g??900,type:o.type,color:o.colors[Math.floor(Math.random()*o.colors.length)],rot:Math.random()*6,vr:(Math.random()-.5)*14})
+  }}
+  const ring=(x,y,color,max,life,width)=>rings.push({x,y,color,max,life,age:0,width})
+  const groundY=()=>H*.68,crateX=()=>W/2
+  const warm=['#ffffff',T.c]
+  // ---- drawing --------------------------------------------------------------------------------------------------------------------
+  function round(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+  function crateBody(glow,k){
+   const w=S*1.5,h=S*1.05
+   ctx.fillStyle='#1b2236';round(-w/2,-h,w,h,S*.07);ctx.fill()
+   ctx.lineWidth=S*.045;ctx.strokeStyle='#0a0d18';ctx.stroke()
+   ctx.fillStyle='#2a3450';for(const x of [-w*.36,w*.36]){ctx.fillRect(x-S*.07,-h+S*.05,S*.14,h-S*.1)}                 // side bands
+   ctx.fillStyle=glow;ctx.globalAlpha=.55+.45*k;ctx.fillRect(-w/2+S*.05,-h*.52,w-S*.1,S*.1);ctx.globalAlpha=1            // glowing stripe
+   ctx.fillStyle='#10152a';round(-S*.2,-h*.78,S*.4,S*.42,S*.06);ctx.fill()                                              // lock plate
+   ctx.fillStyle=glow;ctx.beginPath();ctx.arc(0,-h*.62,S*.07,0,7);ctx.fill();ctx.fillRect(-S*.025,-h*.62,S*.05,S*.15)
+   ctx.fillStyle='#5b6a93';for(const [x,y] of [[-.66,-.94],[.66,-.94],[-.66,-.1],[.66,-.1]]){ctx.beginPath();ctx.arc(x*S,y*S,S*.035,0,7);ctx.fill()}
+  }
+  function lidShape(glow){
+   const w=S*1.62,h=S*.3
+   ctx.fillStyle='#252f4a';round(-w/2,-h,w,h,S*.06);ctx.fill();ctx.lineWidth=S*.045;ctx.strokeStyle='#0a0d18';ctx.stroke()
+   ctx.fillStyle=glow;ctx.globalAlpha=.8;ctx.fillRect(-w/2+S*.08,-h*.55,w-S*.16,S*.05);ctx.globalAlpha=1
+  }
+  function card(x,y,sc,rot,ageGlow){
+   const w=S*1.7,h=S*2.1
+   ctx.save();ctx.translate(x,y);ctx.rotate(rot);ctx.scale(sc,sc)
+   ctx.shadowColor=T.c;ctx.shadowBlur=S*(.5+.3*Math.sin(ageGlow*5))
+   ctx.fillStyle='#0f1424';round(-w/2,-h/2,w,h,S*.12);ctx.fill();ctx.shadowBlur=0
+   const g=ctx.createLinearGradient(0,-h/2,0,h/2);g.addColorStop(0,rgba(T.c,.38));g.addColorStop(.55,rgba(T.c,.06));g.addColorStop(1,rgba(T.c,.22))
+   ctx.fillStyle=g;round(-w/2,-h/2,w,h,S*.12);ctx.fill()
+   ctx.lineWidth=S*.055;ctx.strokeStyle=T.c;ctx.stroke()
+   ctx.textAlign='center';ctx.textBaseline='middle'
+   ctx.fillStyle=T.c;ctx.font='900 '+S*.2+'px Arial,sans-serif';ctx.fillText(T.n.toUpperCase(),0,-h*.4)
+   ctx.font=S*.78+'px "Segoe UI Emoji","Apple Color Emoji",sans-serif';ctx.fillStyle='#fff';ctx.fillText(item.split(' ')[0],0,-h*.04)
+   ctx.fillStyle='#fff';ctx.font='900 '+S*.17+'px Arial,sans-serif'
+   const name=item.slice(item.indexOf(' ')+1),words=name.split(' ');let line='',ly=h*.34
+   for(const wd of words){if(ctx.measureText(line+wd).width>w*.84&&line){ctx.fillText(line.trim(),0,ly);line='';ly+=S*.2}line+=wd+' '}
+   ctx.fillText(line.trim(),0,ly)
+   ctx.restore()
+  }
+  // ---- frame ----------------------------------------------------------------------------------------------------------------------
+  const frame=now=>{
+   raf=requestAnimationFrame(frame)
+   let dt=Math.min(.05,(now-last)/1000);last=now
+   if(freeze>0){freeze-=dt;dt=0}                                        // hit-stop: everything holds for a beat when the crate pops
+   t+=dt
+   const cx=crateX(),gy=groundY()
+   const cur=Math.max(0,stepAt.filter(s=>t>=s).length-1),curC=TIERS[cur].c
+   // beats on the ladder
+   for(let k=0;k<stepAt.length;k++)if(t>=stepAt[k]&&k>steppedTo){
+    steppedTo=k;ring(cx,gy-S*.5,TIERS[k].c,S*(1.6+.25*k),.55,S*.06)
+    spawn(6+k*3,cx,gy-S*.5,{speed:S*(1.4+.25*k),life:.6,size:S*.05,colors:[TIERS[k].c,'#fff'],type:'spark',g:300})
+    tone(300+k*95,520+k*130,.15,.05+.006*k);if(k>0)shake=Math.max(shake,S*.03*k)
+   }
+   // crate pose: drops with stretch, lands with a damped squash, shakes harder as the ladder climbs, crouches, then stretches on the pop
+   let x=cx,y=gy,sx=1,sy=1,rot=0
+   if(t<DROP){const u=t/DROP;y=gy-(1-u*u)*H*.75;sy=1+.28*u;sx=1-.14*u}
+   else if(!popped){
+    const tl=t-LAND,sq=Math.exp(-9*tl)*Math.cos(24*tl)
+    sy=1-.32*sq;sx=1+.2*sq
+    const climb=t<LS?0:clamp((t-LS)/(LADDER_END-LS+.5+.06*tier),0,1)
+    const amp=S*.012*(climb*climb*3+(t>=LS?1:0)),f=26+climb*30
+    x+=Math.sin(t*f)*amp;rot=Math.sin(t*f*.9+1)*.018*(1+climb*3)
+    if(t>CROUCH){const u=clamp((t-CROUCH)/.2,0,1);sy*=1-.2*u*u;sx*=1+.14*u*u;x+=Math.sin(t*70)*S*.02*u}
+   }
+   if(!popped&&t>=POP){
+    popped=true;freeze=.075;flash=1;shake=S*(.22+.07*tier)
+    lid.on=true;lid.x=0;lid.y=-S*1.05;lid.vx=S*(1.2+Math.random()*1.4)*(Math.random()<.5?-1:1);lid.vy=-S*(11+tier*.6);lid.vr=(Math.random()<.5?-1:1)*(7+Math.random()*5)
+    ring(cx,gy-S,'#ffffff',S*3.6,.5,S*.12)
+    for(let i=0;i<=tier;i++)ring(cx,gy-S,TIERS[i].c,S*(3+i*.7),.65+i*.04,S*.08)
+    spawn(40+tier*34,cx,gy-S,{angle:-Math.PI/2,spread:Math.PI*1.1,speed:S*(7+tier),life:1.4,size:S*.06,colors:warm.concat(tier>3?['#ffd23a','#ff4fd8','#4f8dff']:[]),type:'spark',g:1100})
+    spawn(20+tier*16,cx,gy-S,{angle:-Math.PI/2,spread:Math.PI*.9,speed:S*(5+tier*.6),life:2,size:S*.07,colors:[T.c,'#fff','#ffd23a'],type:'conf',g:700})
+    tone(70,24,.6,.17);tone(900,1900,.4,.05);swish(.9)
+    if(tier>=3)[0,.09,.18].forEach((d,i)=>setTimeout(()=>tone([523,659,784][i],[1046,1318,1568][i],1.1,.045),d*1000))
+    if(tier>=5)for(let i=0;i<5;i++)setTimeout(()=>tone(660+i*165,1320+i*330,.35,.04),200+i*90)
+   }
+   const tp=t-POP
+   if(popped){const s=Math.exp(-tp*7)*Math.cos(tp*21);sy=1+.42*Math.exp(-tp*14)-.15*s;sx=1-.22*Math.exp(-tp*14)+.1*s;y=gy-S*.35*Math.sin(clamp(tp/.3,0,1)*Math.PI)*Math.exp(-tp*2)}
+   // background: dark, tinted by the current tier, with a pulse that follows each step
+   ctx.save();ctx.fillStyle='#070a14';ctx.fillRect(0,0,W,H)
+   const gl=ctx.createRadialGradient(cx,gy-S*.6,0,cx,gy-S*.6,Math.max(W,H)*.7)
+   const glowAmt=popped?.55:.12+.35*clamp((t-LS)/(LADDER_END-LS+1),0,1)
+   gl.addColorStop(0,rgba(curC,glowAmt));gl.addColorStop(1,rgba(curC,0));ctx.fillStyle=gl;ctx.fillRect(0,0,W,H)
+   ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=Math.pow(.02,dt)
+   // floor shadow + reflection of light
+   ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.ellipse(cx,gy+S*.04,S*.95*(1-(gy-y)/H*.5),S*.14,0,0,7);ctx.fill()
+   // rays behind the prize (grow with rarity)
+   if(popped&&tp>.25){
+    const a=clamp((tp-.25)/.5,0,1),n=10+tier*2
+    ctx.save();ctx.translate(cx,H*.36);ctx.rotate(t*.35);ctx.globalCompositeOperation='lighter'
+    for(let i=0;i<n;i++){ctx.rotate(Math.PI*2/n);const g=ctx.createLinearGradient(0,0,Math.max(W,H)*.7,0);g.addColorStop(0,rgba(T.c,.28*a));g.addColorStop(1,rgba(T.c,0));ctx.fillStyle=g
+     ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.max(W,H)*.7,-S*.18);ctx.lineTo(Math.max(W,H)*.7,S*.18);ctx.fill()}
+    ctx.restore()
+   }
+   // light beam out of the open crate
+   if(popped){
+    const bw=S*(.9+.5*Math.exp(-tp*5))*(1+.06*Math.sin(t*30)),a=clamp(tp*10,0,1)*(.55+.25*Math.min(tier,5)/5)
+    const g=ctx.createLinearGradient(0,gy-S,0,0);g.addColorStop(0,rgba(T.c,a));g.addColorStop(.7,rgba(T.c,a*.35));g.addColorStop(1,rgba(T.c,0))
+    ctx.save();ctx.globalCompositeOperation='lighter';ctx.fillStyle=g
+    ctx.beginPath();ctx.moveTo(cx-bw*.5,gy-S);ctx.lineTo(cx-bw*1.1,0);ctx.lineTo(cx+bw*1.1,0);ctx.lineTo(cx+bw*.5,gy-S);ctx.fill()
+    ctx.fillStyle=rgba('#ffffff',a*.5);ctx.beginPath();ctx.moveTo(cx-bw*.2,gy-S);ctx.lineTo(cx-bw*.35,0);ctx.lineTo(cx+bw*.35,0);ctx.lineTo(cx+bw*.2,gy-S);ctx.fill();ctx.restore()
+   }
+   // the crate itself (lid sits on top until the pop; afterwards it is open: dark mouth with light pouring out)
+   ctx.save();ctx.translate(x,y);ctx.scale(sx,sy);ctx.rotate(rot)
+   crateBody(curC,popped?1:clamp((t-LS)/1.2,0,1))
+   if(!popped){ctx.save();ctx.translate(0,-S*1.05);lidShape(curC);ctx.restore()}
+   else{ctx.fillStyle=rgba(T.c,.95);ctx.beginPath();ctx.ellipse(0,-S*1.05,S*.72,S*.1,0,0,7);ctx.fill()}
+   ctx.restore()
+   // flying lid: an arc with spin; bounces once on the floor then settles
+   if(lid.on){
+    lid.vy+=S*26*dt;lid.x+=lid.vx*dt;lid.y+=lid.vy*dt;lid.r+=lid.vr*dt
+    if(lid.y>S*.9&&lid.vy>0){lid.y=S*.9;lid.vy*=-.38;lid.vx*=.6;lid.vr*=.5}   // lid rests on the floor (lid.y is relative to the crate mouth)
+    ctx.save();ctx.translate(cx+lid.x,gy-S*1.05+lid.y);ctx.rotate(lid.r);lidShape(curC);ctx.restore()
+   }
+   // rings, particles
+   ctx.save();ctx.globalCompositeOperation='lighter'
+   for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.age+=dt;const u=r.age/r.life;if(u>=1){rings.splice(i,1);continue}
+    ctx.strokeStyle=rgba(r.color,(1-u)*.9);ctx.lineWidth=r.width*(1-u);ctx.beginPath();ctx.ellipse(r.x,r.y,r.max*(1-Math.pow(1-u,3)),r.max*(1-Math.pow(1-u,3))*.5,0,0,7);ctx.stroke()}
+   for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.life+=dt;if(p.life>=p.max||p.y>H+50){parts.splice(i,1);continue}
+    p.vy+=p.g*dt;p.vx*=Math.pow(.4,dt);p.x+=p.vx*dt;p.y+=p.vy*dt;p.rot+=p.vr*dt
+    const u=p.life/p.max;ctx.globalAlpha=1-u*u;ctx.fillStyle=ctx.strokeStyle=p.color
+    if(p.type==='spark'){ctx.lineWidth=p.size*.5;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*.03,p.y-p.vy*.03);ctx.stroke()}
+    else{ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.scale(1,Math.abs(Math.cos(p.rot*1.7)));ctx.fillRect(-p.size,-p.size*.5,p.size*2,p.size);ctx.restore()}
+   }
+   ctx.restore()
+   // embers drift up from the crate for as long as the prize is shown (secondary action)
+   if(popped&&tp>.4&&Math.random()<.5+tier*.08)spawn(1,cx+(Math.random()-.5)*S*2.2,gy-S*.5,{angle:-Math.PI/2,spread:.6,speed:S*1.6,life:1.6,size:S*.04,colors:[T.c,'#fff'],type:'spark',g:-200})
+   // the prize: springs out of the crate to the middle with overshoot, a small tilt that settles, then floats
+   if(popped&&tp>.32){
+    const u=tp-.32,s=spring(u,5.5,13),py=gy-S*1.1+(H*.36-(gy-S*1.1))*s,sc=Math.min(1.12,.05+1.0*s),tilt=.22*Math.exp(-u*4)*Math.cos(u*18)
+    card(cx,py+(u>1.2?Math.sin(t*2.2)*S*.05:0),sc,tilt,t)
+   }
+   // title flash text for rare tiers
+   if(popped&&tier>=4&&tp>.2&&tp<2.2){const u=tp-.2;ctx.save();ctx.translate(cx,H*.09);const k=spring(u,7,16);ctx.scale(k,k);ctx.textAlign='center';ctx.textBaseline='middle'
+    ctx.font='900 '+S*.5+'px Arial,sans-serif';ctx.lineWidth=S*.09;ctx.strokeStyle='#111';ctx.strokeText(T.n+'!',0,0);ctx.fillStyle=T.c;ctx.shadowColor=T.c;ctx.shadowBlur=S*.5;ctx.fillText(T.n+'!',0,0);ctx.restore()}
+   ctx.restore()
+   // white flash on the pop
+   if(flash>0){ctx.fillStyle=rgba(T.c,Math.min(1,flash)*.55);ctx.fillRect(0,0,W,H);ctx.fillStyle='rgba(255,255,255,'+flash*.55+')';ctx.fillRect(0,0,W,H);flash-=dt*4.5}
+   if(popped&&tp>1.5&&!done){done=true;bar.style.opacity=1;bar.style.pointerEvents='auto'}
+   window.toroCrateState={tier,item,t,popped,done}
+  }
+  raf=requestAnimationFrame(frame)
+ }
+ return start
+})()
+window.toroCrate=openCrate
+
 // Parts never sink into each other more than the base Toro does. Numbers are measured from the model: the base Toro's overlaps are
 // head into torso .164, hand into torso .0315, foot top into torso .021, and a gap of .026 from each foot to the centre line.
 // Every position below moves with the size of the part next to it, so a bigger (or smaller) hand, foot or head keeps those same overlaps.
@@ -8001,6 +8201,7 @@ $('#mmHost').onclick=()=>$('#hostMatch').click()
 $('#mmJoin').onclick=()=>{const row=$('#mmJoinRow');row.hidden=!row.hidden;if(!row.hidden)$('#mmCode').focus()}
 $('#mmJoinGo').onclick=()=>{const code=$('#mmCode').value.trim();if(code){$('#code').value=code;$('#joinGo').click()}else{$('#mmCode').placeholder='Paste the invite link first';$('#mmCode').focus()}}
 $('#mmCode').onkeydown=e=>{if(e.code==='Enter')$('#mmJoinGo').click()}
+$('#mmCrate').onclick=()=>openCrate()
 $('#mmBowl').onclick=()=>{localMode=true;myId=0;panel('');resetArena([],'bowl');player.position.set(0,0,-12);player.rotation.y=0;yaw=PI;altitude=0;followY=0;focus.copy(player.position);focus.y=1.65;practice();resumeMouse()}
 $('#mmPractice').onclick=()=>{panel('');$('#practice').click()}
 $('#mmEdit').onclick=()=>{studioFrom='menu';panel('editor')}
