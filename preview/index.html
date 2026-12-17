@@ -10956,7 +10956,7 @@ float pauseNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(m
    color+=vec3(1.,.93,.78)*pow(max(0.,dot(N,H)),420.)*.55;
    // Foam: the island's shore foam (see pauseFoam above), nothing else: no crest/whitecap foam, so it stays minimal.
    vec2 fu=p*.16+vec2(0.,-time*.05);
-   float broken=mix(texture2D(foamTex,fu).g,texture2D(foamTex,mat2(.82,.572,-.572,.82)*p*.1+time*.012).g,.45);
+   float broken=mix(texture2D(foamTex,fu,2.5).g,texture2D(foamTex,mat2(.82,.572,-.572,.82)*p*.1+time*.012,2.5).g,.45);   // mip bias 2.5: blurred, so a close top-down view does not show the texture's grain as black/white camouflage
    float pattern=.43*n1+.25*n2+.32*broken;
    float front=depth+${pauseFoam.pattern}*(pattern-.5);
    float foam=(1.-smoothstep(${pauseFoam.edge},${pauseFoam.reach},front))+${pauseFoam.bandMix}*(1.-smoothstep(${pauseFoam.bandOuter},${pauseFoam.bandInner},abs(front-${pauseFoam.bandAt}-.055*sin(time*1.8+n1*7.))))*smoothstep(.21,.68,n2);
