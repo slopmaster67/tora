@@ -9279,14 +9279,14 @@ const pauseShoreFog=0xb2b9c1,pauseShoreSun=[-82,97,59]   // sun direction: the s
 // Beach profile along z: 1 unit of height per 10 m of beach, flattening inland and dropping away into a deeper seabed offshore (the water's depth drives foam and opacity).
 // pauseShoreGroundGLSL below must stay the same function (the sand mesh uses the JS one, the water shader the GLSL one).
 function pauseShoreBase(z){
- const s=.1*(z+5)
+ const s=.035*(z+5)
  if(s>.8)return .8+.16*(1-Math.exp(-(s-.8)*2.5))
  if(s<-2)return -2-(1-Math.exp(-(-2-s)*.5))
  return s
 }
 function pauseShoreGround(x,z){return pauseShoreBase(z)+.028*Math.sin(.9*z+.6*Math.sin(.2*x))+.012*Math.sin(.37*x+1.3*Math.sin(.31*z))}
 const pauseShoreGroundGLSL=`float groundBase(float z){
- float s=.1*(z+5.);
+ float s=.035*(z+5.);
  if(s>.8)return .8+.16*(1.-exp(-(s-.8)*2.5));
  if(s<-2.)return -2.-(1.-exp(-(-2.-s)*.5));
  return s;
@@ -9303,6 +9303,8 @@ vec3 oceanSurface(vec3 p,float t,out vec3 normal,out float j,out float crest){
  o+=gerstnerWave(vec4(-.3,1.,.0395*shoal,7.),p,t,tx,tz);
  o+=gerstnerWave(vec4(.4,.9,.0449*shoal,4.2),p,t,tx,tz);
  o+=gerstnerWave(vec4(-.1,1.,.0483*shoal,2.6),p,t,tx,tz);
+ o+=gerstnerWave(vec4(.12,1.,.05*shoal,34.),p,t,tx,tz);
+ o+=gerstnerWave(vec4(-.22,1.,.045*shoal,21.),p,t,tx,tz);
  normal=normalize(cross(tz,tx));
  j=tx.x*tz.z-tx.z*tz.x;
  crest=o.y/.3;
@@ -9321,9 +9323,9 @@ const pauseShoreSkyGLSL=`vec3 skySample(vec3 d){
 }`
 function pauseShoreBuild(scene){
  const clock={value:0}
- scene.fog=new T.FogExp2(0xffffff,.02)   // white and thick enough that the far edge of the sand has fully faded into the white horizon
+ scene.fog=new T.FogExp2(0xffffff,.0075)   // white and thick enough that the far edge of the sand has fully faded into the white horizon
  // Lights: the island's pair (cool-white sky over violet ground, warm key), duller and bluer. The key casts a shadow around the Toro.
- const hemi=new T.HemisphereLight(0xe8ecf2,0x8a90a8,1.45),sun=new T.DirectionalLight(0xffefda,2.05)
+ const hemi=new T.HemisphereLight(0xf0f1f4,0x9a9ca4,1.45),sun=new T.DirectionalLight(0xfffcf8,2.05)
  const sd=new V(...pauseShoreSun).normalize();sun.position.copy(sd).multiplyScalar(30)
  sun.castShadow=true;sun.shadow.mapSize.set(2048,2048)
  const sc=sun.shadow.camera;sc.left=sc.bottom=-9;sc.right=sc.top=9;sc.near=1;sc.far=80;sun.shadow.bias=-.0004;sun.shadow.normalBias=.03
@@ -9334,11 +9336,11 @@ function pauseShoreBuild(scene){
   fragmentShader:`varying vec3 v;${pauseShoreSkyGLSL}void main(){gl_FragColor=vec4(skySample(normalize(v)),1.);}`}))
  dome.renderOrder=-10;dome.frustumCulled=false;scene.add(dome)
  // Sand: standard material, cel-lit like the island (celLight), darkened where the water has just been, with a fine grain.
- const cols=200,rows=150,sg=new T.PlaneGeometry(240,180,cols,rows);sg.rotateX(-Math.PI/2);sg.translate(0,0,10)
+ const cols=300,rows=220,sg=new T.PlaneGeometry(1800,1300,cols,rows);sg.rotateX(-Math.PI/2);sg.translate(0,0,560)
  const sp=sg.attributes.position
  for(let i=0;i<sp.count;i++)sp.setY(i,pauseShoreGround(sp.getX(i),sp.getZ(i)))
  sg.computeVertexNormals()
- const sandMaterial=new T.MeshStandardMaterial({color:0xeeede9,roughness:1,emissive:0xffffff,emissiveIntensity:.18})   // white, not pure: a soft warm-grey white so the grain and glints can show
+ const sandMaterial=new T.MeshStandardMaterial({color:0xeceded,roughness:1,emissive:0xffffff,emissiveIntensity:.18})   // white, not pure: a soft warm-grey white so the grain and glints can show
  sandMaterial.onBeforeCompile=shader=>{
   shader.uniforms.pauseTime=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 pauseWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\npauseWorld=(modelMatrix*vec4(position,1.)).xyz;')
@@ -9348,7 +9350,7 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
  diffuseColor.rgb*=.93+.12*grain;
  float reach=.14+.07*sin(pauseTime*.55+pauseWorld.x*.09);     // how high the last wave left the sand wet
  float wet=1.-smoothstep(reach-.03,reach+.07,pauseWorld.y);
- diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.58,.54,.5),wet);
+ diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.6,.61,.64),wet);
  // crystal glint (below, emissive)
  sandWet=wet;`)
   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
