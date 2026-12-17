@@ -1578,6 +1578,64 @@ const thinFilmIridescenceGLSL=`vec3 thinFilmIridescence(float cosTheta, float fi
   return 0.5 + 0.5 * cos(phase);
 }`
 
+// Water caustics the way Evan Wallace's WebGL Water does them, with our own Gerstner waves.
+// A grid that lies on the water surface is drawn from the sun's point of view: every vertex refracts the sun ray through the REAL wave normal
+// and lands on a reference plane under the water. Light is brighter where the rays squeeze together, so the brightness of a texel is
+// (area the flat water would cover) / (area the waves squeeze it into), measured with screen derivatives. Three draws (red, green, blue,
+// slightly different refraction) are added together, which gives the coloured fringes. Floors and characters then look the map up with
+// causticAt(worldPosition): any point is slid along the flat-water ray to the reference plane. Flat water is exactly 1.
+const CAUSTIC={span:48,size:512,grid:192,depth:4,ior:[1.312,1.333,1.356],sun:[-.58,.69,.42],gain:1}
+function causticRefract(i,n,eta){const c=-(i[0]*n[0]+i[1]*n[1]+i[2]*n[2]),k=1-eta*eta*(1-c*c);return i.map((v,j)=>eta*v+(eta*c-Math.sqrt(k))*n[j])}
+const causticFlat=(()=>{const l=Math.hypot(...CAUSTIC.sun);return causticRefract(CAUSTIC.sun.map(v=>-v/l),[0,1,0],1/1.333)})()
+// GLSL for anything that wants the light: 1 on flat water, brighter in the bright lines, per colour.
+const causticGLSL=`uniform sampler2D causticMap;uniform vec2 causticCenter;
+vec3 causticAt(vec3 p){
+ vec2 q=p.xz+vec2(${causticFlat[0].toFixed(5)},${causticFlat[2].toFixed(5)})*((${(waterLevel-CAUSTIC.depth).toFixed(2)}-p.y)/${causticFlat[1].toFixed(5)});
+ vec2 uv=(q-causticCenter)/${CAUSTIC.span.toFixed(1)}+.5;
+ float edge=smoothstep(.0,.1,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+ return mix(vec3(1.),texture2D(causticMap,uv).rgb*2.,edge);
+}`
+
+function makeCaustics(T,renderer,clock){
+ const len=Math.hypot(...CAUSTIC.sun),toSun=CAUSTIC.sun.map(v=>v/len),down=toSun.map(v=>-v)
+ const flat=causticRefract(down,[0,1,0],1/1.333),y0=waterLevel-CAUSTIC.depth
+ const shift=new T.Vector2(flat[0]*(y0-waterLevel)/flat[1],flat[2]*(y0-waterLevel)/flat[1])
+ const target=new T.WebGLRenderTarget(CAUSTIC.size,CAUSTIC.size,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter,wrapS:T.ClampToEdgeWrapping,wrapT:T.ClampToEdgeWrapping})
+ const uniforms={causticMap:{value:target.texture},causticCenter:{value:new T.Vector2()}}
+ const scene=new T.Scene(),geo=new T.PlaneGeometry(1,1,CAUSTIC.grid,CAUSTIC.grid)
+ const make=(mask,eta)=>new T.ShaderMaterial({
+  blending:T.AdditiveBlending,depthTest:false,depthWrite:false,transparent:true,
+  uniforms:{time:clock,center:uniforms.causticCenter,shift:{value:shift},eta:{value:eta},mask:{value:new T.Vector3(...mask)},sun:{value:new T.Vector3(...toSun)},surface:{value:CAUSTIC.span+20}},
+  vertexShader:`uniform float time,eta,surface;uniform vec2 center,shift;uniform vec3 sun;varying vec2 vOld,vNew;
+  ${gerstnerWaveGLSL}
+  void main(){
+   vec2 s=center-shift+position.xy*surface;
+   vec3 P=vec3(s.x,${waterLevel.toFixed(2)},s.y),tx=vec3(1.,0.,0.),tz=vec3(0.,0.,1.);
+   vec3 offset=gerstnerWave(vec4(.82,.56,.079,7.7),P,time,tx,tz);
+   offset+=gerstnerWave(vec4(-.46,1.35,.061,4.6),P,time,tx,tz);
+   offset+=gerstnerWave(vec4(.14,-.88,.043,2.68),P,time,tx,tz);
+   offset+=gerstnerWave(vec4(1.,.1,.028,1.42),P,time,tx,tz);
+   vec3 N=normalize(cross(tz,tx)),at=P+offset;
+   vec3 ray=refract(-sun,N,1./eta),flatRay=refract(-sun,vec3(0.,1.,0.),1./eta);
+   vec3 land=at+ray*((${y0.toFixed(2)}-at.y)/ray.y),was=P+flatRay*((${y0.toFixed(2)}-P.y)/flatRay.y);
+   vOld=was.xz;vNew=land.xz;
+   gl_Position=vec4((land.xz-center)/${(CAUSTIC.span/2).toFixed(1)},0.,1.);
+  }`,
+  fragmentShader:`uniform vec3 mask;varying vec2 vOld,vNew;
+  void main(){
+   float was=length(dFdx(vOld))*length(dFdy(vOld)),now=length(dFdx(vNew))*length(dFdy(vNew));
+   gl_FragColor=vec4(mask*min(was/max(now,1e-7),6.)*.5,1.);
+  }`})
+ for(const [mask,eta] of [[[1,0,0],CAUSTIC.ior[0]],[[0,1,0],CAUSTIC.ior[1]],[[0,0,1],CAUSTIC.ior[2]]]){const m=new T.Mesh(geo,make(mask,eta));m.rotation.x=0;m.frustumCulled=false;scene.add(m)}
+ const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ const render=camera=>{
+  uniforms.causticCenter.value.set(camera.position.x,camera.position.z)
+  const old=renderer.getRenderTarget()
+  renderer.setRenderTarget(target);renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,ortho);renderer.setRenderTarget(old)
+ }
+ return {uniforms,render,glsl:causticGLSL,target}
+}
+
 // Fixed-rate shallow water patch. Reproject by whole texels when the swimmer moves.
 function surfPass(T,renderer,scene,camera,water,field){
  const u=water.material.uniforms
@@ -2273,6 +2331,7 @@ function rebuildTerrain(radius){
  field.geometry.dispose();field.geometry=g;fieldRadius=radius
 }
 const {sea,pool,ocean}=createWater(T,scene,clock,shoreSize,night)
+const caustics=makeCaustics(T,renderer,clock)
 
 const blades=[],tips=[]
 for(let i=0;i<268000;i++){
@@ -2288,7 +2347,7 @@ const grass=geometry(blades)
 grass.setAttribute("tip",new T.Float32BufferAttribute(tips,1))
 function meadow(blade){
  return new T.ShaderMaterial({
- lights:true,side:T.DoubleSide,uniforms:{...T.UniformsUtils.clone(T.ShaderLib.shadow.uniforms),poolAt:poolAtU,shoreSize,fade:{value:1},time:clock,hero:{value:player.position},motion:windAction,trail:wake,bases:teamCount,pads},
+ lights:true,side:T.DoubleSide,uniforms:{...T.UniformsUtils.clone(T.ShaderLib.shadow.uniforms),poolAt:poolAtU,shoreSize,fade:{value:1},time:clock,...caustics.uniforms,hero:{value:player.position},motion:windAction,trail:wake,bases:teamCount,pads},
  vertexShader:`#include <common>
  #include <shadowmap_pars_vertex>
  uniform vec2 poolAt;uniform float time,shoreSize;uniform vec3 hero;uniform vec4 motion;uniform vec3 trail;uniform float bases;uniform vec2 pads[4];varying vec3 world;varying float light;
@@ -2320,8 +2379,7 @@ function meadow(blade){
  #include <shadowmap_pars_fragment>
  #include <shadowmask_pars_fragment>
  varying vec3 world;varying float light;uniform vec2 poolAt;uniform float time,fade,shoreSize;
- ${causticLayerGLSL}
- ${getCausticsRGBGLSL}
+ ${caustics.glsl}
  void main(){
  vec2 p=world.xz;
  float fromPool=length((p-poolAt)/vec2(8.8,6.7));
@@ -2350,10 +2408,9 @@ function meadow(blade){
  vec2 c=.94*p+.34*sin(p.yx*1.6+time*.82);
  float caustic=1.-smoothstep(.015,.14,abs(sin(c.x+sin(c.y))+.69*cos(1.32*c.y+.49*time)));
  if(seaBed>.001){
-  vec3 L=normalize(vec3(-.68,.55,.48)),axis=normalize(cross(L,vec3(0.,1.,0.)));
-  vec2 projected=vec2(dot(world,axis),dot(world,cross(axis,L)))*.117;
-  vec3 rays=getCausticsRGB(projected*1.83,time*.54,.0055);
-  col=mix(col,sand+min(vec3(.62),rays)*exp(-.073*abs(world.y)),seaBed);
+  // Sun light through the waves (client map from caustics.js): bright lines where the rays squeeze together, fading with depth.
+  vec3 rays=mix(vec3(1.),min(causticAt(world),3.5),exp(-.06*max(0.,-1.03-world.y)));
+  col=mix(col,sand*(.55+.5*rays),seaBed);
  }
  col*=1.-.16*smoothstep(-1.12,-.91,world.y)*(1.-smoothstep(-.9,-.56,world.y));
  col*=mix(vec3(1.),vec3(.73,.83,.9),shadow*.76);
@@ -2487,7 +2544,7 @@ function makeTerrain(sim,ruins){
  }
 }
 
-return {coastRadius,ocean,sweep:(a,b)=>brush?.(a,b),sky,pool,sunlight,clouds,sea,field,lawn,teamCount,windAction,wake,expandIsland,makeTerrain}
+return {caustics,coastRadius,ocean,sweep:(a,b)=>brush?.(a,b),sky,pool,sunlight,clouds,sea,field,lawn,teamCount,windAction,wake,expandIsland,makeTerrain}
 }
 
 // Reduced-resolution diffuse transport and ambient visibility. Alpha stores occlusion.
@@ -2495,14 +2552,13 @@ function makeRadiance(T,source){
  const buffer=new T.WebGLRenderTarget(1,1,{depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter})
  const scene=new T.Scene()
  const {paint,depthMap,clip,proj}=source.uniforms
- const uniforms={paint,depthMap,clip,proj,eyeWorld:{value:new T.Matrix4()},proxy:{value:[]},bounceColor:{value:[]},coastRadius:{value:0},waveClock:{value:0}}
+ const uniforms={paint,depthMap,clip,proj,eyeWorld:{value:new T.Matrix4()},proxy:{value:[]},bounceColor:{value:[]},coastRadius:{value:0},waveClock:{value:0},causticMap:{value:null},causticCenter:{value:new T.Vector2()}}
  const shader=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,vertexShader:source.vertexShader,
  fragmentShader:`varying vec2 v;uniform sampler2D paint,depthMap;uniform vec2 clip;uniform mat4 proj,eyeWorld;
  float z(vec2 uv){return clip.x/(1.-texture2D(depthMap,uv).x*(1.-clip.x/clip.y));}
   uniform vec4 proxy[10];uniform float coastRadius;uniform float waveClock;
  uniform vec3 bounceColor[10];
- ${causticLayerGLSL}
- ${getCausticsRGBGLSL}
+ ${causticGLSL}
  vec3 gather(vec3 p,vec3 n){
   vec3 tx=normalize(cross(n,abs(n.y)>.96?vec3(1,0,0):vec3(0,1,0)));
   vec3 ty=cross(n,tx),light=vec3(0.);
@@ -2542,10 +2598,15 @@ function makeRadiance(T,source){
    light+=incoming/(1.+.45*dist*dist);
   }
   float wet=max(smoothstep(coastRadius+4.8,coastRadius+6.,length(p.xz)),1.-smoothstep(.86,1.04,length((p.xz-vec2(26.,0.))/vec2(7.,5.5))));
+  // Sun light through the waves on this body: full strength under the surface (fading with depth), and only a short glow
+  // (about half a metre, strongest on faces that point down at the water) just above it. Nothing on land or higher up.
   vec3 caustic=vec3(0.);
-  if(wet>.001&&p.y<5.){
-   float falloff=1./(1.+.13*pow(abs(p.y+1.03),2.));
-   caustic=min(vec3(.7),getCausticsRGB((p.xz+p.y*vec2(.42,.36))*.215,waveClock*.54,.006))*wet*falloff*(.22+.78*max(0.,-n.y));
+  float h=p.y+1.03;
+  if(wet>.001&&h<1.6){
+   float under=1.-smoothstep(-.04,.1,h);
+   float glow=(1.-under)*exp(-max(h,0.)/.38)*(.3+.7*max(0.,-n.y));
+   float k=under*exp(-.07*max(-h,0.))+.6*glow;
+   caustic=k*wet*clamp(causticAt(p)-.4,0.,3.)*vec3(.28,.31,.33);
   }
   return light/10.+caustic;
  }
@@ -2590,6 +2651,7 @@ function makeRadiance(T,source){
   buffer.setSize(w,h);source.uniforms.lightPixel.value.set(1/w,1/h)
   uniforms.eyeWorld.value.copy(camera.matrixWorld)
   for(const k of ['proxy','bounceColor','coastRadius','waveClock'])uniforms[k].value=lights[k].value
+  uniforms.causticMap.value=lights.caustic.causticMap.value;uniforms.causticCenter.value.copy(lights.caustic.causticCenter.value)
   renderer.setRenderTarget(buffer);renderer.render(scene,ortho)
  }
 }
@@ -6272,7 +6334,7 @@ function render(){
   dummy.rig.visible=!dummy.lodFar&&!(f>.055&&f<1.14&&rel.addScaledVector(axis,-f).length()<1.12)
  }
  showBuild();displayMeters();landscape.ocean(camera);reef.update(camera,p,vel.length());updateSurf(t,p,vel.length(),vy);reflectLake()
- paintScene(scene,camera,ultra,lighting)
+ landscape.caustics.render(camera);paintScene(scene,camera,ultra,lighting)
  if(debugDraw.enabled){
   const poses=new Map([[player,{cfg,a:player.rotation.y,bones:avatarPose()}]])
   for(const d of trainees.values())poses.set(d.rig,d.q)
@@ -6335,7 +6397,7 @@ function reflectLake(){
 // Trace diffuse hemisphere samples against dynamic analytic proxies for the nearby bounce surfaces.
 const proxy={value:Array.from({length:10},()=>new T.Vector4(0,-100,0,0))}
 const bounceColor={value:Array.from({length:10},()=>new T.Color())}
-const lighting={proxy,bounceColor,coastRadius:landscape.coastRadius,waveClock:clock}
+const lighting={proxy,bounceColor,coastRadius:landscape.coastRadius,waveClock:clock,caustic:landscape.caustics.uniforms}
 function toggleLight(){
  ultra=!ultra
 
