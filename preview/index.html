@@ -6612,6 +6612,7 @@ function action(kind,strength=0,assist,solved=false){
 function handleEvents(events){
  for(const [id,x,z,hard,counter,broken,lift,source,type,item,extra=0,rz=0] of events){
   const involved=source===myId||id===myId
+  if(id===AI_ID||source===AI_ID)invaderHit(id,source)
   const weight=type==="grind"?.36:broken?1.1:type==='kick'||type==='slam'?1:type==='boot'?.9:type==='shove'?.62:hard?.92:type==='block'?.27:[.46,.66,.56,.19,.29,.5,.91,.68,.45][item||0]
   if(type==='prop'){
    if(source===myId&&(extra||rz)){
@@ -8893,11 +8894,10 @@ const trainees=new Map()
 let dummy=null,selection=0,skillAt=-10,retreat=false,skillEnd=0,rapierStep=-10
 let practiceTemplate
 // Practice dummies: a blank Custom Toro in straw, no ears or tail, with a big red X across the face.
-// The attacker: a red devil-eared Toro with a spear that walks up and jabs (very simple AI), toggled in Settings.
-// Sim ids: 100-299 horde zombies, 95 the spear attacker, 96 the crate (crate.js), 97-99 practice dummies.
+// The invader (invader.js): a random enemy Toro that fights like a player, toggled in Modes.
+// Sim ids: 100-299 horde zombies, 95 the invader, 96 the crate (crate.js), 97-99 practice dummies.
 const AI_ID=95
 const lookWith=(o)=>Object.assign(defaults.slice(),{[CFG_STYLE]:STYLE_CUSTOM,[CFG_EARS]:PICK_NONE,[CFG_TAIL]:PICK_NONE},o)
-const attackerLook=lookWith({[CFG_EARS]:2,[CFG_TAIL]:2,[CFG_FUR_RGB]:.78,[CFG_FUR_RGB+1]:.3,[CFG_FUR_RGB+2]:.28})
 let attackerOn=false
 // Walk toward a heading. If a pillar or ledge is within 0.7 m that way, pick a detour (turning to one side first,
 // up to 143 deg) and commit to it for 0.7 s, so it walks out of pockets and along walls instead of dithering.
@@ -9012,7 +9012,7 @@ function practice(){
  // In a running horde, resuming keeps the zombies; a finished one ends here.
  if(horde){if(!horde.over)return;horde=null;clearHorde();$('#status').hidden=!playing}
  skillAt=-10;retreat=false;boostUntil=skillEnd=0
- for(const [id,d] of trainees){scene.remove(d.rig,d.guard);if(d.spear)scene.remove(d.spear);sim.players.delete(id);sim.gear.delete(id)}
+ for(const [id,d] of trainees){scene.remove(d.rig,d.guard);sim.players.delete(id);sim.gear.delete(id)}
  trainees.clear();dummy=null
  if(socket||editing)return
  for(const id of (sim.bowl?[99]:playing?[99]:[99,98,97])){
@@ -9023,61 +9023,17 @@ function practice(){
  dummy=trainees.get(99)
  if(attackerOn)spawnAttacker()
 }
-function spawnAttacker(){
- if(socket||trainees.has(AI_ID))return
- // Spawn ~9 m away on the player's ground level (not on a pillar top), trying 12 directions from the facing one.
- const p=player.position,a0=player.rotation.y,start=new V(p.x*.6,0,p.z*.6)
- for(let k=0;k<12;k++){
-  const a=a0+k*PI/6,x=p.x+sin(a)*9,z=p.z+cos(a)*9
-  if(Math.hypot(x,z)<sim.radius-3&&abs(ground(x,z)-altitude)<.3){start.set(x,0,z);break}
- }
- const a=Math.atan2(p.x-start.x,p.z-start.z)-PI
- const d=makeTrainee(AI_ID,start,attackerLook,{material:face.material,angle:a+PI})
- d.ai=true;d.nextAttack=t+1.2;d.thrust=null
- d.hand=twin(player,sides[0].hand,d.rig);d.handRest=[d.hand.position.clone(),d.hand.quaternion.clone()]
- d.spear=toyList[1].obj.clone(true);d.spear.visible=true;scene.add(d.spear)
- sim.gear.set(AI_ID,2)
-}
+function spawnAttacker(){invaderSpawn()}
 function despawnAttacker(){
  const d=trainees.get(AI_ID);if(!d)return
- scene.remove(d.rig,d.guard,d.spear);sim.players.delete(AI_ID);sim.gear.delete(AI_ID);trainees.delete(AI_ID)
+ scene.remove(d.rig,d.guard);sim.players.delete(AI_ID);sim.gear.delete(AI_ID);trainees.delete(AI_ID)
 }
-function showAttacker(){$('#attacker').textContent='Attacker · '+(attackerOn?'On':'Off')}
+function showAttacker(){$('#attacker').textContent='Invader · '+(attackerOn?'On':'Off')}
 $('#attacker').onclick=()=>{
- if(socket){hint('The attacker is for offline practice',2500);return}
+ if(socket){hint('The invader is for offline play',2500);return}
  attackerOn=!attackerOn;if(attackerOn)spawnAttacker();else despawnAttacker();showAttacker()
 }
 showAttacker()
-// Very simple attacker: turn to the player, walk in to spear range, jab every 1.1-1.8 s.
-// Jab: anticipation (spear drawn back, .22 s), release (thrust, .08 s; the real spear hit fires), hold, recover.
-function attackerStep(d,dt){
- const r=d.rig.position,p=player.position,dx=p.x-r.x,dz=p.z-r.z,dist=Math.hypot(dx,dz)||.001
- // Different level (ledge, pillar): keep walking (stepping off ledges) and only jab at about the same height.
- const level=abs(p.y+altitude-aiGround(r.x,r.z))<1.2,reach=level?2.9:.8
- const busy=rag||editing||away(myId)
- const want=Math.atan2(dx,dz),turn=Math.atan2(sin(want-d.rig.rotation.y),cos(want-d.rig.rotation.y))
- if(!busy)d.rig.rotation.y+=turn*(1-exp(-dt*8))
- let walking=false
- if(!busy&&!d.thrust&&dist>reach){
-  walking=steerWalk(d,r,Math.atan2(dx,dz),min(dist-reach,4.2*dt))
- }
- if(!busy&&level&&!d.thrust&&dist<3.4&&t>=d.nextAttack&&abs(turn)<.5){d.thrust=t;d.sent=false;swish(.2,1)}
- let ant=0,ext=0
- if(d.thrust!=null){
-  const u=t-d.thrust
-  ant=ease(u/.22)*(1-ease((u-.22)/.06));ext=ease((u-.22)/.08)*(1-ease((u-.42)/.25))
-  if(!d.sent&&u>=.25){d.sent=true;sim.action(AI_ID,'use',0,d.rig.rotation.y,0,null);tone(330,140,.1,.05)}
-  if(u>.7){d.thrust=null;d.nextAttack=t+1.1+Math.random()*.7}
- }
- r.y=aiGround(r.x,r.z)+(walking?abs(sin(t*12))*.07:0)
- d.nodes[0].rotation.x+=-.12*ant+.18*ext
- // Spear held level and pointing forward; drawn back, then thrust.
- d.hand.position.copy(d.handRest[0]).add(new V(0,.05*ant,-.4*ant+.8*ext))
- d.hand.quaternion.copy(d.handRest[1]).multiply(new T.Quaternion().setFromEuler(new T.Euler(PI/2,0,0)))
- d.spear.scale.setScalar(1);d.spear.visible=!editing
- d.spear.position.copy(d.hand.getWorldPosition(new V()));d.spear.quaternion.copy(d.hand.getWorldQuaternion(new T.Quaternion()))
- d.start.copy(r)
-}
 function train(dt){
  for(const d of trainees.values())trainOne(d,dt)
 }
@@ -9092,7 +9048,7 @@ function trainOne(d,dt){
  }
  const {rig,q,parts,nodes}=d
  d.guard.visible=t<d.protectedUntil&&!d.world;d.guard.position.copy(rig.position);d.guard.position.y+=.32
- jiggle(nodes[0],nodes[1],d.ai?STYLE_CUSTOM:STYLE_DUMMY,dt,1,d.look)
+ jiggle(nodes[0],nodes[1],d.ai==='invader'?d.style:d.ai?STYLE_CUSTOM:STYLE_DUMMY,dt,d.ai==='invader'?d.color:1,d.look)
  if(d.world){
   d.world.step(dt)
   for(const part of parts){
@@ -9133,13 +9089,315 @@ function trainOne(d,dt){
    d.until=t
   }else if(d.ai==='zombie')zombieStep(d,dt)
   else if(d.ai==='puppet')puppetStep(d,dt)
-  else if(d.ai)attackerStep(d,dt)
+  else if(d.ai==='invader')invaderStep(d,dt)
   else if(t>d.until+1.5)rig.position.lerp(d.start,1-exp(-dt*2))
   if(holdingPlayer(myId)!==d.id){d.heldAt=null;q.active=false}
   if(!d.ai&&!(d.lifted&&holdingPlayer(myId)===d.id))rig.position.y=ground(rig.position.x,rig.position.z)
  }
  q.a=rig.rotation.y;q.x=rig.position.x;q.z=rig.position.z;q.y=d.world?parts[0].position.y-.79:rig.position.y
 }
+
+// The invader: an enemy Toro that fights like a player (PLAN_combat.md). A random Toro (a base style that isn't
+// yours, no clothes, fists, head / body / hands / feet each scaled by a random .65-1.35), built on the practice
+// trainee rig (sim id 95: the sim's real hits land on it, a hard hit throws it as a ragdoll). Its moves and timings come
+// from the owner's own play recording; its reactions are human: it sees like a third-person player (wide, walls don't
+// hide you, blind only straight behind), reacts after a log-normal delay, commits to what it started, remembers what you
+// did in the last 6 s, takes breathers, and makes mistakes with a cause. It stays with you: it climbs, swims and dives to
+// reach you, and looks for you when it loses you.
+// Mood (UNREVIEWED, PLAN_combat.md revision 12-17): anger and trust, as a player has them. Time alone never befriends
+// it; trust only grows on peace signals (you wave at it, or take its hits without hitting back). A stray hit on a friend
+// gets a "hey"; a second one makes it hostile with a grudge. 1 in 4 invaders never make friends.
+const INV={
+ punchGap:.19,bursts:[1,2,2,2,3,3,3,4],buttShare:.14,jumpPunch:[.08,.22,.89],dashAt:[.12,.19,.49],hopAfterLand:.46,
+ apex:[2.1,3.4,5.2],stand:[.05,.16,.92],climb:[2.5,3.8,8],swim:[4.7,6.9,10.8],
+ run:8.25,sprint:16.8,jump:16.8,gravity:27,dash:22,sea:-1.92,
+ react:{median:.25,spread:.35,min:.12,max:.6},misread:.15,view:150*PI/180,near:1.5,sight:45,
+}
+const invQ3=([a,b,c])=>{const u=Math.random();return u<.5?a+(b-a)*u*2:b+(c-b)*(u-.5)*2}
+const invPick=l=>l[Math.floor(Math.random()*l.length)]
+const invGauss=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*PI*v)}
+// what holds it up at a spot: the ground, or the sea's swimming height where the floor is deep
+function invSupport(x,z){const g=aiGround(x,z);return g<INV.sea?{h:INV.sea,water:true,floor:g}:{h:g,water:false,floor:g}}
+function invaderSpawn(){
+ if(socket||trainees.has(AI_ID))return null
+ // ~9 m away on the player's level, trying 12 directions from the facing one (as the old attacker did)
+ const p=player.position,a0=player.rotation.y,start=new V(p.x*.6,0,p.z*.6)
+ for(let k=0;k<12;k++){const a=a0+k*PI/6,x=p.x+sin(a)*9,z=p.z+cos(a)*9;if(Math.hypot(x,z)<sim.radius-3&&abs(ground(x,z)-altitude)<.3){start.set(x,0,z);break}}
+ const d=makeTrainee(AI_ID,start,null,{material:face.material,angle:Math.atan2(p.x-start.x,p.z-start.z)})
+ const mine=cfg[CFG_STYLE],styles=[0,1,2,3,4].filter(k=>k!==mine)
+ d.ai='invader';d.style=invPick(styles);d.color=Math.floor(Math.random()*5)
+ const P=d.limbs=rigParts(d.rig);P.torso.material=white
+ const c=d.cfg=cfg.slice(),f=i=>{const [a,b]=sliderRange(i,false);return max(a,min(b,.65+.7*Math.random()))}
+ for(let i=0;i<6;i++)c[i]=f(i)
+ c[CFG_HAND_SIZE]=.65+.7*Math.random();c[CFG_FOOT_SIZE]=.65+.7*Math.random()
+ for(const i of [CFG_HEAD_X,CFG_HEAD_Y,CFG_HEAD_Z,CFG_TORSO_Y,CFG_ARM_X,CFG_LEG_X])c[i]=0
+ c[12]=1;c[CFG_EAR_SIZE]=1;c[CFG_FREE]=0;c[CFG_STYLE]=d.style
+ d.base={head:P.head.position.clone()}
+ Object.assign(d,{h:d.rig.rotation.y,v:new V,wy:invSupport(start.x,start.z).h,y:0,vy:0,air:null,climb:null,swim:false,swimSpeed:invQ3(INV.swim),
+  st:'approach',left:0,phase:0,speed:0,think:t+.5,lock:0,queue:[],hand:1,butt:-9,wave:-9,waveBack:null,hesitate:0,
+  seen:p.clone(),seenAt:t,lookFrom:null,trail:[],stage:'hostile',startled:0,shove:false,
+  anger:.6,trust:0,line:.7+.3*Math.random(),never:Math.random()<.25,grudge:1,heyAt:-99,nextWave:t+15,
+  yourAttacks:[],sameAttack:0,lastKind:'',landed:[],taken:[],breather:0,circleDir:Math.random()<.5?-1:1,circleR:4.5,flipAt:t+2,
+  prevAtk:'',prevPrimary:false,prevAir:false})
+ return d
+}
+// ---- senses ----------------------------------------------------------------------------------------------------------
+function invSees(d){
+ const r=d.rig.position,p=player.position,dx=p.x-r.x,dz=p.z-r.z,dist=Math.hypot(dx,dz)
+ if(dist<INV.near)return true
+ if(dist>INV.sight)return false
+ const off=Math.atan2(sin(Math.atan2(dx,dz)-d.h),cos(Math.atan2(dx,dz)-d.h))
+ return abs(off)<INV.view   // a third-person view: everything but straight behind it, walls don't hide you
+}
+// where it aims: where you were .15-.25 s ago, plus a few degrees of error that grows with your speed
+function invAim(d){
+ const lag=.15+.1*Math.random(),then=d.trail.find(e=>t-e[0]<=lag)||d.trail.at(-1)
+ const r=d.rig.position,to=then?then[1]:d.seen,err=(5+3*Math.random()+min(6,vel.length()*.4))*PI/180*(Math.random()<.5?-1:1)
+ return Math.atan2(to.x-r.x,to.z-r.z)+err
+}
+function invDelay(d){
+ const R=INV.react;let s=Math.exp(Math.log(R.median)+R.spread*invGauss())
+ if(d.air||d.queue.length)s+=.1
+ if(d.sameAttack>=2)s*=.5   // it has read you
+ return max(R.min,min(R.max,s))
+}
+// ---- what you do (watched every frame; it reacts later, after its delay) ----------------------------------------------
+function invWatch(d,dt){
+ const r=d.rig.position,p=player.position,dist=Math.hypot(p.x-r.x,p.z-r.z),sees=invSees(d)
+ d.trail.unshift([t,p.clone()]);if(d.trail.length>40)d.trail.length=40
+ if(sees){d.seen.copy(p);d.seenAt=t;d.lookFrom=null}
+ const calm=!d.yourAttacks.length||t-d.yourAttacks.at(-1)>3
+ // you wave at it: the one peace signal a player reads at once (it counts less while it is angry or holds a grudge)
+ if(attack==='wave'&&d.prevAtk!=='wave'&&sees&&dist<20){
+  if(calm)d.trust=min(1,d.trust+.22*d.grudge*(1-.5*d.anger))
+  if(d.stage==='hostile')d.hesitate=t+1.5   // it stops and thinks about it
+  if(d.trust>.15||d.stage!=='hostile')d.waveBack=t+invDelay(d)+.3
+ }
+ const start=(attack==='jab'||attack==='butt')&&attack!==d.prevAtk,press=keys.primary&&!d.prevPrimary
+ d.prevAtk=attack;d.prevPrimary=!!keys.primary
+ if(start||press){
+  const kind=attack||'swing';d.sameAttack=kind===d.lastKind?d.sameAttack+1:0;d.lastKind=kind
+  d.yourAttacks.push(t)
+  if(dist<4&&sees){d.anger=min(1,d.anger+.12);d.trust=max(0,d.trust-(d.stage==='friend'?.05:.15))}
+  if(sees&&dist<2.5&&d.stage==='hostile')invReact(d,'punched')
+ }
+ const inAir=p.y>.3
+ if(inAir&&!d.prevAir&&sees&&dist<5&&vel.dot(new V(r.x-p.x,0,r.z-p.z))>0&&d.stage==='hostile')invReact(d,'airIn')
+ d.prevAir=inAir
+ while(d.yourAttacks.length&&t-d.yourAttacks[0]>6)d.yourAttacks.shift()
+ while(d.landed.length&&t-d.landed[0]>5)d.landed.shift()
+ while(d.taken.length&&t-d.taken[0]>5)d.taken.shift()
+ // anger fades while you leave it alone (about 40 s from .6); trust creeps up only with you near and calm, too slowly
+ // to make a friend without a wave
+ if(calm){d.anger=max(0,d.anger-.015*dt);if(dist<12&&sees&&t-(d.yourAttacks.at(-1)??-99)>8)d.trust=min(1,d.trust+.004*dt*d.grudge)}
+}
+// a reaction lands after its delay; 15% of the time it misreads (late, or the wrong answer)
+function invReact(d,what){
+ if(t<d.lock)return
+ const spam=d.yourAttacks.length>=3,miss=Math.random()<INV.misread
+ let w
+ if(what==='punched')w=spam?{dodge:.5,counter:.3,eat:.2}:{dodge:.35,counter:.3,eat:.35}
+ else if(what==='airIn')w={jumpAway:.4,punchUp:.35,eat:.25}
+ else if(what==='hit')w={retaliate:.5,retreat:.5}
+ else if(what==='landed')w={follow:.5,eat:.5}
+ let u=Math.random(),act='eat';for(const [k,p] of Object.entries(w))if((u-=p)<0){act=k;break}
+ if(miss)act=invPick(Object.keys(w))
+ d.pending={at:t+invDelay(d)+(miss?.15:0),act}
+}
+// hits from the sim (party.js handleEvents): its own landed hits and the ones it takes
+function invaderHit(id,source){
+ const d=trainees.get(AI_ID);if(!d||d.ai!=='invader')return
+ if(source===AI_ID&&id===myId){
+  d.landed.push(t);if(d.stage==='hostile')invReact(d,'landed')
+  // you take its hits without hitting back: a player starts to wonder if you want to fight at all
+  if(t-(d.yourAttacks.at(-1)??-99)>4){d.trust=min(1,d.trust+.07*d.grudge);d.anger=max(0,d.anger-.05)}
+ }
+ if(id===AI_ID&&source===myId){
+  d.taken.push(t);d.queue.length=0
+  if(d.stage==='friend'){
+   if(t-d.heyAt>10){d.heyAt=t;d.trust=max(0,d.trust-.35);d.startled=t+.6;d.shove=true;return}   // "hey!": freeze, turn, one shove
+   d.stage='hostile';d.trust=0;d.anger=.9;d.grudge=.5                                            // twice: that was no accident
+  }else{
+   d.anger=min(1,d.anger+(invSees(d)?.3:.45));d.trust=max(0,d.trust-.3)
+  }
+  invReact(d,'hit')
+ }
+}
+// ---- moves ------------------------------------------------------------------------------------------------------------
+// jump height as his: Space let go early on most jumps (apex 2.1 / 3.4 / 5.2 m; 5.2 = held), so gravity on the way up varies
+function invJump(d,toward){if(d.y>0||d.swim||d.climb)return;d.vy=INV.jump;d.gUp=INV.jump**2/(2*invQ3(INV.apex));d.air={t:0,double:Math.random()<.45?.25+.3*Math.random():null,punch:null,dash:null};if(toward!=null)d.h=toward}
+function invBurst(d,n){const g=INV.punchGap;let at=t;for(let k=0;k<n;k++){d.queue.push(['punch',at]);at+=g*(.75+.5*Math.random())}d.lock=at+.1}
+function invDash(d,angle){const dir=new V(sin(angle),0,cos(angle));d.v.copy(dir.multiplyScalar(INV.dash));d.dashUntil=t+.18;d.lock=t+.3;swish(.5)}
+function invPunchNow(d,strength=.4){
+ const a=invAim(d);d.h=a;d.hand=-d.hand;d.punchAt=t
+ sim.action(AI_ID,'punch',strength,a,0,null);swish(.35,d.hand)
+}
+function invButtNow(d){const a=invAim(d);d.h=a;d.butt=t;sim.action(AI_ID,'ram',.5,a,0,null);swish(.5)}
+// ---- the brain: one decision per reaction step -----------------------------------------------------------------------
+function invThink(d){
+ const r=d.rig.position,to=d.seen.clone().sub(r).setY(0),dist=to.length(),toward=Math.atan2(to.x,to.z)
+ d.think=t+invDelay(d)
+ if(t<d.startled||t<d.lock)return
+ if(d.shove){d.shove=false;invPunchNow(d,.15);d.lock=t+.4;return}   // the friend's one shove after a stray hit
+ // the reaction it decided on earlier, now its delay is over
+ if(d.pending&&t>=d.pending.at){
+  const act=d.pending.act;d.pending=null
+  if(d.stage==='hostile'){
+   if(act==='dodge'){if(Math.random()<.6)invDash(d,toward+PI+(Math.random()-.5)*1.6*PI/2);else invJump(d,toward+PI);return}
+   if(act==='counter'||act==='follow'||act==='retaliate'){invBurst(d,act==='counter'?1+Math.round(Math.random()):invPick(INV.bursts));return}
+   if(act==='jumpAway'){invJump(d,toward+PI);return}
+   if(act==='punchUp'){invBurst(d,1);return}
+   if(act==='retreat'){d.st='retreat';d.left=1+Math.random();return}
+  }
+ }
+ // mood: friend once trust passes its own line (and it is not too angry, and not one that never makes friends); a
+ // friend stays a friend until a second hit; wary when trust is building
+ if(d.stage!=='friend'){
+  const was=d.stage
+  d.stage=!d.never&&d.trust>=d.line&&d.anger<.35?'friend':d.trust>=.3&&d.anger<.5?'wary':'hostile'
+  if(d.stage==='friend'&&was!=='friend'){d.wave=t;d.nextWave=t+15+15*Math.random()}
+ }
+ // lost you: go where it last saw you, look around there, then take a guess (a player hears you, knows the island)
+ if(t-d.seenAt>1.5){
+  if(dist>1.5){d.st='search';return}
+  if(!d.lookFrom)d.lookFrom=t
+  if(t-d.lookFrom>2.5){d.seen.copy(player.position);d.lookFrom=null}
+  d.st='look';return
+ }
+ if(d.stage==='friend'){
+  d.st=dist>4?'follow':dist<1.8?'circle':'stand';d.circleR=2.5;d.left=.6
+  if(t>d.nextWave&&dist<10){d.wave=t;d.nextWave=t+15+15*Math.random()}
+  else if(d.st==='stand'&&Math.random()<.08)invJump(d,d.h)   // a happy hop now and then
+  return
+ }
+ if(d.stage==='wary'){d.st=dist>7?'approach':'circle';if(d.st==='circle'&&abs(d.circleR-4.5)>.8)d.circleR=4.5;return}
+ if(t<d.hesitate){d.st='stand';d.left=.4;return}
+ // breather: it landed 3 or took 2 in 5 s
+ if((d.landed.length>=3||d.taken.length>=2)&&t>d.breather){d.breather=t+6;d.st=Math.random()<.7?'retreat':'taunt';d.left=1.5;return}
+ if((d.st==='retreat'||d.st==='taunt')&&d.left>0)return
+ // hostile, by range
+ const greedy=d.yourAttacks.length===0
+ if(dist>8){d.st='approach';if(d.y===0&&!d.swim&&Math.random()<.3)invJump(d,toward);return}
+ if(dist>2.2){
+  const entry=dist>5.5||d.swim?0:.25*(.4+d.anger)*(greedy?1.4:1)*(d.yourAttacks.length>=3?.6:1)
+  const u=Math.random()
+  if(u<entry){if(dist<4||Math.random()<.55){invJump(d,toward);if(d.air)d.air.punch=invQ3(INV.jumpPunch)}else{invJump(d,toward);if(d.air)d.air.dash=invQ3(INV.dashAt)}return}
+  if(u<entry+.12){d.st='feint';d.left=.4;return}
+  if(u<entry+.2&&d.y===0){d.st='stand';d.left=invQ3(INV.stand);return}
+  d.st='circle';return
+ }
+ // close: a burst or a headbutt, then often back out
+ if(Math.random()<INV.buttShare&&!d.swim)invButtNow(d);else invBurst(d,invPick(INV.bursts))
+ if(Math.random()<.5){d.st='backOut';d.left=.6}
+}
+// ---- the body: steering, speed, climbing, swimming, gravity; then the pose ------------------------------------------
+function invaderStep(d,dt){
+ const r=d.rig.position,p=player.position,py=p.y+altitude
+ invWatch(d,dt)
+ if(t>=d.think)invThink(d)
+ if(d.waveBack!=null&&t>=d.waveBack){d.waveBack=null;d.wave=t}
+ // queued presses (a burst's punches, each at its time)
+ while(d.queue.length&&t>=d.queue[0][1]){d.queue.shift();invPunchNow(d)}
+ // the air: double jump, jump-in punch, air dash at their times
+ if(d.air){
+  const A=d.air;A.t+=dt
+  if(A.double!=null&&A.t>=A.double){A.double=null;d.vy=max(d.vy,INV.jump*.8)}
+  if(A.punch!=null&&A.t>=A.punch){const far=Math.hypot(p.x-r.x,p.z-r.z)>2.8
+   if(far&&A.t<INV.jumpPunch[2])A.punch=A.t+.05;else{A.punch=null;invPunchNow(d)}}   // a human punches when in reach
+  if(A.dash!=null&&A.t>=A.dash){A.dash=null;invDash(d,invAim(d))}
+ }
+ // where it wants to go, by state
+ const to=d.seen.clone().sub(r).setY(0),dist=to.length(),toward=Math.atan2(to.x,to.z)
+ const path=()=>(d.y===0&&!d.swim&&flowHeading(r))??toward   // round the rocks where the ground allows it
+ let want=null,speed=INV.run
+ if(t<d.startled)want=null
+ else if(d.st==='approach'||d.st==='search'){want=path();if(dist>14)speed=INV.sprint}
+ else if(d.st==='follow'){want=dist>2.5?path():null;if(dist>10)speed=INV.sprint}
+ else if(d.st==='look'){want=null;d.h+=2.2*dt*d.circleDir}
+ else if(d.st==='circle'){
+  if(t>d.flipAt){d.circleDir*=-1;d.flipAt=t+1.5+2.5*Math.random()}
+  d.circleR+=(Math.random()-.5)*dt*2;d.circleR=max(d.stage==='friend'?2:3,min(6,d.circleR))
+  const fix=(dist-d.circleR)*.35;want=toward+d.circleDir*(PI/2-max(-.9,min(.9,fix)))
+ }
+ else if(d.st==='feint'){want=d.left>.2?toward:null;d.left-=dt}
+ else if(d.st==='backOut'||d.st==='retreat'){want=toward+PI+(Math.random()-.5)*.3;speed=INV.run*.55;d.left-=dt;if(d.left<=0||dist>7)d.st='circle'}
+ else if(d.st==='taunt'){d.left-=dt;if(d.wave<t-2)d.wave=t;if(d.left<=0)d.st='circle'}
+ else if(d.st==='stand'){d.left-=dt;if(d.left<=0&&d.stage!=='friend')d.st='circle'}
+ // turning: fast with a little overshoot, then it corrects
+ if(d.st!=='look'){
+  const face=want??toward,dh=Math.atan2(sin(face-d.h),cos(face-d.h))
+  d.turnV=(d.turnV||0)+(dh*60-(d.turnV||0)*11)*dt;d.h+=max(-7,min(7,d.turnV))*dt
+ }
+ // speed: the player's ground, swim and air numbers
+ const dir=want==null||d.climb?null:new V(sin(want),0,cos(want)),onFoot=d.swim||d.y<.01&&!d.air
+ if(d.climb)d.v.set(0,0,0)
+ else if(onFoot){const aim=dir?dir.clone().multiplyScalar(d.swim?d.swimSpeed:speed):new V();d.v.lerp(aim,1-exp(-dt*(dir?(d.swim?4:14):6.5)))}
+ else{if(t>(d.dashUntil||0)&&d.v.length()>INV.run)d.v.setLength(d.v.length()+(INV.run-d.v.length())*(1-exp(-dt*6)));if(dir&&d.v.length()<4.2)d.v.addScaledVector(dir,dt*13)}
+ // climbing: straight up the face at his climb speed, then onto the top
+ if(d.climb){
+  const C=d.climb,ax=r.x+sin(C.dir)*.5,az=r.z+cos(C.dir)*.5,top=invSupport(ax,az).h
+  d.wy+=C.rate*dt
+  if(d.wy>=top+.05){r.x=ax;r.z=az;d.wy=top;d.climb=null}
+ }else{
+  // walk / swim; a step up to .6 m is fine, water always is; a wall: climb it when you are past it or above it,
+  // otherwise slide along it (round it)
+  const was=r.clone(),nx=r.x+d.v.x*dt,nz=r.z+d.v.z*dt,can=(x,z)=>{const N=invSupport(x,z);return N.water||N.h<=d.wy+.6}
+  if(can(nx,nz)){r.x=nx;r.z=nz}
+  else{
+   const sp=d.v.length(),base=Math.atan2(d.v.x,d.v.z),N=invSupport(nx,nz)
+   const climbUp=((d.st==='approach'||d.st==='search'||d.st==='follow')&&(py>d.wy+.6||!flowHeading(r))||d.stuck>.8)&&N.h-d.wy<14
+   if(climbUp&&!d.air){d.climb={dir:base,rate:invQ3(INV.climb)};d.v.set(0,0,0);d.h=base}
+   else{let moved=false
+    for(const o of [.5,-.5,1,-1,1.5,-1.5,2,-2]){const a=base+o,x=r.x+sin(a)*sp*dt,z=r.z+cos(a)*sp*dt;if(can(x,z)){r.x=x;r.z=z;d.v.set(sin(a)*sp,0,cos(a)*sp);moved=true;break}}
+    if(!moved)d.v.set(0,0,0)}
+  }
+  const wantsGo=dir&&onFoot&&!d.swim
+  d.stuck=wantsGo&&Math.hypot(r.x-was.x,r.z-was.z)<dt*1.5?(d.stuck||0)+dt:max(0,(d.stuck||0)-dt)
+  if(d.stuck>1.4){d.stuck=0;invJump(d,want)}
+  const rr=Math.hypot(r.x,r.z),lim=sim.radius-2;if(rr>lim){r.x*=lim/rr;r.z*=lim/rr}
+  // up and down: swimming at the surface (or diving after you), or gravity, landing, walking off ledges
+  const S=invSupport(r.x,r.z)
+  if(S.water&&d.wy<=S.h+.3&&d.vy<=0){
+   if(!d.swim)d.swimSpeed=invQ3(INV.swim)
+   d.swim=true;d.air=null;d.vy=0
+   const under=paddle>.5&&py<INV.sea-.7&&dist<8,goal=under?max(S.floor+.4,py):S.h
+   d.wy+=max(-3*dt,min(3*dt,goal-d.wy))
+  }else{
+   d.swim=false
+   if(d.wy>S.h+.02||d.vy>0){
+    if(!d.air)d.air={t:0,double:null,punch:null,dash:null}   // walked off a ledge
+    d.vy-=(d.vy>0?d.gUp||INV.gravity:INV.gravity)*dt;d.wy+=d.vy*dt
+    if(d.wy<=S.h){d.wy=S.h;d.vy=0;d.air=null
+     if(d.stage==='hostile'&&dist>2.2&&t>=d.lock&&Math.random()<INV.hopAfterLand*.5)invJump(d,d.h)}   // his chained hops
+   }else{d.wy=S.h;d.vy=0;d.air=null}
+  }
+ }
+ const S=invSupport(r.x,r.z);d.y=max(0,d.wy-S.h);r.y=d.wy
+ // pose: the game's walk, then punches, headbutt, wave, air tuck, climb and swim on top
+ const P=d.limbs,ground=onFoot&&!d.swim&&!d.climb
+ d.speed+=((ground?d.v.length():0)-d.speed)*(1-exp(-dt*8));d.phase+=dt*walkCadence(max(d.speed,d.swim?3:0))
+ const punching=t-(d.punchAt||-9)<.3,waving=t-d.wave<1.6
+ P.head.position.copy(d.base.head);P.head.scale.set(1,1,1);P.torso.scale.set(1,1,1);P.body.scale.set(1,1,1)
+ for(const {hand,foot} of P.sides){hand.scale.set(1,1,1);foot.scale.set(1,1,1)}
+ walkRig(P,d.phase,d.speed,dt,0,1,!punching&&!waving&&!d.climb&&!d.swim)
+ if(d.air)P.body.rotation.x+=-.25
+ if(d.climb)for(const {s,hand} of P.sides)hand.position.set(s*.5,1.45+.18*sin(t*11+s*1.6),.38)
+ if(d.swim){P.body.rotation.x+=.9;for(const {s,hand} of P.sides)hand.position.set(s*(.6+.12*sin(d.phase+s)),.9,.2+.35*cos(d.phase+s))}
+ if(punching){const u=(t-d.punchAt)/.3,ext=sin(PI*min(1,u*1.6)),side=P.sides[d.hand>0?1:0];side.hand.position.set(side.s*.42,.9,.3+.6*ext)}
+ const bu=t-d.butt;if(bu<.45)P.body.rotation.x+=.55*sin(PI*bu/.45)
+ if(waving){const {s,hand}=P.sides[1];hand.position.set(s*.62,1.45+.05*sin(t*14),.12+.1*sin(t*9))}
+ fitParts(P,d.cfg,false)
+ d.rig.rotation.y=d.h
+ d.start.copy(r)
+}
+// Console hook for checks (like toroCart / toroJuice).
+window.toroInvaderDebug={
+ spawn:()=>{despawnAttacker();attackerOn=true;showAttacker();return invaderSpawn()?'spawned':'not here (online?)'},
+ state:()=>{const d=trainees.get(AI_ID);return d&&{st:d.st,stage:d.stage,anger:+d.anger.toFixed(2),trust:+d.trust.toFixed(2),line:+d.line.toFixed(2),never:d.never,
+  dist:+Math.hypot(player.position.x-d.rig.position.x,player.position.z-d.rig.position.z).toFixed(1),y:+d.wy.toFixed(1),air:!!d.air,climb:!!d.climb,swim:d.swim,landed:d.landed.length,taken:d.taken.length}},
+}
+// Duel (Modes): the solo island with the invader on.
+function startDuel(){attackerOn=true;showAttacker();playSolo()}
 
 // Horde survival (offline, island): waves of zombie Toros walk in and claw. Hits cut them up: every hit spills a rainbow
 // blood pool that stays on the ground (bright rim, like a portal); pools now and then breathe out spectral rainbow motes.
@@ -10327,28 +10585,31 @@ window.toroJuice={state:()=>juice&&{score:juice.score,lives:juice.lives,wave:jui
 // head into torso .164, hand into torso .0315, foot top into torso .021, and a gap of .026 from each foot to the centre line.
 // Every position below moves with the size of the part next to it, so a bigger (or smaller) hand, foot or head keeps those same overlaps.
 const FIT={headOver:.164,headHalf:.652,handHalf:.2415,footIn:.026,footHalf:.254,footTop:.401,footBottom:.194}
-function fit(){
- const [w,h,d,hx,hy,hz]=cfg,hs=cfg[CFG_HAND_SIZE],fs=cfg[CFG_FOOT_SIZE]
+function fit(){fitParts({torso,head,body,sides},cfg,true)}
+// parts: rigParts() shape ({torso,head,body,sides:[{s,ear,hand,foot}]}); c: a settings array like cfg; mine: the local
+// player (its hands go to the carry spot while it holds something)
+function fitParts({torso,head,body,sides},c,mine){
+ const [w,h,d,hx,hy,hz]=c,hs=c[CFG_HAND_SIZE],fs=c[CFG_FOOT_SIZE]
  torso.scale.multiply(new V(w,h,d));torso.position.y+=.4*(h-1)
  head.scale.multiply(new V(hx,hy,hz));head.position.y+=.803*(h-1)+FIT.headHalf*(hy-1)
- body.scale.multiplyScalar(bodySize())
+ body.scale.multiplyScalar(c[CFG_FREE]===1?c[CFG_SIZE]:1)
  const footX=(1+.28*(w-1))*fs
- head.position.x+=cfg[CFG_HEAD_X];head.position.y+=cfg[CFG_HEAD_Y];head.position.z+=cfg[CFG_HEAD_Z]
- torso.position.y+=cfg[CFG_TORSO_Y]
+ head.position.x+=c[CFG_HEAD_X];head.position.y+=c[CFG_HEAD_Y];head.position.z+=c[CFG_HEAD_Z]
+ torso.position.y+=c[CFG_TORSO_Y]
  body.position.y+=FIT.footTop*(fs-1)   // taller feet lift the whole body, so the foot tops still meet the torso the same way
  for(const {s,ear,hand,foot} of sides){
-  if(cfg[CFG_STYLE]!==STYLE_FROG){ear.position.x=s*(.30+.061*(cfg[12]-1));ear.position.y=.47-.02*abs(cfg[12]-1);ear.scale.setScalar(cfg[CFG_EAR_SIZE])}
+  if(c[CFG_STYLE]!==STYLE_FROG){ear.position.x=s*(.30+.061*(c[12]-1));ear.position.y=.47-.02*abs(c[12]-1);ear.scale.setScalar(c[CFG_EAR_SIZE])}
   const handScale=1+.19*(w-1)
   hand.position.x+=s*(.41*w+FIT.handHalf*handScale*hs-.0315-.62);hand.position.y+=.36*(h-1)
-  hand.position.y+=cfg[CFG_TORSO_Y];hand.position.x+=s*cfg[CFG_ARM_X]    // arms follow the torso up and down
+  hand.position.y+=c[CFG_TORSO_Y];hand.position.x+=s*c[CFG_ARM_X]    // arms follow the torso up and down
   hand.position.z*=1+.44*(d-1);hand.scale.multiplyScalar(handScale*hs)
   foot.position.x+=s*(w-1)*.19;foot.position.z+=.08*(d-1)
   foot.position.x=s*max(abs(foot.position.x),FIT.footIn+FIT.footHalf*footX)   // feet stay as close to each other as the base ones, never overlapping more
-  foot.position.x+=s*cfg[CFG_LEG_X]
+  foot.position.x+=s*c[CFG_LEG_X]
   foot.position.y+=FIT.footBottom*(fs-1)                                          // soles stay on the ground at any foot size
   foot.scale.set(1+.28*(w-1),1,1+.27*(d-1)).multiplyScalar(fs)
-  if(owner===myId){
-   const v=body.worldToLocal(head.localToWorld(new V(s*(.35+.25/hx),.85+(.17/hy)+carryHeight[cfg[CFG_STYLE]],.24)))
+  if(mine&&owner===myId){
+   const v=body.worldToLocal(head.localToWorld(new V(s*(.35+.25/hx),.85+(.17/hy)+carryHeight[c[CFG_STYLE]],.24)))
    hand.position.copy(v)
   }
  }
@@ -11643,7 +11904,8 @@ function limboMenuBuild(){
    row('Bowl ball',{sub:'low gravity',click:go(modeGo(playBowl))}),
    row('Horde survival',{sub:'waves of zombies',click:go(modeGo(startHorde))}),
    row('Loot crate',{sub:'open it for gear',click:go(modeGo(startCrate))}),
-   row('Attacker',onOff(()=>attackerOn,()=>$('#attacker').click()))
+   row('Duel',{sub:'you and an invader',click:go(modeGo(startDuel))}),
+   row('Invader',onOff(()=>attackerOn,()=>$('#attacker').click()))
   ],
   match:[
    row('Host match',{sub:'open a room, get an invite',liveHide:true,click:go(()=>$('#hostMatch').click())}),
