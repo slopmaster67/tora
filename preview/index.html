@@ -11424,7 +11424,7 @@ void main(){
   //    and what is left is mostly mono.
   vec2 o=px-v;
   // The data ran out: the last decoded row smeared downward. No line: the pull toward the anchor row fades in smoothly with distance, so streaks grow, nothing sweeps.
-  float anchor=res.y*.5;o.y+=(anchor-o.y)*stretch*step60*smoothstep(.55,.0,vUv.y)*(1.-smoothstep(.0,.4,vUv.y)*0.);
+  float anchor=res.y*.5;o.y+=(anchor-o.y)*stretch*step60*(1.-smoothstep(.0,.5,vUv.y));
   vec3 fb=texture2D(prevOut,(o+.5)/res).rgb;
   col=mix(live,fb,lost);
  }
