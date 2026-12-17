@@ -2645,10 +2645,10 @@ function makeRadiance(T,source){
    vec3 V=normalize(-p);
    vec2 reach=vec2(proj[0][0],proj[1][1])*.5*radius/max(.3,-p.z);
    reach=min(reach,vec2(.16));
-   float turn=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),push=fract(turn*7.31+.37);
+   float turn=.37,push=.5;   // fixed pattern, no per-pixel noise: noise that does not move with the surface shimmers when the camera moves
    float visible=0.;
-   for(int s=0;s<2;s++){
-    float phi=(float(s)+turn)*PI*.5;
+   for(int s=0;s<3;s++){
+    float phi=(float(s)+turn)*PI/3.;
     vec2 dir=vec2(cos(phi),sin(phi));
     vec3 slice=vec3(dir,0.),axis=normalize(cross(slice,V)),ortho=slice-dot(slice,V)*V;
     vec3 slab=n-axis*dot(n,axis);float flatLen=max(length(slab),1e-4);
@@ -2673,7 +2673,7 @@ function makeRadiance(T,source){
     float arc=.25*(-cos(2.*h1-gamma)+cg+2.*h1*sg)+.25*(-cos(2.*h2-gamma)+cg+2.*h2*sg);
     visible+=flatLen*arc;
    }
-   return 1.-clamp(visible*.5,0.,1.);
+   return 1.-clamp(visible/3.,0.,1.);
   }
   vec4 indirect(vec3 p){
    vec3 dx=dFdx(p),dy=dFdy(p),n=normalize(cross(dx,dy)+vec3(0.,0.,1e-8));
