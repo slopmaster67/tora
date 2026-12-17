@@ -4715,6 +4715,7 @@ function echoBlade(id,obj){
  ghost.copy.quaternion.copy(obj.quaternion);ghost.copy.scale.copy(obj.scale)
 }
 function effects(dt){
+ blastFrame(dt)
  for(const pool of rotorEchoes.values())for(const g of pool)if(g.life>0){
   g.life=max(0,g.life-dt/.088);g.ink.opacity=.32*g.life*g.life;g.copy.visible=g.life>0
  }
@@ -4789,6 +4790,57 @@ function impactFX(id,weight=1,involved=true,damage=false,heavy=false){
  }
  if(w>.6){tone(98,32,.27,.18*w);tone(1180,150,.059,.089)}
 
+}
+// Bomb explosion (a thrown bomb that hits or lands, gear.js): a white flash, a toon fireball of puffs that rise and cool
+// from yellow to orange to grey smoke, dark chunks thrown out under gravity, a ground shockwave ring, a scorch mark
+// that fades out, a camera shake by distance and a low boom. All unlit flat colours, like the rest of the effects.
+const blasts=[],blastBall=new T.IcosahedronGeometry(1,3),blastChunk=new T.BoxGeometry(.16,.16,.16),blastDisc=new T.CircleGeometry(1,28)
+const BLAST_FIRE=[new T.Color(0xfff6c8),new T.Color(0xffc23a),new T.Color(0xff6a1f),new T.Color(0x9a94a0)]
+function blastMat(color,opacity=1){return new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false})}
+function blastPuffMat(){return new T.MeshLambertMaterial({color:0xffe27a,emissive:0xffe27a})}
+function bombBlast(at){
+ const p=at.clone(),floor=p.y-.6,parts=[]
+ const flash=mesh(blastBall,blastMat(0xffffff),scene);flash.position.copy(p);parts.push({o:flash,kind:'flash'})
+ for(let k=0;k<11;k++){
+  const a=k*2.4,r=k?.6+.8*Math.random():0,o=mesh(blastBall,blastPuffMat(),scene)
+  o.position.set(p.x+cos(a)*r,p.y+.1+.3*Math.random(),p.z+sin(a)*r)
+  parts.push({o,kind:'puff',size:(k?.5:.95)+.35*Math.random(),rise:.8+2.2*Math.random(),drift:new V(cos(a),0,sin(a)).multiplyScalar(r*1.5),delay:k*.02,life:1.7+.8*Math.random(),glow:.8+.4*Math.random()})
+ }
+ for(let k=0;k<12;k++){
+  const a=k*.52+Math.random()*.3,o=mesh(blastChunk,blastMat(k%3?0x3a3446:0xff8a2a),scene)
+  o.position.copy(p);parts.push({o,kind:'chunk',v:new V(cos(a)*(5+4*Math.random()),6+6*Math.random(),sin(a)*(5+4*Math.random())),spin:new V(Math.random()*12,Math.random()*12,0),floor})
+ }
+ const scorch=mesh(blastDisc,blastMat(0x241f2a,.55),scene);scorch.rotation.x=-PI/2;scorch.position.set(p.x,floor+.03,p.z);scorch.scale.setScalar(1.9);parts.push({o:scorch,kind:'scorch'})
+ blasts.push({parts,age:0})
+ ringAt(new V(p.x,floor+.08,p.z),4.2,0xffad31,true);ringAt(new V(p.x,floor+.1,p.z),2.6,0xfff1c0,true)
+ const near=max(0,1-camera.position.distanceTo(p)/40)
+ shakeAmp=max(shakeAmp,.08+.5*near*near)
+ tone(90,28,.55,.09+.07*near);tone(180,40,.22,.05);swish(1,0,true)
+}
+function blastFrame(dt){
+ for(let i=blasts.length-1;i>=0;i--){
+  const b=blasts[i],u=b.age+=dt
+  for(const q of b.parts){
+   const o=q.o,m=o.material
+   if(q.kind==='flash'){o.scale.setScalar(.5+1.3*min(1,u/.04));m.opacity=max(0,1-u/.09);o.visible=m.opacity>0}
+   else if(q.kind==='puff'){
+    // grows fast, rises and drifts out, cools yellow > orange > red > grey (the glow fades so the smoke shows light
+    // and shadow), then shrinks away: solid shapes the whole time, no see-through layers
+    const w=max(0,u-q.delay),grow=1-(1-min(1,w/.22))**3,end=max(0,(w-q.life*.55)/(q.life*.45))
+    o.scale.setScalar(max(0,.12+q.size*(grow+.25*min(w,1.2)))*(1-end*end));o.visible=end<1
+    o.position.y+=q.rise*dt*(w<1?1:.35);o.position.addScaledVector(q.drift,dt*max(0,1-1.4*w))
+    const heat=min(3,w/.16*q.glow),c=min(2,Math.floor(heat))
+    m.color.copy(BLAST_FIRE[c]).lerp(BLAST_FIRE[c+1],min(1,heat-c));m.emissive.copy(m.color).multiplyScalar(max(0,1-heat/3))
+   }
+   else if(q.kind==='chunk'){
+    if(o.visible){q.v.y-=24*dt;o.position.addScaledVector(q.v,dt);o.rotation.x+=q.spin.x*dt;o.rotation.y+=q.spin.y*dt
+     if(o.position.y<q.floor+.08){o.position.y=q.floor+.08;q.v.y*=-.35;q.v.x*=.6;q.v.z*=.6}}
+    m.opacity=u<1.2?1:max(0,1-(u-1.2)/.5);o.visible=m.opacity>0
+   }
+   else if(q.kind==='scorch')m.opacity=.55*(u<2.5?1:max(0,1-(u-2.5)/1.5))
+  }
+  if(u>4){for(const q of b.parts){scene.remove(q.o);q.o.material.dispose()}blasts.splice(i,1)}
+ }
 }
 
 // Network bookkeeping: pose/state sequence numbers (the fast channel can reorder packets) and the ping readout.
@@ -7429,7 +7481,7 @@ function showShots(){
   o.position.set(q.x,q.y,q.z);o.rotation.set(q.i===2||q.i===8?PI/2:t*19,q.a,0,'YXZ')
   m.trail(o,true,new V(0,.4,0))
  }
- for(const [key,m] of flying)if(!seen.has(key)){if(m.chain){scene.remove(m.chain);m.chain.dispose()}if(key%10===9)ringAt(m.obj.position.clone(),2.9,0xffad31,true);if(m.edge){m.edge.dispose();ringAt(m.obj.position.clone(),.41,0xffedaa,true);if(key===myId*10+1||key===myId*10+7)tone(194,78,.09)}scene.remove(m.obj);m.trail.dispose();flying.delete(key)}
+ for(const [key,m] of flying)if(!seen.has(key)){if(m.chain){scene.remove(m.chain);m.chain.dispose()}if(key%10===9)bombBlast(m.obj.position);if(m.edge){m.edge.dispose();ringAt(m.obj.position.clone(),.41,0xffedaa,true);if(key===myId*10+1||key===myId*10+7)tone(194,78,.09)}scene.remove(m.obj);m.trail.dispose();flying.delete(key)}
 }
 const toyColors=[0,0xff8246,0x43edff,0xff70bc,0xffdf49,0x8b91ff,0xff6334,0x86f2ef,0xff8846]
 let swingRequest=false,swingAge=10,swingSide=1,immuneUntil=0,gearId=0,spinTurn=0,weaponBlend=0
