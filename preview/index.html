@@ -9369,11 +9369,20 @@ function pauseShoreBuild(scene){
  sandMaterial.onBeforeCompile=shader=>{
   shader.uniforms.pauseTime=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 pauseWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\npauseWorld=(modelMatrix*vec4(position,1.)).xyz;')
-  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>\nvarying vec3 pauseWorld;uniform float pauseTime;float sandWet;${pauseShoreSeaGLSL}
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>\nvarying vec3 pauseWorld;uniform float pauseTime;float sandWet,sandRnd,sandH;${pauseShoreSeaGLSL}
 float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float pauseNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(pauseHash(i),pauseHash(i+vec2(1.,0.)),f.x),mix(pauseHash(i+vec2(0.,1.)),pauseHash(i+1.),f.x),f.y);}`).replace('#include <color_fragment>',`#include <color_fragment>
- vec2 gq=mat2(.8,.6,-.6,.8)*pauseWorld.xz;float grain=pauseNoise(gq*23.)*.5+pauseNoise(gq*5.7+3.)*.5;   // smooth, rotated noise: no square cells
- diffuseColor.rgb*=.88+.24*grain;
+ // Grains, ported from the bounce lab's sand (paint_viewer, scene.frag): the sand is small round grains, each with its own fixed random brightness (two jitters,
+ // 0.23 and 0.25 in the lab), a dark edge on the side facing away from the sun (lip 0.86 of grains, width 0.32), and a few of them glint (below). Here the grains are
+ // the nearest of jittered points (about 11 cm apart) instead of the lab's painted dab tiles; up close they read as grains, far away they melt into plain sand.
+ vec2 gp=pauseWorld.xz*9.;vec2 gi0=floor(gp),gf=gp-gi0;float gD=9.,gR=0.;vec2 gCen=vec2(0.);
+ for(int gy=-1;gy<=1;gy++)for(int gx=-1;gx<=1;gx++){vec2 o=vec2(float(gx),float(gy));vec2 id=gi0+o;vec2 c=o+.2+.6*vec2(pauseHash(id+3.1),pauseHash(id+7.7));float d=length(gf-c);if(d<gD){gD=d;gR=pauseHash(id);gCen=c;}}
+ float gR2=fract(gR*13.731+.17),gHh=1.-clamp(gD/.5,0.,1.);
+ float gNear=1.-smoothstep(12.,45.,distance(cameraPosition,pauseWorld));
+ diffuseColor.rgb*=1.+gNear*((gR-.5)*.23+(gR2-.5)*2.*.25);
+ vec2 gToC=(gCen-gf)/9.;float gLip=dot(gToC,normalize(vec2(${pauseShoreSun[0]},${pauseShoreSun[2]})))>0.?1.:0.;
+ if(gHh<.32&&gR2<.86&&gLip>.5)diffuseColor.rgb*=1.-.65*gNear;
+ sandRnd=gR;sandH=gHh;
  // The wet line is the real water: the sand is wet where the swell has covered it (its height here minus the ground), now or a moment ago. Each wave leaves a
  // dark trail that dries over about 4 s, so the wet edge runs up the beach with every wave and slowly retreats, never a fixed band.
  float wet=0.;
@@ -9388,15 +9397,15 @@ float pauseNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(m
  sandWet=wet;`)
   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
  vec3 gV=normalize(cameraPosition-pauseWorld),gL=normalize(vec3(${pauseShoreSun.join(',')})),gH=normalize(gV+gL);
+ // Sand glints, as in the lab: a few grains (12%) have a tilted facet; they flash when the sun, the facet and the eye line up (sharpness 90, strength 2). The grains
+ // are fixed; only the flash depends on the view.
  float glint=0.;
- for(int gi=0;gi<2;gi++){
-  mat2 rot=gi==0?mat2(.8,.6,-.6,.8):mat2(.6,-.8,.8,.6);float gs=gi==0?47.:83.;
-  vec2 gc=floor(rot*pauseWorld.xz*gs+float(gi)*17.3);float a=pauseHash(gc+float(gi)*9.1),b=pauseHash(gc+3.7+float(gi)*4.3),c=pauseHash(gc+11.9);
-  vec3 fn=normalize(vec3((a-.5)*1.5,1.,(b-.5)*1.5));
-  glint+=pow(max(dot(fn,gH),0.),gi==0?1400.:2200.)*step(.82,c);   // only a few grains flash, and only when they mirror the sun
+ if(fract(sandRnd*91.7)<.12&&sandH>.55){
+  vec3 nG=normalize(vec3((pauseHash(vec2(sandRnd*53.,1.))-.5)*1.2,1.,(pauseHash(vec2(sandRnd*71.,2.))-.5)*1.2));
+  glint=pow(max(dot(reflect(-gL,nG),gV),0.),90.)*2.;
  }
- glint*=1.-smoothstep(7.,28.,distance(cameraPosition,pauseWorld));   // no shimmer far away: that is where a regular pattern would show
- totalEmissiveRadiance+=vec3(1.,.98,.94)*glint*(1.-sandWet)*2.2;`)
+ glint*=1.-smoothstep(25.,60.,distance(cameraPosition,pauseWorld));
+ totalEmissiveRadiance+=vec3(1.,.98,.94)*glint*(1.-sandWet);`)
   // no celLight on the sand: it adds a fixed warm rim and terminator glow that tinted the whole beach tan; plain standard lighting keeps it neutral
  }
  const sand=new T.Mesh(sg,sandMaterial);sand.receiveShadow=true;scene.add(sand)
