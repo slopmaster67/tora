@@ -13,7 +13,7 @@ nav button,#panel button{width:40px;height:39px;border:3px solid #202942;backgro
 nav button:last-child{background:#ff966d}
 svg{width:20px;height:20px;flex:none;fill:currentColor}
 button:hover{background:#ffdf75}button:active,button.on{transform:translate(1px,2px);background:#ffce5b;box-shadow:none}
-#panel .freeSwitch{width:auto;min-width:96px;font-weight:800;color:#fff;transform:none;box-shadow:2px 3px #202942}#panel .freeSwitch.on{background:#33b864}#panel .freeSwitch.off{background:#e0475a}
+
 footer{bottom:22px;left:50%;transform:translateX(-50%);padding:4px;gap:0;white-space:nowrap}
 kbd{font:bold 13px Tahoma,sans-serif;background:#d8e6ff;color:#202942;border:2px solid;border-radius:4px;box-shadow:0 2px #202942;min-width:25px;padding:3px 5px}
 .on kbd{background:white;box-shadow:none}
@@ -32,19 +32,18 @@ kbd{font:bold 13px Tahoma,sans-serif;background:#d8e6ff;color:#202942;border:2px
 [hidden]{display:none!important}
 #panel{max-height:90vh;overflow:auto;width:min(430px,94vw);z-index:6;font-size:14px;padding-bottom:14px}
 #panel p{margin:0 18px;font-weight:500}#panel button{height:36px;width:auto;min-width:84px}#panel button:hover{background:#ffdf75}
-#panel.edit{left:18px;transform:translateY(-50%);width:min(325px,48vw);box-shadow:4px 4px #202942}
+#codeBox{display:none!important}
 #panel section{width:90%;text-align:center}#panel label{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:5px auto}
 input,select{max-width:60%;font:inherit;accent-color:#4265df;border:2px solid #202942;padding:4px;background:white;color:inherit}
 .row{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:8px auto}
 #status,#help{position:fixed;left:50%;transform:translateX(-50%);color:#202942;background:#fffbed;border:2px solid;border-radius:4px;padding:6px 11px;pointer-events:none;text-align:center;white-space:pre-line}
 #status{top:16px}#help{bottom:22px;transition:opacity .4s}footer{transition:opacity .3s;pointer-events:none}nav button{min-width:42px}
 #members button{display:inline;height:25px;min-width:50px;font-size:12px;margin-left:8px}
-#editor small{display:block}#editor label{font-size:13px}#editor input{width:52%}#editor select{width:52%}
 #invite{width:100%;max-width:100%;user-select:text}
 #panel h2{position:sticky;top:0;z-index:1}
 #menuBtn{width:auto;padding-inline:10px}
 #panel button:focus-visible{background:#ffd863}
-@media(max-width:800px){#status{top:65px;font-size:11px}header{display:none}#panel.edit{width:51%;left:4px}#panel label{font-size:11px}nav{right:0}#help{font-size:11px;width:88%}}
+@media(max-width:800px){#status{top:65px;font-size:11px}header{display:none}#panel label{font-size:11px}nav{right:0}#help{font-size:11px;width:88%}}
 </style>
 <style>
  #meters,#prompt{position:fixed;pointer-events:none;transform:translate(-50%,-100%);z-index:2}
@@ -63,9 +62,8 @@ input,select{max-width:60%;font:inherit;accent-color:#4265df;border:2px solid #2
 <style>
 :root{--ink:#161324;--paper:#fffae9;--blue:#1742ee;--red:#ec0943;--pink:#ff97df;--sun:#ffd330;--check:repeating-conic-gradient(var(--ink) 0 25%,var(--paper) 0 50%) 0 0/16px 16px}
 body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
-#panel,#panel.edit,header,footer,#help,#status,#prompt,nav button,#panel button,kbd,input,select{border-radius:0;border:2px solid var(--ink);background:var(--paper);color:var(--ink);box-shadow:3px 3px var(--ink)}
-#panel,#panel.edit{width:min(456px,94vw);box-shadow:6px 6px var(--ink);gap:12px;border-width:3px;scrollbar-color:var(--blue) var(--paper)}
-#panel.edit{width:min(340px,47vw)}
+#panel,header,footer,#help,#status,#prompt,nav button,#panel button,kbd,input,select{border-radius:0;border:2px solid var(--ink);background:var(--paper);color:var(--ink);box-shadow:3px 3px var(--ink)}
+#panel{width:min(456px,94vw);box-shadow:6px 6px var(--ink);gap:12px;border-width:3px;scrollbar-color:var(--blue) var(--paper)}
 #panel h2,header{background:var(--blue);color:var(--paper);font-weight:900;letter-spacing:-.6px}
 #panel h2{position:sticky;display:flex;align-items:center;text-align:left;padding:10px 14px;gap:12px;font-size:22px;border-bottom:3px solid var(--ink);box-sizing:border-box}
 #panel h2:before{content:"";width:24px;height:24px;background:conic-gradient(from 45deg,var(--red) 25%,var(--pink) 0 50%,var(--sun) 0 75%,#ff6716 0);transform:rotate(45deg);border:2px solid var(--ink)}
@@ -124,28 +122,15 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 #mainMenu button:hover:not(#mmPlay),#mainMenu button:focus-visible:not(#mmPlay){background:var(--red)!important}
 .mmRow{display:flex;gap:10px}.mmRow button{flex:1}
 #mmJoinRow{display:flex;gap:8px}#mmJoinRow input{flex:1;min-width:0;max-width:none;padding:7px;font:700 13px Arial,sans-serif}#mmJoinRow button{width:auto;padding:7px 14px}
-#closeStudio{display:none!important;position:absolute;top:8px;right:10px;z-index:3;width:34px!important;min-width:0!important;height:34px!important;padding:0!important;font:900 18px Arial,sans-serif;background:var(--paper)!important;color:var(--ink)!important}
-#panel.edit #closeStudio{display:flex!important}
-#panel.edit h2:after{display:none}
-#codeBox{display:none!important;position:absolute;top:9px;right:52px;z-index:3;width:84px;max-width:none!important;padding:3px 6px!important;font:700 12px Arial,sans-serif;box-shadow:none!important}
-#panel.edit #codeBox{display:block!important}
-#tabs,#subTabs{display:flex;gap:6px;margin:6px 0 4px;justify-content:center;align-items:center}
-#tabs button,#subTabs button{width:auto!important;height:auto!important;padding:4px 12px!important;font-weight:900;box-shadow:2px 2px var(--ink)!important}
-#tabs button.on,#subTabs button.on{background:var(--blue)!important;color:var(--paper)!important}
-#subTabs button{padding:3px 10px!important;font-size:12px}
-#panel #tabs #paintIcon{padding:3px 6px!important;margin-left:auto;background:var(--paper)}#panel #tabs #paintIcon.on{background:var(--sun)!important}
-.chips{display:flex;gap:4px}.chips button{width:auto!important;height:auto!important;padding:3px 7px!important;font-size:12px;font-weight:800;box-shadow:2px 2px var(--ink)!important}.chips button.on{background:var(--blue)!important;color:var(--paper)!important}
 #paintDock{position:fixed;left:50%;bottom:16px;translate:-50% 0;z-index:7;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;justify-content:center;max-width:94vw;padding:8px 12px;background:var(--paper);border:3px solid var(--ink);box-shadow:5px 5px var(--ink)}
 #paintDock[hidden]{display:none}
 #paintDock .pg{display:flex;gap:5px;align-items:center;flex-wrap:wrap}#paintDock small{font-weight:900;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
 #paintDock button{width:auto!important;height:auto!important;padding:4px 9px!important;font-weight:800;font-size:13px;border:2px solid var(--ink);background:var(--paper);box-shadow:2px 2px var(--ink)}
 #paintDock button.on{background:var(--sun)}#paintDock button.done{background:var(--blue);color:var(--paper)}
 #paintDock input[type=color]{width:42px;height:30px;padding:0;max-width:none}#paintDock input[type=range]{width:110px;max-width:none}
-#gizmoMode{display:flex;gap:6px;align-items:center;justify-content:center;margin:2px 0 6px}
-#gizmoMode button{width:auto!important;height:auto!important;padding:3px 10px!important;font-size:12px;font-weight:800;box-shadow:2px 2px var(--ink)!important}#gizmoMode button.on{background:var(--blue)!important;color:var(--paper)!important}
-#tabs .undoPair,#paintDock .undoPair{display:inline-flex;gap:4px}
-#tabs .undoPair button,#paintDock .undoPair button{padding:2px 8px!important;font-size:16px;line-height:1}
-#tabs button:disabled,#paintDock button:disabled{opacity:.35;cursor:default}
+#paintDock .undoPair{display:inline-flex;gap:4px}
+#paintDock .undoPair button{padding:2px 8px!important;font-size:16px;line-height:1}
+#paintDock button:disabled{opacity:.35;cursor:default}
 #paintDock .dot{display:inline-block;border:2px solid var(--ink);border-radius:50%;min-width:4px;min-height:4px;margin-left:4px}
 #gearMenu{display:flex;flex-direction:column;align-items:stretch;gap:5px;width:calc(100% - 36px);margin:0 18px;text-align:center}
 #gearMenu[hidden]{display:none}
@@ -175,7 +160,7 @@ body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #he
 <div id="nameTag"><div class="bar"><i></i>name</div><input id="menuNick" maxlength="16" autocomplete="off" spellcheck="false" aria-label="Your name"></div>
 <button id="mmEdit">Edit Toro</button>
 </div>
-<div id="panel" hidden><h2 id="title">Super Toro</h2><input id="codeBox" placeholder="code" autocomplete="off" spellcheck="false" aria-label="Code"><button id="closeStudio" aria-label="Leave the Toro Studio" title="Leave the Studio">✕</button>
+<div id="panel" hidden><h2 id="title">Super Toro</h2><input id="codeBox" placeholder="code" autocomplete="off" spellcheck="false" aria-label="Code">
 <div id="gearMenu"><strong>Equip at base</strong><div id="gearPrev"></div><b id="gearName"></b><div id="gearButtons"></div><select id="loadout" hidden><option value="0">Paws</option><option value="1">Waraxe</option><option value="2">Polearm</option><option value="3">Rapier</option><option value="4">Sword</option><option value="5">Katana</option><option value="6">Greatsword</option><option value="7">Scythe</option><option value="8">Twin blades</option></select></div>
 <section id="home">
 <div class="row"><button id="toMenu">← Main menu</button></div>
@@ -192,8 +177,6 @@ body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #he
 <div id="reefTrips" class="row"><button data-reef="fish">Fish shoals</button><button data-reef="coral">Coral fans</button><button data-reef="kelp">Kelp forest</button></div>
 <div class="row"><button id="reset">Reset island</button><button id="quality">Light · Ray bounce</button><button id="timeOfDay">Sky · Day</button><button id="frameCap">Frame cap · 60</button><button id="perfBtn">Perf stats · Off</button><button id="attacker">Attacker · Off</button></div>
 </section>
-<section id="editor" hidden><small>Drag Toro to orbit · Scroll to zoom</small><div id="settings"></div><strong id="weight"></strong>
-<div class="row"><button id="resetShape">Reset proportions</button><button id="resetModel">Reset model</button><button id="done">Done</button></div></section>
 <section id="rooms" hidden>
 <div id="login">
 
@@ -4573,19 +4556,6 @@ function paintDockSync(){
  if(!custom)brush.on=false
  d.hidden=!(editing&&!inMenu&&brush.on&&custom)
  d.sync()
- const icon=document.getElementById('paintIcon');if(icon){icon.hidden=!custom;icon.classList.toggle('on',brush.on)}
-}
-// Fade toggles (any style): a pressed button shows that part at 10%.
-function fadeRow(){
- const box=document.createElement('div');box.className='row';box.id='fadeRow'
- const title=document.createElement('small');title.textContent='Fade parts to 10%';title.style.width='100%'
- box.append(title)
- for(const part of ['Head','Body','Hands','Feet','Ears','Tail']){
-  const b=document.createElement('button');b.textContent=part
-  const show=()=>{b.style.opacity=fadedParts.has(part)?.45:1;b.title=fadedParts.has(part)?part+' faded':part+' shown'}
-  b.onclick=()=>{fadedParts.has(part)?fadedParts.delete(part):fadedParts.add(part);show()};show();box.append(b)
- }
- return box
 }
 
 function tone(f,end,d,g=.06){
@@ -7905,6 +7875,8 @@ function cartTricks(dt){
   if(k.flying){
    const w=b.angularVelocity,keys=cart.keys,a=TRICKS.spinAccel*dt,cap=TRICKS.spinRate
    const push=(axis,amount)=>{const along=w.x*axis.x+w.y*axis.y+w.z*axis.z;const next=Math.max(-cap,Math.min(cap,along+amount));const d=next-along;w.x+=axis.x*d;w.y+=axis.y*d;w.z+=axis.z*d}
+   // The first 0.4 s of a jump takes out the spin the ramp gave the car (nose-down as the rear wheels leave last), so the flip you get is the flip you asked for.
+   if(k.air<.4)for(const ax2 of [right,fwd]){const along=w.x*ax2.x+w.y*ax2.y+w.z*ax2.z,d2=-along*Math.min(1,dt*9);w.x+=ax2.x*d2;w.y+=ax2.y*d2;w.z+=ax2.z*d2}
    if(keys.KeyW)push(right,a);if(keys.KeyS)push(right,-a)        // positive turn about the car's left side tips the nose down
    if(keys.KeyD)push(fwd,a);if(keys.KeyA)push(fwd,-a)
    if(keys.KeyQ)push(up,a);if(keys.KeyE)push(up,-a)
@@ -9151,10 +9123,7 @@ function fit(){
   }
  }
 }
-// Tora Studio. Rows are listed in this order; colour slots (three numbers each) become one colour picker.
-const editorOrder=[0,1,2,3,4,5,CFG_STYLE,CFG_EARS,CFG_TAIL,CFG_FUR_RGB,CFG_CAT_COLOUR,12,CFG_HAT,CFG_FREE,CFG_SIZE,CFG_HAND_SIZE,CFG_FOOT_SIZE,CFG_EAR_SIZE,CFG_TORSO_Y,CFG_HEAD_X,CFG_HEAD_Y,CFG_HEAD_Z,CFG_ARM_X,CFG_LEG_X,CFG_SHIRT,CFG_SHIRT_RGB,CFG_PANTS,CFG_PANTS_RGB,CFG_SHOES]
-const pickers={[CFG_SHIRT_RGB]:'Shirt colour',[CFG_FUR_RGB]:'Body colour',[CFG_PANTS_RGB]:'Pants colour'}
-// Which rows show for the current choices.
+// Toro Studio rows (client/studiomenu.js). Which rows show for the current choices:
 function rowShown(i){
  // Free proportions is offline only; its size bars show only while it is on.
  if(i===CFG_FREE)return !socket
@@ -9166,89 +9135,9 @@ function rowShown(i){
  if(i===CFG_PANTS_RGB)return !!cfg[CFG_PANTS]
  return true
 }
-// Studio tabs: Body (shape, style, colours, free proportions), Clothes (Top / Bottom / Hat). The paint icon opens the paint dock (paint.js).
-let studioTab='body',clothesTab='top'
-const clothesRows={top:[CFG_SHIRT,CFG_SHIRT_RGB],bottom:[CFG_PANTS,CFG_PANTS_RGB],hat:[CFG_HAT],shoes:[CFG_SHOES]}
-const chipNames={[CFG_SHIRT]:['None','Shirt','Crop top'],[CFG_PANTS]:['None','Shorts','Pants']}
-function editor(){
- $('#settings').replaceChildren()
- const inputs=[],labels=[],refresh=()=>{for(const i of editorOrder)labels[i].hidden=!rowShown(i);paintDockSync()}
- const commit=()=>{mass=sim.mass(cfg);last='';weight();refresh()}
- for(const i of editorOrder){
-  const [name,a,b]=settings[i],label=document.createElement('label')
-  let el
-  if(pickers[i]){
-   el=document.createElement('input');el.type='color';label.textContent=pickers[i]
-   el.value='#'+new T.Color().setRGB(cfg[i],cfg[i+1],cfg[i+2],T.SRGBColorSpace).getHexString()
-   el.oninput=()=>{studioCheckpoint();const c=new T.Color(el.value).getRGB(new T.Color(),T.SRGBColorSpace);cfg[i]=c.r;cfg[i+1]=c.g;cfg[i+2]=c.b}
-  }else if(i===CFG_FREE){
-   // A plain switch: green On, red Off.
-   const on=cfg[CFG_FREE]===1
-   el=document.createElement('button');el.className='freeSwitch '+(on?'on':'off');el.textContent=on?'On':'Off';label.textContent=name
-   el.onclick=()=>{studioCheckpoint('cfg',false);cfg[CFG_FREE]=on?0:1;cfg=validCfg(cfg);mass=sim.mass(cfg);last='';editor()}
-  }else if(chipNames[i]){
-   // Clothing kind: one chip per choice.
-   el=document.createElement('div');el.className='chips';label.textContent=name
-   chipNames[i].forEach((n,j)=>{
-    const c=document.createElement('button');c.textContent=n;c.type='button';c.className=cfg[i]===j?'on':''
-    c.onclick=()=>{studioCheckpoint('cfg',false);cfg[i]=j;[...el.children].forEach((k,q)=>k.className=q===j?'on':'');commit()};el.append(c)
-   })
-  }else{
-   el=document.createElement(b?'input':'select');label.textContent=name
-   if(b){const [lo,hi]=sliderRange(i,cfg[CFG_FREE]===1);el.type='range';el.min=lo;el.max=hi;el.step=.01}
-   else a.forEach((x,j)=>{if(i===CFG_STYLE&&(j===STYLE_DORO&&!secretsUnlocked().includes('doro')||j===STYLE_DUMMY&&!secretsUnlocked().includes('dummy'))||i===CFG_HAT&&j===HAT_SECRET&&!secretsUnlocked().includes('hat1')||i===CFG_SHOES&&j===SHOE_SECRET&&!secretsUnlocked().includes('sondars'))return;el.add(new Option(x,j))})
-   el.value=cfg[i]
-   el.oninput=()=>{
-    studioCheckpoint()
-    cfg[i]=+el.value
-    // Balanced mode: clamp to the bar lengths and the balanced ratio, then rebuild the bars.
-    if(i<3&&!cfg[CFG_FREE]){arena.fitBody(cfg,i);for(let j=0;j<3;j++)inputs[j].value=cfg[j]}
-    if(i===CFG_STYLE&&cfg[i]!==STYLE_CUSTOM)brush.on=false
-    commit()
-   }
-  }
-  label.append(el);inputs[i]=el;labels[i]=label
- }
- // Tab bar: Body | Clothes | paint icon.
- const bar=document.createElement('div');bar.id='tabs'
- const pane={body:document.createElement('div'),clothes:document.createElement('div')}
- const tabButtons={}
- const showTab=()=>{for(const k in pane)pane[k].hidden=k!==studioTab;for(const k in tabButtons)tabButtons[k].classList.toggle('on',k===studioTab)}
- for(const [k,text] of [['body','Body'],['clothes','Clothes']]){
-  const b=document.createElement('button');b.textContent=text;b.type='button';b.onclick=()=>{studioTab=k;showTab()};tabButtons[k]=b;bar.append(b)
- }
- const icon=document.createElement('button');icon.id='paintIcon';icon.type='button';icon.title='Paint your Toro (Custom style)'
- icon.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 20c2.5 0 4-1 4-3 0-1.5-1-2.5-2.2-2.5S3 16 3 17.5 4 20 4 20Z" fill="#ff7a8a" stroke="#202942" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.3 14.7 18.8 4.2a2 2 0 0 1 2.9 2.9L11.2 17.6Z" fill="#ffd45c" stroke="#202942" stroke-width="1.6" stroke-linejoin="round"/></svg>'
- icon.onclick=()=>{
-  if(cfg[CFG_STYLE]!==STYLE_CUSTOM){hint('Painting works on the Custom style',2600);return}
-  brush.on=!brush.on;paintDockSync()
- }
- bar.append(icon,studioUndoButtons());$('#settings').append(bar)
- // Gizmo mode: Stretch (scale handles) or Move (placement arrows).
- const modes=document.createElement('div');modes.id='gizmoMode'
- const modeSmall=document.createElement('small');modeSmall.textContent='Click a part, then:';modes.append(modeSmall)
- for(const [k,text] of [['scale','Stretch'],['move','Move']]){
-  const b=document.createElement('button');b.type='button';b.textContent=text;b.className=gizmo.mode===k?'on':''
-  b.onclick=()=>{gizmo.mode=k;[...modes.querySelectorAll('button')].forEach(x=>x.className=x===b?'on':'');if(k==='move'&&!gizmoMoveSlots[gizmo.part||'Body'])hint('Ears can only be stretched',2200)}
-  modes.append(b)
- }
- $('#settings').append(modes)
- for(const i of editorOrder)if(!Object.values(clothesRows).flat().includes(i))pane.body.append(labels[i])
- pane.body.append(fadeRow())
- // Clothes: - clothes - [Top] [Bottom] [Hat], then the choices for that one.
- const sub=document.createElement('div');sub.id='subTabs';const subPane={},subButtons={}
- const showSub=()=>{for(const k in subPane)subPane[k].hidden=k!==clothesTab;for(const k in subButtons)subButtons[k].classList.toggle('on',k===clothesTab)}
- for(const [k,text] of [['top','Top'],['bottom','Bottom'],['hat','Hat'],['shoes','Shoes']]){
-  const b=document.createElement('button');b.textContent=text;b.type='button';b.onclick=()=>{clothesTab=k;showSub()};subButtons[k]=b;sub.append(b)
-  const p=subPane[k]=document.createElement('div');for(const i of clothesRows[k])p.append(labels[i]);pane.clothes.append(p)
- }
- pane.clothes.prepend(sub)
- $('#settings').append(pane.body,pane.clothes)
- showTab();showSub()
- gizmo.studioInputs=inputs
- studioHistoryButtons()
- refresh();weight()
-}
+// Toro Studio: the 3D boxes (client/studiomenu.js) read and write cfg themselves; after a change made elsewhere (undo,
+// a reset, a code) this redraws them and re-checks which rows show.
+function editor(){studioMenuSync()}
 // Code box (top right of the Studio): typing a code unlocks a hidden character (it then shows in the Style list).
 $('#codeBox').onkeydown=e=>{
  e.stopPropagation()
@@ -9257,10 +9146,9 @@ $('#codeBox').onkeydown=e=>{
  if(name==='doro'){cfg[CFG_STYLE]=STYLE_DORO;mass=sim.mass(cfg);last='';box.value='';editor();hint('Secret unlocked: Doro',4000)}
  else if(name==='dummy'){cfg[CFG_STYLE]=STYLE_DUMMY;mass=sim.mass(cfg);last='';box.value='';editor();hint('Secret unlocked: Dummy',4000)}
  else if(name==='hat1'){cfg[CFG_HAT]=HAT_SECRET;last='';box.value='';editor();hint('Secret unlocked: Hat 01',4000)}
- else if(name==='sondars'){cfg[CFG_SHOES]=SHOE_SECRET;last='';box.value='';clothesTab='shoes';editor();hint('Secret unlocked: Sondars',4000)}
+ else if(name==='sondars'){cfg[CFG_SHOES]=SHOE_SECRET;last='';box.value='';editor();hint('Secret unlocked: Sondars',4000)}
  else{box.value='';hint('Nothing happens',2000)}
 }
-function weight(){$('#weight').textContent='Mass × '+mass.toFixed(2)}
 function avatarPose(){
  return actors.flatMap(o=>[...o.position.toArray(),...o.quaternion.toArray(),...o.scale.toArray()]).map(x=>Math.round(x*1000)/1000)
 }
@@ -9372,9 +9260,10 @@ let inMenu=false,studioFrom='home',gameOn=false,currentPage='' // gameOn: a solo
 function panel(page){
  clearKeys();inMenu=page==='menu';const studio=page==='editor';editing=studio||inMenu;paused=!!page;active=!paused
  if(paused&&captured())document.exitPointerLock()
- $('#panel').hidden=!paused||inMenu;$('#panel').classList.toggle('edit',studio)
+ if(!studio&&limbo.studio)studioMenuClose()
+ $('#panel').hidden=!paused||inMenu||studio   // the Studio has its own boxes in the world (studiomenu.js)
  $('#mainMenu').hidden=!inMenu;document.body.classList.toggle('mainmenu',inMenu)
- for(let k of ['editor','home','rooms'])$('#'+k).hidden=k!==page
+ for(let k of ['home','rooms'])$('#'+k).hidden=k!==page
  $('#reefTrips').hidden=!!socket;$('#toMenu').parentElement.hidden=!!socket
  $('#gearMenu').hidden=studio||page==='rooms'&&!playing
  $('#title').textContent=studio?'Toro Studio':page==='rooms'?'Fruit capture  /  Private room':'Super Toro  /  Island'
@@ -9383,14 +9272,14 @@ function panel(page){
  $('#resume').textContent=playing||gameOn?'Resume':'Play solo'
  $('#practice').textContent=playing?'Restart practice':'Fruit practice'
  $('#help').style.opacity=0
- if(studio){studioHistoryReset();editorYaw=0;editorPitch=.065;editorZoom=1;resetArena([]);editor()}
+ if(studio){studioHistoryReset();editorYaw=0;editorPitch=.065;editorZoom=1;resetArena([]);studioMenuOpen()}
  paintDockSync()
  if(inMenu){$('#menuNick').value=$('#nick').value;editorYaw=.5;editorPitch=.02;editorZoom=1.05;resetArena([])}
 }
 // Closing with the Esc key must not lock the mouse in the same key press: Esc is also the browser's "release the
 // mouse" key, so the lock would drop at once and reopen the menu. The next click on the island locks it instead.
 function closeMenu(){panel('');hint('Click the island to play',2200)}
-function menu(fromEsc=false){if(inMenu)return;if(paused){if(editing)$('#done').click();else if(currentPage==='home'&&!gameOn&&!playing&&!socket)panel('menu') // Settings opened from the main menu: Esc goes back to it
+function menu(fromEsc=false){if(inMenu)return;if(paused){if(editing)studioDone();else if(currentPage==='home'&&!gameOn&&!playing&&!socket)panel('menu') // Settings opened from the main menu: Esc goes back to it
  else if(!socket||playing)fromEsc?closeMenu():resumeMouse();else panel('rooms')}else panel(socket?'rooms':'home')}
 $('#cam').onclick=()=>control('KeyC');$('#sound').onclick=()=>control('KeyM')
 $('#menuBtn').onclick=$('#pause').onclick=menu
@@ -9419,10 +9308,8 @@ $('#editToro').onclick=()=>{studioFrom='rooms';panel('editor')} // in a room: Do
 // clothes, hat). Free proportions and paint stay as they are.
 const SHAPE_SLOTS=[0,1,2,3,4,5,12,...FREE_SIZES]
 function resetSlots(shape){studioCheckpoint('cfg',false);cfg=validCfg(cfg.map((v,i)=>i!==CFG_FREE&&SHAPE_SLOTS.includes(i)===shape?defaults[i]:v));mass=sim.mass(cfg);last='';editor()}
-$('#resetShape').onclick=()=>resetSlots(true)
-$('#resetModel').onclick=()=>resetSlots(false)
-$('#closeStudio').onclick=()=>$('#done').click() // X: leave the Studio (your changes are already applied and are saved, same as Done)
-$('#done').onclick=()=>{try{const look=savedLook();localStorage.toraAvatar=JSON.stringify(look);if(freeStash)freeStash=look.slice()}catch{}sendPaint();const back=studioFrom;studioFrom='home';panel(back);practice();if(back==='rooms'&&socket)send({type:'sync'})}
+// Leaving the Studio (the Done box, Esc): save the look and go back where it was opened from.
+function studioDone(){try{const look=savedLook();localStorage.toraAvatar=JSON.stringify(look);if(freeStash)freeStash=look.slice()}catch{}sendPaint();const back=studioFrom;studioFrom='home';panel(back);practice();if(back==='rooms'&&socket)send({type:'sync'})}
 // Main menu buttons: they drive the same actions as the Esc menu.
 $('#menuNick').oninput=()=>{$('#nick').value=$('#menuNick').value;$('#nick').oninput()} // real time: the name is saved as you type
 $('#menuNick').onkeydown=e=>{e.stopPropagation();if(e.code==='Enter')$('#menuNick').blur()}
@@ -9441,27 +9328,30 @@ let previousDevice
 
 // Toro Studio stretch gizmo: click a part (Head, Body, Hands, Feet, Ears), then drag its coloured handles to stretch it.
 // Works like the scale mode of three.js TransformControls: the stretch is the pointer movement along the axis on screen.
-// Red X = width, green Y = height, blue Z = depth, white centre cube = whole part. Writes straight to the Studio's cfg slots.
+// Red X = width, green Y = height, blue Z = depth, white centre square = whole part. Writes straight to the Studio's cfg slots.
 const gizmoParts=['Head','Body','Hands','Feet','Ears']
 const gizmoSlots={Body:[0,1,2],Head:[3,4,5]} // Hands/Feet/Ears are one value each (below)
 const gizmoSingle={Hands:CFG_HAND_SIZE,Feet:CFG_FOOT_SIZE,Ears:CFG_EAR_SIZE}
 // Move mode (Free proportions only): drag arrows to place parts. Torso: up/down. Head: anywhere. Arms and legs: spacing left/right.
 const gizmoMoveSlots={Body:{y:CFG_TORSO_Y},Head:{x:CFG_HEAD_X,y:CFG_HEAD_Y,z:CFG_HEAD_Z},Hands:{x:CFG_ARM_X},Feet:{x:CFG_LEG_X}}
-const gizmo={mode:'scale',part:null,group:null,handles:[],drag:null,deselect:null,ray:new T.Raycaster,studioInputs:null,studioRefresh:null}
+const gizmo={mode:'scale',part:null,group:null,handles:[],drag:null,deselect:null,ray:new T.Raycaster}
 function gizmoBuild(){
  const g=gizmo.group=new T.Group;g.renderOrder=999;g.visible=false
- const mat=c=>new T.MeshBasicMaterial({color:c,depthTest:false,depthWrite:false,transparent:true})
- const tag=(o,axis,c)=>{o.userData={axis,base:c};o.renderOrder=999;gizmo.handles.push(o);g.add(o);return o}
- for(const [axis,c,dir] of [['x',0xff3b3b,[1,0,0]],['y',0x38d65c,[0,1,0]],['z',0x3d7bff,[0,0,1]]]){
-  const line=new T.Mesh(new T.CylinderGeometry(.045,.045,1,8),mat(c)),tip=new T.Mesh(new T.BoxGeometry(.2,.2,.2),mat(c))
+ // Drawn in the menu's style: hairline axes, small flat squares at the ends (stretch), thin arrow heads (move), a small
+ // white square in the middle (whole part). Each handle is a fatter see-through shape you grab, with the thin look inside.
+ const mat=(c,o=1)=>new T.MeshBasicMaterial({color:c,depthTest:false,depthWrite:false,transparent:true,opacity:o})
+ const tag=(grab,look,axis,c)=>{look.material=mat(c,.95);look.renderOrder=1000;grab.add(look);grab.userData={axis,base:c,look:look.material};grab.renderOrder=999;gizmo.handles.push(grab);g.add(grab);return grab}
+ const square=s=>{const m=new T.Mesh(new T.PlaneGeometry(s,s));m.onBeforeRender=(r,sc,cam)=>m.quaternion.copy(m.parent.getWorldQuaternion(new T.Quaternion).invert().multiply(cam.quaternion));return m}
+ for(const [axis,c,dir] of [['x',0xff6b6b,[1,0,0]],['y',0x6be08a,[0,1,0]],['z',0x6b9dff,[0,0,1]]]){
   const v=new V(...dir)
+  const line=new T.Mesh(new T.CylinderGeometry(.06,.06,1,6),mat(c,0)),tip=new T.Mesh(new T.BoxGeometry(.2,.2,.2),mat(c,0))
   line.position.copy(v).multiplyScalar(.5);tip.position.copy(v)
   if(axis==='x')line.rotation.z=PI/2;if(axis==='z')line.rotation.x=PI/2
-  tag(line,axis,c);tag(tip,axis,c).userData.only='scale'
-  const cone=new T.Mesh(new T.ConeGeometry(.15,.38,12),mat(c));cone.position.copy(v).multiplyScalar(1.08)
-  cone.quaternion.setFromUnitVectors(new V(0,1,0),v);tag(cone,axis,c).userData.only='move'
+  tag(line,new T.Mesh(new T.CylinderGeometry(.008,.008,1,4)),axis,c);tag(tip,square(.11),axis,c).userData.only='scale'
+  const cone=new T.Mesh(new T.ConeGeometry(.14,.36,8),mat(c,0));cone.position.copy(v).multiplyScalar(1.08)
+  cone.quaternion.setFromUnitVectors(new V(0,1,0),v);tag(cone,new T.Mesh(new T.ConeGeometry(.05,.2,12)),axis,c).userData.only='move'
  }
- tag(new T.Mesh(new T.BoxGeometry(.24,.24,.24),mat(0xffffff)),'u',0xffffff).userData.only='scale'
+ tag(new T.Mesh(new T.BoxGeometry(.22,.22,.22),mat(0xffffff,0)),square(.1),'u',0xffffff).userData.only='scale'
  scene.add(g)
 }
 function gizmoSelect(part){
@@ -9504,7 +9394,7 @@ function gizmoPick(e){
  const map=new Map(),all=[]
  for(const part of gizmoParts){if(fadedParts.has(part))continue;for(const o of partMeshes(part))if(o.visible){map.set(o,part);all.push(o)}}
  const hit=gizmo.ray.intersectObjects(all,false)[0]
- if(hit){gizmoSelect(map.get(hit.object));gizmo.deselect=null}
+ if(hit){gizmoSelect(map.get(hit.object));studioMenuPart(gizmo.part);gizmo.deselect=null}   // its options open beside it
  else gizmo.deselect={x:e.clientX,y:e.clientY}
 }
 function gizmoStart(e,axis){
@@ -9522,7 +9412,7 @@ function gizmoStart(e,axis){
   const tip=project(centre.clone().add(dirs[axis].clone().applyQuaternion(quat).multiplyScalar(gizmo.group.scale.x)))
   dir=tip.clone().sub(o);len=Math.max(40,dir.length());dir.normalize()
  }
- for(const h of gizmo.handles)h.material.color.setHex(h.userData.axis===axis?0xffe14d:h.userData.base)
+ for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.axis===axis?0xffe14d:h.userData.base)
  studioCheckpoint('cfg',false)
  gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,axis,slots,single:single!==undefined,start:slots.map(i=>cfg[i]),dir,len}
  try{canvas.setPointerCapture(e.pointerId)}catch{}
@@ -9533,7 +9423,6 @@ function gizmoMove(e){
  if(d&&d.move&&d.id===e.pointerId){
   const m=new T.Vector2(e.clientX-d.x,e.clientY-d.y),[lo,hi]=sliderRange(d.slot,true)
   cfg[d.slot]=Math.max(lo,Math.min(hi,d.start+m.dot(d.dir)*d.perPixel));last=''
-  if(gizmo.studioInputs?.[d.slot])gizmo.studioInputs[d.slot].value=cfg[d.slot]
   return true
  }
  if(gizmo.deselect&&Math.hypot(e.clientX-gizmo.deselect.x,e.clientY-gizmo.deselect.y)>5)gizmo.deselect=null
@@ -9549,16 +9438,15 @@ function gizmoMove(e){
   cfg[i]=Math.max(lo,Math.min(hi,d.start[k]*factor));moved=i
  }
  if(!free&&moved<3)arena.fitBody(cfg,moved)
- mass=sim.mass(cfg);last='';weight()
- if(gizmo.studioInputs)for(const i of d.slots.concat(moved<3?[0,1,2]:[]))if(gizmo.studioInputs[i])gizmo.studioInputs[i].value=cfg[i]
+ mass=sim.mass(cfg);last=''
  return true
 }
 function gizmoUp(e){
- if(gizmo.deselect&&e.type==='pointerup'){gizmo.part=null;if(gizmo.group)gizmo.group.visible=false}
+ if(gizmo.deselect&&e.type==='pointerup'){gizmo.part=null;if(gizmo.group)gizmo.group.visible=false;studioMenuPart(null)}
  gizmo.deselect=null
  if(!gizmo.drag||gizmo.drag.id!==e.pointerId)return false
  gizmo.drag=null
- for(const h of gizmo.handles)h.material.color.setHex(h.userData.base)
+ for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.base)
  return true
 }
 
@@ -9574,7 +9462,7 @@ function gizmoMoveStart(e,axis){
  const o=project(centre),tip=project(centre.clone().add(dirs[axis].clone().applyQuaternion(quat).multiplyScalar(world)))
  const dir=tip.clone().sub(o),len=Math.max(30,dir.length());dir.normalize()
  studioCheckpoint('cfg',false)
- for(const h of gizmo.handles)h.material.color.setHex(h.userData.axis===axis?0xffe14d:h.userData.base)
+ for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.axis===axis?0xffe14d:h.userData.base)
  gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,move:true,axis,slot,start:cfg[slot],dir,len,perPixel:world/len/bodySize()}
  try{canvas.setPointerCapture(e.pointerId)}catch{}
  return true
@@ -10341,7 +10229,7 @@ function limboText(p,age){
  // Death Stranding style: each letter cycles random glyphs, then locks in, left to right.
  const reveal=s=>[...s].map((ch,k)=>ch===' '||age>.06+k*.016?ch:LIMBO_GLYPHS[(Math.random()*LIMBO_GLYPHS.length)|0]).join('')
  const typing=limbo.typing===p,subText=typing?'':p.subFn?p.subFn():p.sub
- const title=reveal(p.title),sub=subText?reveal(subText):'',mine=p.weapon!==undefined&&p.weapon===limbo.current
+ const title=reveal(p.title),sub=subText?reveal(subText):'',mine=p.weapon!==undefined&&p.weapon===limbo.current||!!p.isOn?.()
  const wkey=p.kind==='switch'?p.get()+'/'+(p.dragK||0).toFixed(2):p.kind==='slider'?p.get().toFixed(3)+'/'+(p.dragK||0).toFixed(2):p.kind==='field'?(typing?limbo.field.value+((limbo.real*2|0)%2?'|':''):p.get()):''
  const key=title+'|'+sub+'|'+mine+'|'+wkey;if(key===p.drawn)return;p.drawn=key
  const {ctx,cv}=p;ctx.clearRect(0,0,cv.width,cv.height)
@@ -10400,10 +10288,12 @@ function limboWidget(p,ctx,W,H,big,typing){
   const gap=(1-k)*(bw/2+big*.25),mid=(x0+x1)/2
   const seg=(a,b,col,glow)=>{if(b<=a)return;ctx.shadowColor=acc;ctx.shadowBlur=glow?big*.3:0;ctx.fillStyle=col;ctx.fillRect(a,cy-th/2,b-a,th);ctx.shadowBlur=0}
   // the line, broken round the box at rest; filled in the box colour up to the value
-  for(const [a,b] of [[x0,mid-gap],[mid+gap,x1]]){seg(a,b,'rgba(227,232,232,.35)',false);seg(a,min(b,x),acc,true)}
+  // a colour line (p.track fills a gradient: rainbow, dark to light) is drawn whole and thicker, with no fill
+  if(p.track){const gr=ctx.createLinearGradient(x0,0,x1,0);p.track(gr);for(const [a,b] of [[x0,mid-gap],[mid+gap,x1]])if(b>a){ctx.fillStyle=gr;ctx.fillRect(a,cy-5,b-a,10)}}
+  else for(const [a,b] of [[x0,mid-gap],[mid+gap,x1]]){seg(a,b,'rgba(227,232,232,.35)',false);seg(a,min(b,x),acc,true)}
   if(steps)for(let s=0;s<n;s++){const sx=x0+(x1-x0)*s/(n-1);if(abs(sx-mid)<gap)continue;ctx.fillStyle=s/(n-1)<=v?acc:white;ctx.fillRect(sx-3,cy-big*.18,6,big*.36)}
-  if(k>.02){const q=big*.38*k;ctx.fillStyle=white;ctx.fillRect(x-q/2,cy-q/2,q,q)}
-  ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(bx-bw/2,by-bh/2,bw,bh)
+  if(k>.02||p.track){const q=big*.38*max(k,p.track?.8:0);ctx.fillStyle=white;ctx.fillRect(x-q/2,cy-q/2,q,q)}
+  ctx.fillStyle=p.swatch?.()??'rgba(0,0,0,.7)';ctx.fillRect(bx-bw/2,by-bh/2,bw,bh)   // a colour row's box shows the colour
   ctx.strokeStyle=k>.5?acc:'rgba(227,232,232,.7)';ctx.lineWidth=3;ctx.strokeRect(bx-bw/2,by-bh/2,bw,bh)
   ctx.fillStyle=white;ctx.fillText(label,bx,by+2)
  }else if(p.kind==='field'){
@@ -10462,7 +10352,7 @@ function limboMenuBuild(){
    row('Leave room',{liveOnly:true,sub:'back to the island',click:go(()=>$('#leave').click())})
   ],
   toro:[
-   row('Edit Toro',{sub:'the Toro Studio',click:go(()=>{if(socket)$('#editToro').click();else{studioFrom='';panel('editor')}})}),
+   row('Edit Toro',{sub:'the Toro Studio',click:()=>{if(socket)limboLeave(()=>$('#editToro').click());else{studioFrom='';panel('editor')}}}),   // solo: straight in (the Studio is in this place too)
    row('Name',{kind:'field',hint:'Toro',get:()=>$('#nick').value.trim(),start:()=>$('#nick').value,done:v=>{$('#nick').value=v;$('#nick').oninput()}}),
    row('Code',{kind:'field',hint:'type a code',get:()=>'',liveHide:true,done:v=>{$('#codeBox').value=v;$('#codeBox').onkeydown({key:'Enter',stopPropagation(){}})}})
   ],
@@ -10575,6 +10465,7 @@ function limboTitleFrame(){
 // Each group (column, WEAPON box, each list with its title) is lifted as a whole if any box would dip into the ground
 // (the shore here, the island online), so nothing sinks and the spacing inside a group stays the same.
 function limboMenuPlace(){
+ if(limbo.studio)return studioMenuPlace()
  const v=limbo.layout||limbo.menuView,right=new V().subVectors(v.pos,v.centre).cross(new V(0,1,0)).normalize().negate(),up=new V(0,1,0)
  const toCam=new V().subVectors(v.pos,v.centre).normalize(),q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(v.pos,v.centre,up))
  const at=(r,u,f,yaw)=>({pos:v.centre.clone().addScaledVector(right,r*v.s).addScaledVector(up,u*v.s).addScaledVector(toCam,f*v.s),
@@ -10609,19 +10500,29 @@ function limboMenuOpen(at){
 }
 // Open one list by its key ('weapon', 'play', ...), closing any other; '' closes. limbo.listOpen = the weapon list is open
 // (the camera swing to the hand and the hand outline go with it).
-function limboOpen(key){
- for(const [k,rows] of Object.entries(limbo.rows))if(k!==key)for(const p of rows)if(p.mesh.visible&&!p.closing)p.closing=limbo.real
+// Keys can nest ('body.shape' inside 'body', Studio): the row that opened a list stays as its page title. Rows already up
+// stay as they are; rows that no longer show fold away. quiet: no sound (a refresh, not a click).
+function limboOpen(key,quiet){
+ const opener=p=>p.opens&&key&&(key===p.opens||key.startsWith(p.opens+'.'))
+ for(const [k,rows] of Object.entries(limbo.rows))for(const p of rows){
+  if(k===key&&limboShows(p)||opener(p))continue
+  if(p.mesh.visible&&!p.closing)p.closing=limbo.real
+ }
  limbo.open=key;limbo.listOpen=key==='weapon'
  let slot=0
- for(const p of limbo.rows[key]||[]){if(!limboShows(p))continue;p.slot=slot;p.born=limbo.real+slot*.025;slot++;p.mesh.visible=true;p.closing=0;p.drawn=''}
- if(key)limbo.framed=[limbo.panels.find(p=>p.opens===key),...(limbo.rows[key]||[]).filter(p=>p.mesh.visible&&!p.closing)]
- limboMenuPlace();pauseSoundHover()
+ for(const p of limbo.rows[key]||[]){
+  if(!limboShows(p))continue
+  if(!p.mesh.visible||p.closing){p.born=limbo.real+slot*.025;p.mesh.visible=true;p.closing=0;p.drawn=''}
+  p.slot=slot++
+ }
+ if(key)limbo.framed=[limboAll().find(p=>p.opens===key),...(limbo.rows[key]||[]).filter(p=>p.mesh.visible&&!p.closing)]
+ limboMenuPlace();if(!quiet)pauseSoundHover()
 }
 function limboMenuClose(at){for(const p of limboAll())if(p.mesh.visible)p.closing=at;if(limbo.title.group.visible)limbo.title.closing=at;limbo.open='';limbo.listOpen=false;limbo.field?.blur()}
 function limboMenuFrame(){
  const now=limbo.real,all=limboAll(),dt=min(.05,max(0,now-(limbo.menuLast??now)));limbo.menuLast=now
  // The open group's box turns into its list's page title (eased), and back when the list closes.
- for(const p of limbo.panels)if(p.opens)p.tk=(p.tk||0)+((limbo.open===p.opens?1:0)-(p.tk||0))*(1-exp(-dt*10))
+ for(const p of all)if(p.opens)p.tk=(p.tk||0)+((limbo.open===p.opens||limbo.open.startsWith(p.opens+'.')?1:0)-(p.tk||0))*(1-exp(-dt*10))
  limboMenuPlace();limboDrag()
  limboTitleFrame()
  // Hover = the box under the pointer (only while the menu is up).
@@ -10652,7 +10553,7 @@ function limboMenuFrame(){
   p.echoes.forEach((e,k)=>{e.position.z=p.text.position.z-(k+1)*(.012+.03*j);e.material.uniforms.mul.value=e.userData.mul*(k<2?1:max(0,min(1,j)))})
   p.subMesh.position.z=LIMBO_TEXT_Z*.6+.045*j   // the thin line moves about a third as far as the title
   // With a list open, the other top boxes fade away (and stop taking the pointer): only that box and its list are left.
-  p.dim=(p.dim||0)+((!p.row&&limbo.open&&p.opens!==limbo.open?1:0)-(p.dim||0))*.22
+  p.dim=(p.dim||0)+((!p.row&&!p.keep&&limbo.open&&p.opens!==limbo.open.split('.')[0]?1:0)-(p.dim||0))*.22   // keep: Studio's Done, Undo...
   const fade=1-p.dim,tk=ease(p.tk||0)
   u.fade.value=fade*(1-tk)   // as a page title: no box, no corners, just the letters
   p.on+=((p.weapon!==undefined&&p.weapon===limbo.current||limbo.typing===p?1:0)-p.on)*.3;u.on.value=p.on   // blue rim: the weapon you have, the row you type in
@@ -10799,9 +10700,11 @@ function liveMenuView(){
 // Runs after the game drew its picture (main.js), only while the live menu is up.
 function liveMenuFrame(){
  const now=performance.now();limbo.real=(now-limbo.liveAt)/1000
- if(paused||editing)liveMenuClose()   // a page opened over it (round end, room page): fold away
- liveMenuView();limboMenuPlace()
+ if(!limbo.studio&&(paused||editing))liveMenuClose()   // a page opened over it (round end, room page): fold away
+ if(limbo.studio)studioMenuView();else liveMenuView()
+ limboMenuPlace()
  limboMenuFrame()
+ if(limbo.studio)return   // the Studio's boxes stand in the pause place's scene, drawn with it (studiomenu.js)
  // The boxes are in the world, not on top of it: the screen's depth is first filled from the game picture's own depth
  // (illustration.js hands it out), so the ground, walls or a Toro in front of a box cover it.
  const ac=renderer.autoClear;renderer.autoClear=false;renderer.clearDepth()
@@ -10813,7 +10716,7 @@ function liveMenuFrame(){
  }
  renderer.render(limbo.liveScene,camera);renderer.autoClear=ac
  if(limbo.liveClosing&&limbo.real-limbo.liveClosing>.2){
-  limbo.live=false;liveMenuMove(limbo.scene)
+  limbo.live=false;if(!limbo.studio)liveMenuMove(limbo.scene)   // (the Studio's boxes stay in the live scene)
   if(limbo.liveThen){const go=limbo.liveThen;limbo.liveThen=null;go()}
  }
 }
@@ -10835,6 +10738,7 @@ function limboDone(){
  if(captured())active=true;else hint('Click the island to play',2200)
 }
 function limboKey(k){
+ if(limbo.studio){if(!studioMenuKey(k)&&k==='Escape'&&!limbo.typing)menu(true);return}   // Studio: Esc goes up a level, at the top leaves
  if(k!=='Escape'||performance.now()-limbo.enteredAt<300||limbo.state!=='meadow'&&!limbo.live)return
  if(limbo.typing)return;if(limbo.open)limboOpen('');else limboExit()
 }
@@ -11021,8 +10925,242 @@ function limboShoreDraw(dt){
 }
 function smoothstep(a,b,x){const t=max(0,min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
 
+// Toro Studio menu: the same boxes as the pause menu (limbo.js), standing round your Toro in the pause place (the Studio
+// is drawn there: see 'the Studio stands in the pause place' below). Replaces the old side panel.
+// Folders: Body (top left) and Clothes (top right) open a list of sections; a section opens its rows and turns into the
+// page title. A click on empty space (without dragging) or Esc goes back up one level; at the top Esc leaves the Studio.
+// Clicking a part of the Toro opens a short list beside it with that part's own settings (and the gizmo shows on it).
+// Done (bottom right) saves and leaves; Undo and Redo bottom left; Paint (Custom style only) toggles the brush.
+// Every row reads and writes cfg directly; editor() (hud.js) calls studioMenuSync after changes made elsewhere.
+const studioMenu={set:null,saved:null,part:null,down:null}
+// cfg slot -> the slider's 0..1 and back, over the slot's own range.
+function studioRange(i){return sliderRange(i,cfg[CFG_FREE]===1)}
+function studioChanged(i){
+ if(i!==undefined&&i<3&&!cfg[CFG_FREE])arena.fitBody(cfg,i)
+ mass=sim.mass(cfg);last='';studioMenuSync()
+}
+// Colour slots (three numbers, sRGB) as hue and shade: the hue line is a rainbow, the shade line runs dark - colour - light.
+function studioHsl(i){return new T.Color().setRGB(cfg[i],cfg[i+1],cfg[i+2],T.SRGBColorSpace).getHSL({},T.SRGBColorSpace)}
+function studioSetHsl(i,h,s,l){const c=new T.Color().setHSL(h,s,l,T.SRGBColorSpace).getRGB(new T.Color,T.SRGBColorSpace);cfg[i]=c.r;cfg[i+1]=c.g;cfg[i+2]=c.b}
+const studioCss=(h,s,l)=>`hsl(${h*360},${s*100}%,${l*100}%)`
+function studioMenuBuild(){
+ const row=(title,opts)=>limboPanel(title,opts.sub||'',.9,opts.h||(opts.kind==='slider'||opts.kind==='switch'&&opts.opts.length>2?.26:opts.kind?.24:.2),{row:true,big:58,accent:LIMBO_COL.cyan,...opts})
+ const section=(title,key,sub)=>row(title,{sub,opens:key,h:.2,big:62,click:()=>limboOpen(key)})
+ // A size or offset slot as a slider (balanced bodies keep their ratio: arena.fitBody).
+ const size=i=>row(settings[i][0],{kind:'slider',showIf:()=>rowShown(i),
+  get:()=>{const [lo,hi]=studioRange(i);return (cfg[i]-lo)/(hi-lo)},
+  set:v=>{studioCheckpoint();const [lo,hi]=studioRange(i);cfg[i]=lo+v*(hi-lo);studioChanged(i)},
+  fmt:v=>{const [lo,hi]=studioRange(i);return (lo+v*(hi-lo)).toFixed(2)}})
+ // A choice slot: two choices = a switch, more = a slider with stops. vals = the cfg values offered (secrets only once unlocked).
+ const choice=(i,title,vals,names)=>row(title??settings[i][0],{kind:'switch',showIf:()=>rowShown(i),opts:vals.map(j=>names[j]),
+  get:()=>max(0,vals.indexOf(cfg[i])),set:k=>{studioCheckpoint('cfg',false);cfg[i]=vals[k];studioChanged(i)}})
+ const all=(i)=>settings[i][1].map((_,j)=>j)
+ const secret=secretsUnlocked()
+ const styles=all(CFG_STYLE).filter(j=>!(j===STYLE_DORO&&!secret.includes('doro')||j===STYLE_DUMMY&&!secret.includes('dummy')))
+ const hats=all(CFG_HAT).filter(j=>j!==HAT_SECRET||secret.includes('hat1')),shoes=all(CFG_SHOES).filter(j=>j!==SHOE_SECRET||secret.includes('sondars'))
+ const colour=(i,name,shown)=>[
+  row(name,{kind:'slider',showIf:shown,track:g=>{for(let k=0;k<=6;k++)g.addColorStop(k/6,studioCss(k/6,.75,.55))},
+   swatch:()=>{const c=studioHsl(i);return studioCss(c.h,c.s,c.l)},
+   get:()=>studioHsl(i).h,set:v=>{studioCheckpoint();let {s,l}=studioHsl(i);if(s<.12)s=.65;if(l<.08||l>.92)l=.55;studioSetHsl(i,min(.999,v),s,l);studioChanged()},fmt:()=>''}),
+  row('Shade',{kind:'slider',showIf:shown,track:g=>{const c=studioHsl(i);g.addColorStop(0,'#000');g.addColorStop(.5,studioCss(c.h,c.s,.5));g.addColorStop(1,'#fff')},
+   swatch:()=>{const c=studioHsl(i);return studioCss(c.h,c.s,c.l)},
+   get:()=>studioHsl(i).l,set:v=>{studioCheckpoint();const c=studioHsl(i);studioSetHsl(i,c.h,c.s,v);studioChanged()},fmt:()=>''})]
+ const reset=shape=>()=>{studioCheckpoint('cfg',false);cfg=validCfg(cfg.map((v,i)=>i!==CFG_FREE&&STUDIO_SHAPE.includes(i)===shape?defaults[i]:v));studioChanged()}
+ const panels=[
+  limboPanel('Body','',.85,.22,{icon:'diamond',accent:LIMBO_COL.cyan,opens:'body',big:62,subFn:()=>'mass × '+mass.toFixed(2),click:()=>limboOpen('body'),side:-1}),
+  limboPanel('Clothes','',.85,.22,{icon:'diamond',accent:LIMBO_COL.cyan,opens:'clothes',big:62,sub:'top, bottom, hat, shoes',click:()=>limboOpen('clothes'),side:1}),
+  limboPanel('Paint','',.85,.22,{icon:'diamond',accent:LIMBO_COL.cyan,big:62,keep:true,spot:'paint',showIf:()=>cfg[CFG_STYLE]===STYLE_CUSTOM,
+   subFn:()=>brush.on?'on: click the Toro to paint':'brush and stickers',isOn:()=>brush.on,click:()=>{brush.on=!brush.on;paintDockSync()}}),
+  limboPanel('Undo','',.5,.22,{accent:LIMBO_COL.cyan,big:76,keep:true,spot:'undo',click:studioUndo}),
+  limboPanel('Redo','',.5,.22,{accent:LIMBO_COL.cyan,big:76,keep:true,spot:'redo',click:studioRedo}),
+  limboPanel('DONE','',1.0,.3,{icon:'play',accent:LIMBO_COL.green,keep:true,spot:'done',sub:'drag turns, wheel zooms',click:studioDone})
+ ]
+ const code=row('Code',{kind:'field',hint:'type a code',get:()=>'',done:v=>{$('#codeBox').value=v;$('#codeBox').onkeydown({key:'Enter',stopPropagation(){}})}})
+ const rows={
+  body:[section('Shape','body.shape','body and head sizes'),section('Look','body.look','style, ears, tail, colour'),
+   section('Free sizes','body.free','overall, hands, feet, ears'),section('Placement','body.place','move parts (free sizes on)'),section('Reset and code','body.more','start over, secret codes')],
+  'body.shape':[0,1,2,3,4,5].map(size),
+  'body.look':[choice(CFG_STYLE,null,styles,settings[CFG_STYLE][1]),choice(CFG_EARS,null,all(CFG_EARS),settings[CFG_EARS][1]),choice(CFG_TAIL,null,all(CFG_TAIL),settings[CFG_TAIL][1]),
+   ...colour(CFG_FUR_RGB,'Body colour',()=>rowShown(CFG_FUR_RGB)),choice(CFG_CAT_COLOUR,null,all(CFG_CAT_COLOUR),settings[CFG_CAT_COLOUR][1]),size(12)],
+  'body.free':[row('Free proportions',{kind:'switch',opts:['Off','On'],showIf:()=>rowShown(CFG_FREE),get:()=>cfg[CFG_FREE],
+    set:k=>{if(cfg[CFG_FREE]===k)return;studioCheckpoint('cfg',false);cfg[CFG_FREE]=k;cfg=validCfg(cfg);studioChanged()}}),
+   ...[CFG_SIZE,CFG_HAND_SIZE,CFG_FOOT_SIZE,CFG_EAR_SIZE].map(size)],
+  'body.place':[CFG_TORSO_Y,CFG_HEAD_X,CFG_HEAD_Y,CFG_HEAD_Z,CFG_ARM_X,CFG_LEG_X].map(size),
+  'body.more':[row('Reset proportions',{sub:'sizes back to the start',click:reset(true)}),row('Reset model',{sub:'style, colours, clothes',click:reset(false)}),code],
+  clothes:[section('Top','clothes.top','shirt and colour'),section('Bottom','clothes.bottom','pants and colour'),section('Hat','clothes.hat',''),section('Shoes','clothes.shoes','')],
+  'clothes.top':[choice(CFG_SHIRT,null,all(CFG_SHIRT),settings[CFG_SHIRT][1]),...colour(CFG_SHIRT_RGB,'Shirt colour',()=>rowShown(CFG_SHIRT_RGB))],
+  'clothes.bottom':[choice(CFG_PANTS,null,all(CFG_PANTS),settings[CFG_PANTS][1]),...colour(CFG_PANTS_RGB,'Pants colour',()=>rowShown(CFG_PANTS_RGB))],
+  'clothes.hat':[choice(CFG_HAT,null,hats,hatNames)],
+  'clothes.shoes':[choice(CFG_SHOES,null,shoes,shoeNames)],
+  part:[]
+ }
+ // The part lists (clicking the Toro): that part's sizes, placement, what it wears, the gizmo's handles, see-through.
+ const see=part=>row('See through',{kind:'switch',opts:['Off','On'],get:()=>fadedParts.has(part)?1:0,set:k=>{if(k)fadedParts.add(part);else fadedParts.delete(part)}})
+ const handles=row('Handles',{kind:'switch',opts:['Stretch','Move'],showIf:()=>cfg[CFG_FREE]===1&&!socket,get:()=>gizmo.mode==='move'?1:0,set:k=>{gizmo.mode=k?'move':'scale'}})
+ const title=name=>row(name,{h:.17,big:66,head:true,tk:1})   // the part's name, as a page title (no box, not clickable)
+ studioMenu.parts={
+  Head:[title('Head'),...[3,4,5,CFG_HEAD_X,CFG_HEAD_Y,CFG_HEAD_Z].map(size),choice(CFG_HAT,null,hats,hatNames),handles,see('Head')],
+  Body:[title('Body'),...[0,1,2,CFG_TORSO_Y].map(size),choice(CFG_SHIRT,null,all(CFG_SHIRT),settings[CFG_SHIRT][1]),choice(CFG_PANTS,null,all(CFG_PANTS),settings[CFG_PANTS][1]),handles,see('Body')],
+  Hands:[title('Hands'),...[CFG_HAND_SIZE,CFG_ARM_X].map(size),handles,see('Hands')],
+  Feet:[title('Feet'),...[CFG_FOOT_SIZE,CFG_LEG_X].map(size),choice(CFG_SHOES,null,shoes,shoeNames),handles,see('Feet')],
+  Ears:[title('Ears'),...[CFG_EAR_SIZE,12].map(size),choice(CFG_EARS,null,all(CFG_EARS),settings[CFG_EARS][1]),handles,see('Ears')]
+ }
+ // A part row object can only stand in one list at a time: the part lists are swapped into rows.part when picked.
+ for(const list of Object.values(studioMenu.parts))for(const p of list)p.mesh.visible=false
+ studioMenu.set={panels,rows,extra:Object.values(studioMenu.parts).flat()}
+ // They stand in the pause place round the Toro, laid out on the screen beside it: drawn over the sand (no depth test),
+ // which would otherwise cover the lower ones (they are below the horizon, at the Toro's distance).
+ for(const p of [...panels,...Object.values(rows).flat(),...studioMenu.set.extra]){limbo.scene.add(p.mesh);p.mesh.traverse(o=>{if(o.material)o.material.depthTest=false})}
+}
+const STUDIO_SHAPE=[0,1,2,3,4,5,12,...FREE_SIZES]   // Reset proportions: these slots; Reset model: the rest (not Free proportions)
+// ---------- the Studio stands in the pause place ----------
+// While the Studio is open the frame draws the pause place (its shore, sky and light) with the Studio camera, and your
+// real Toro stands in it (both are built round the world's middle, where the Studio puts the Toro). The Toro idles
+// there (the Studio keeps stepping it) and holds perfectly still while painting (main.js). The boxes stand in the same
+// scene, so the ground and the Toro hide them where they are in front. Going in and out: the old picture is held and
+// datamoshed into the new one (the helper's datamosh.js, the same effect as the Esc transition).
+function studioMenuOpen(){
+ if(!limbo.scene)limboBuild()
+ // the picture to mosh from: the pause place if the Studio was opened from its menu, else the game
+ const fromPause=limbo.state==='meadow'
+ studioMoshStart(fromPause?()=>renderer.render(limbo.scene,limbo.cam):()=>impacts.paint(render))
+ if(fromPause){limbo.state='';document.body.classList.remove('limboOn');pauseSoundStop();soundSlow(1)}
+ if(studioMenu.set)for(const p of [...studioMenu.set.panels,...Object.values(studioMenu.set.rows).flat(),...studioMenu.set.extra])limbo.scene.remove(p.mesh)
+ studioMenu.saved??={panels:limbo.panels,rows:limbo.rows}
+ for(const p of [...studioMenu.saved.panels,...Object.values(studioMenu.saved.rows).flat()])p.mesh.visible=false   // the pause menu's boxes away
+ limbo.title.group.visible=false;if(limbo.figure)limbo.scene.remove(limbo.figure)   // and its frozen Toro: the real one comes in
+ studioMenu.home=player.parent;limbo.scene.add(player)
+ studioMenuBuild()   // rebuilt each time: the choices offered depend on the secrets unlocked
+ limbo.panels=studioMenu.set.panels;limbo.rows=studioMenu.set.rows
+ limbo.live=limbo.studio=true;limbo.liveClosing=0;limbo.liveThen=null;limbo.layout=null;limbo.outline.strength=0
+ limbo.real=0;limbo.menuLast=0;limbo.liveAt=performance.now();limbo.enteredAt=performance.now()
+ limbo.hover=null;limbo.listOpen=false;limbo.open='';limbo.mouse.set(9,9)
+ studioMenu.part=null
+ for(const p of limboAll()){p.mesh.visible=false;p.closing=0;p.drawn='';p.tk=p.head?1:0}
+ limbo.panels.forEach((p,k)=>{if(!limboShows(p))return;p.born=.25+k*.06;p.mesh.visible=true})   // after the mosh has turned
+ studioMenuView();limboMenuPlace()
+}
+// Leaving: the Toro goes back to the island scene, the pause menu's boxes are put back, and the Studio picture is
+// moshed into the game's.
+function studioMenuClose(){
+ if(!limbo.studio)return
+ studioMoshStart(()=>renderer.render(limbo.scene,camera))
+ limbo.field?.blur();limbo.typing=null;limbo.drag=null;canvas.style.cursor=''
+ for(const p of limboAll())p.mesh.visible=false
+ limbo.studio=limbo.live=false;limbo.open='';limbo.listOpen=false
+ limbo.panels=studioMenu.saved.panels;limbo.rows=studioMenu.saved.rows;studioMenu.saved=null
+ ;(studioMenu.home||scene).add(player);if(gizmo.group)scene.add(gizmo.group)
+}
+// The frame while the Studio is open (main.js, in place of the game's render): the Studio camera and gizmo as render()
+// does them, the pause place's shore, then one draw of its scene.
+function studioPlaceFrame(dt){
+ studioFade();gizmoFrame();orbitEditor()
+ if(gizmo.group&&gizmo.group.parent!==limbo.scene)limbo.scene.add(gizmo.group)
+ limbo.shore.update(dt,camera)
+ renderer.render(limbo.scene,camera)
+}
+// The mosh between two pictures: take = draws the old picture once (held); then every frame the new picture (just
+// drawn by the frame) is moshed over it for .9 s, along the second part of the Esc transition's curve (dark, lost, reveal).
+const STUDIO_MOSH=.9
+function studioMoshStart(take){
+ if(!limbo.mosh)return
+ const m=studioMenu.mosh={t:0,first:true}
+ take();m.held=studioMenu.held=limboTex(studioMenu.held);renderer.copyFramebufferToTexture(m.held)
+}
+function studioMoshFrame(dt){
+ const m=studioMenu.mosh;if(!m)return
+ m.t+=dt
+ limbo.shoreTex=limboTex(limbo.shoreTex);renderer.copyFramebufferToTexture(limbo.shoreTex)
+ if(m.first){limbo.mosh.reseed();m.first=false}
+ limbo.centre.set(.5,.5)
+ limbo.mosh.render(m.held,limbo.shoreTex,moshParams(.3+.7*min(1,m.t/STUDIO_MOSH),limbo.params),performance.now()/1000,limbo.centre)
+ if(m.t>=STUDIO_MOSH)studioMenu.mosh=null
+}
+// After a change: rows that show or hide with it (style, free proportions...) come and go, and every row redraws.
+function studioMenuSync(){
+ paintDockSync()
+ if(!limbo.studio)return
+ for(const p of limboAll())p.drawn=''
+ for(const p of limbo.panels)if(!limboShows(p)&&p.mesh.visible&&!p.closing)p.closing=limbo.real;else if(limboShows(p)&&!p.mesh.visible){p.born=limbo.real;p.closing=0;p.mesh.visible=true}
+ if(limbo.open)limboOpen(limbo.open,true)
+}
+// Clicking a part of the Toro: its list beside it (or closed when the click was on nothing).
+function studioMenuPart(part){
+ if(!limbo.studio)return
+ if(!part){if(limbo.open==='part')limboOpen('');return}
+ const rows=limbo.rows.part
+ for(const p of rows)if(p.mesh.visible&&!p.closing)p.closing=limbo.real
+ limbo.rows.part=studioMenu.parts[part];studioMenu.part=part
+ // the old part rows keep folding away while not in any list: hand them to a list nobody opens
+ limbo.rows.partOld=rows.filter(p=>!studioMenu.parts[part].includes(p))
+ limboOpen('part')
+}
+// The view: centred on your Toro, from the Studio camera, the same size on screen as the pause menu.
+function studioMenuView(){
+ const toro=player.position.clone().add(new V(0,altitude+.85*max(.6,camScale),0)),pos=camera.position.clone()
+ const fwd=camera.getWorldDirection(new V),d=toro.clone().sub(pos).dot(fwd)
+ const s=d*Math.tan(camera.fov*PI/360)/(3.7*Math.tan(23*PI/180))
+ // Laid out round the middle of the screen at the Toro's distance (not round the Toro, which the Studio camera keeps
+ // above the middle): in sizes of the view the screen then always spans 1.57 up and down, 1.57 x aspect sideways.
+ limbo.menuView={centre:pos.clone().addScaledVector(fwd,d),toro,s,pos,fwd,d,wide:1.57*camera.aspect}
+}
+// Layout (sizes of the view): Body and Clothes at the top corners, their lists under them; a section's title takes the
+// spot under the folder's title; the part list beside the Toro on the part's side at its height; the small boxes at the bottom.
+function studioMenuPlace(){
+ const v=limbo.menuView,right=new V().subVectors(v.pos,v.centre).cross(new V(0,1,0)).normalize().negate(),up=new V(0,1,0)
+ const toCam=new V().subVectors(v.pos,v.centre).normalize(),q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(v.pos,v.centre,up))
+ // r, u: where on the screen, in sizes of the view (u 1.57 = the top edge); the point is found through the camera itself at the
+ // Toro's distance, so it lands there whatever the Studio camera's offset or tilt.
+ const at=(r,u,yaw)=>{const dir=new V(r/v.wide,u/1.57,.5).unproject(camera).sub(v.pos).normalize();return {pos:v.pos.clone().addScaledVector(dir,v.d/dir.dot(v.fwd)).addScaledVector(toCam,.2*v.s),quat:q.clone().multiply(new T.Quaternion().setFromAxisAngle(up,yaw))}}
+ const X=min(1.5,v.wide-.6),home=new Map,page=new Map   // the lists: beside the Toro, clear of the screen's edges
+ const spots={done:at(X,-1.3,-.25),paint:at(X,-.98,-.25),undo:at(-X-.28,-1.3,.25),redo:at(-X+.28,-1.3,.25)}
+ for(const p of limbo.panels)home.set(p,p.side?at(p.side*X,1.1,-p.side*.25):spots[p.spot])
+ const stack=(rows,x,top,yaw)=>{let y=top;for(const p of [...rows].sort((a,b)=>(a.slot??99)-(b.slot??99))){home.set(p,at(x,y-p.h/2,yaw));if(p.slot!==undefined&&limboShows(p)&&!p.closing)y-=p.h+.035}}
+ for(const [key,rows] of Object.entries(limbo.rows)){
+  if(key==='part'||key==='partOld'){
+   const c=studioMenu.part&&(gizmoCentre()??v.centre),d=c?c.clone().sub(v.centre):new V
+   const side=d.dot(right)<-.05*v.s?-1:1,u=d.y/v.s
+   const tall=rows.filter(p=>limboShows(p)).reduce((a,p)=>a+p.h+.035,0)
+   stack(rows,side*1.35,max(-1.05+tall,min(.95,u+tall/2)),-side*.25);continue
+  }
+  const [root,sub]=key.split('.'),side=root==='clothes'?1:-1
+  stack(rows,side*X,sub?.64:.87,-side*.25)
+  if(sub){const opener=limbo.rows[root].find(p=>p.opens===key);if(opener)page.set(opener,at(side*X,.86,-side*.25))}
+ }
+ for(const [p,s] of home){
+  if(!s)continue
+  const k=ease(p.tk||0),pg=page.get(p)
+  p.mesh.position.copy(s.pos);p.mesh.quaternion.copy(s.quat)
+  if(pg&&k>0){p.mesh.position.lerp(pg.pos,k);p.mesh.quaternion.slerp(pg.quat,k)}
+  p.mesh.scale.setScalar(v.s*(1+.2*k))
+ }
+}
+// Pointer in the Studio: the boxes take the click when one is under the pointer (or a slider is held, or a row is being
+// typed in); otherwise the Studio's own handling runs (gizmo, brush, orbit, picking a part). A click on empty space that
+// did not drag goes back up one level.
+function studioMenuDown(e){
+ if(!limbo.studio||limbo.liveClosing)return false
+ limboPoint(e)   // (limbo.hover is from the last frame, pointed at this same spot by the moves before)
+ if(limbo.hover){limboDown(e);return true}
+ studioMenu.down={x:e.clientX,y:e.clientY}
+ return false
+}
+function studioMenuUp(e){
+ const d=studioMenu.down;studioMenu.down=null
+ if(!limbo.studio||!d||Math.hypot(e.clientX-d.x,e.clientY-d.y)>5||gizmo.part)return
+ const k=limbo.open;if(k)limboOpen(k.includes('.')?k.split('.')[0]:'')
+}
+// Esc: up one level; at the top, leave the Studio. Returns true when it was used.
+function studioMenuKey(k){
+ if(!limbo.studio||k!=='Escape')return false
+ if(limbo.typing)return true
+ const o=limbo.open;if(!o)return false
+ limboOpen(o.includes('.')?o.split('.')[0]:'');return true
+}
+
 canvas.addEventListener('pointermove',e=>{
- if(limbo.state||limbo.live){limboPoint(e);return}
+ if(limbo.state||limbo.live&&!limbo.studio){limboPoint(e);return}
+ if(limbo.studio){limboPoint(e);if(limbo.drag)return}   // Studio boxes: the pointer is followed; a held slider keeps it
  if(gizmoMove(e)||paintMove(e))return
  if(!editing||editorDrag?.id!==e.pointerId)return
  editorYaw-=(e.clientX-editorDrag.x)*.009;editorPitch=max(-.21,min(1.14,editorPitch+(e.clientY-editorDrag.y)*.007))
@@ -11163,14 +11301,14 @@ document.addEventListener('mousemove',e=>{
  if(!paused&&captured())look(e.movementX,e.movementY)
 })
 canvas.onpointerdown=e=>{
- if(limbo.state||limbo.live){limboDown(e);return}
- if(editing){if(e.button===0&&(gizmoDown(e)||paintDown(e)))return;if(e.button===0)gizmoPick(e);canvas.setPointerCapture(e.pointerId);editorDrag={id:e.pointerId,x:e.clientX,y:e.clientY};return}
+ if(limbo.state||limbo.live&&!limbo.studio){limboDown(e);return}
+ if(editing){if(e.button===0&&(studioMenuDown(e)||gizmoDown(e)||paintDown(e)))return;if(e.button===0)gizmoPick(e);canvas.setPointerCapture(e.pointerId);editorDrag={id:e.pointerId,x:e.clientX,y:e.clientY};return}
  if(paused)return
  unlockAudio();gamepad=false
  if(!captured()){capture();return}
  control(['primary','Space','secondary'][e.button])
 }
-onpointerup=e=>release(['primary','Space','secondary'][e.button])
+onpointerup=e=>{studioMenuUp(e);release(['primary','Space','secondary'][e.button])}
 canvas.oncontextmenu=e=>e.preventDefault()
 canvas.onwheel=e=>{if(editing){editorZoom=max(.68,min(1.84,editorZoom+e.deltaY*.001));return}if(!paused)dist=min(34,max(4.4,dist+e.deltaY*.009))}
 // Keyboard keys that trigger a named action. Change a binding here only.
@@ -11264,7 +11402,8 @@ function frame(now){
   else{const a=perf.on?performance.now():0;while(dt>.000001){let h=min(dt,.005);step(h);dt-=h;perf.steps++}if(perf.on)stepMs=performance.now()-a}
  }
  cartFrame(dt0)
- if(!paused||editing||!localMode){const a=perf.on?performance.now():0;impacts.paint(render);if(perf.on)renderMs=performance.now()-a}
+ if(!paused||editing||!localMode){const a=perf.on?performance.now():0;if(limbo.studio)studioPlaceFrame(dt0);else impacts.paint(render);if(perf.on)renderMs=performance.now()-a}   // the Studio stands in the pause place (studiomenu.js)
+ studioMoshFrame(dt0)   // going into or out of the Studio
  if(limbo.live)liveMenuFrame()   // online Esc menu: drawn over the running game (limbo.js)
  if(perf.on)perfFrame(now,stepMs,renderMs)
  requestAnimationFrame(frame)
