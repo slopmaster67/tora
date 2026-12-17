@@ -7703,15 +7703,16 @@ function cartField(C){
  for(let r=0;r<4;r++)for(const [x,z,sx,sz] of [[0,-101-r*2,160,2],[0,101+r*2,160,2],[-101-r*2,0,2,160],[101+r*2,0,2,160]]){shape(root,cube,mat(r%2?0xe9e2d0:0xb6b0a0),x,1.2+r*1.2,z,sx,2.4+r*2.4,sz)}
  // Ramps: base is where the low edge meets the ground, yaw turns them (0 = rising toward +z), length is along the ground.
  function ramp(bx,bz,yaw,len,wid,h,color){
-  // Three slabs with a curved entry (a third of the final angle for 2 m, two thirds for 2 m, then the full slope), so the front of a car rolls onto it instead of hitting a step.
-  const dx=Math.sin(yaw),dz=Math.cos(yaw),t=.5
-  let a3=Math.atan2(h,len);for(let k=0;k<8;k++){const r12=2*Math.tan(a3*.35)+2*Math.tan(a3*.7);a3=Math.atan2(h-r12,len-4)}
-  const segs=[[2,a3*.35],[2,a3*.7],[len-4,a3]];let px=0,py=0
-  for(const [run,ang] of segs){
-   const rise=run*Math.tan(ang),L=Math.hypot(run,rise),mx=px+run/2,my=py+rise/2
-   piece(bx+dx*mx,my-t/2*Math.cos(ang),bz+dz*mx,wid,t,L+.1,yaw,-ang,color)
-   // Solid concrete under each slab, as four steps: each is only as tall as the slab is at its own low end, so none can poke through the surface.
-   for(let k=0;k<4;k++){const bh=py+k*rise/4-.3;if(bh>.15)piece(bx+dx*(px+(k+.5)*run/4),bh/2,bz+dz*(px+(k+.5)*run/4),wid-.2,bh,run/4,yaw,0,0x8d8f98)}
+  // Eight slabs whose angle eases up from flat to the lip (a smooth curve, not a kink): a spring-wheeled car at 20 m/s cannot turn its direction up 18 degrees in 4 m, it
+  // digs its nose in. The final angle is found so the curve rises exactly h over len.
+  const dx=Math.sin(yaw),dz=Math.cos(yaw),t=.5,N=8,run=len/N,w=i=>Math.sin((i+.5)/N*PI/2)
+  let lo=0,hi=1.2;for(let k=0;k<40;k++){const m=(lo+hi)/2;let r=0;for(let i=0;i<N;i++)r+=run*Math.tan(m*w(i));if(r<h)lo=m;else hi=m}
+  const af=lo;let px=0,py=0
+  for(let i=0;i<N;i++){
+   const ang=af*w(i),rise=run*Math.tan(ang),L=Math.hypot(run,rise),mx=px+run/2,my=py+rise/2
+   piece(bx+dx*mx,my-t/2*Math.cos(ang),bz+dz*mx,wid,t,L+.15,yaw,-ang,color)
+   // Solid concrete under each slab, as two steps: each only as tall as the slab is at its own low end, so none can poke through the surface.
+   for(let k=0;k<2;k++){const bh=py+k*rise/2-.3;if(bh>.15)piece(bx+dx*(px+(k+.5)*run/2),bh/2,bz+dz*(px+(k+.5)*run/2),wid-.2,bh,run/2,yaw,0,0x8d8f98)}
    px+=run;py+=rise
   }
   piece(bx+dx*(len-.5),py/2,bz+dz*(len-.5),wid,py,1,yaw,0,0x8d8f98)
@@ -7729,9 +7730,9 @@ function cartField(C){
   piece(bx+dx*(R+.6),R/2,bz+dz*(R+.6),wid,R,1.2,yaw,0,0x8d8f98)   // back wall
   piece(bx+dx*(R-.5),R+.15,bz+dz*(R-.5),wid+.4,.3,1.1,yaw,0,0xf2c230,{solid:false})   // coping on the lip
  }
- // 1. Mega gap: a kicker and a landing ramp across a 26 m gap, straight ahead of the start.
+ // 1. Mega gap: a kicker and a landing ramp across a 16 m gap, straight ahead of the start.
  ramp(0,-66,0,16,12,4.6,0xe6a04c)
- ramp(0,-66+16+26+16,PI,16,16,4.2,0x2f9e93)
+ ramp(0,-66+16+16+16,PI,16,16,4.2,0x2f9e93)
  // 2. Half pipe on the east side: two quarter pipes facing each other with a flat bottom.
  quarter(48,36,-PI/2,5.5,18,0xd9483b)
  quarter(70,36,PI/2,5.5,18,0xd9483b)
