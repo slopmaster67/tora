@@ -9467,7 +9467,8 @@ void main(){
   float hs=hash(vec2(floor(px.x/colw),1.));
   vec3 march=texture2D(prevOut,(px-mvv-pushV+.5)/res).rgb;
   float keyRow=step(yk,.995);
-  vec3 smear=keyRow>.5?texture2D(key,vec2(vUv.x,min(.999,yk+.004))).rgb:texture2D(now,vec2(vUv.x,min(.999,yc+.004))).rgb;
+  float back=hash(vec2(floor(px.x/colw),2.))*.16;
+  vec3 smear=keyRow>.5?texture2D(key,vec2(vUv.x,min(.999,yk+.004+back))).rgb:texture2D(now,vec2(vUv.x,min(.999,yc+.004+back))).rgb;
   col=hs<stretch?smear:march;
   // Wrong blocks (macroblocks copied from somewhere else) and a colour channel that lands off to the side, both thickest near the stale line.
   float near=exp(-abs(vUv.y-yc)*7.)+exp(-abs(vUv.y-yk)*7.)*.8;
@@ -9488,13 +9489,13 @@ const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_Fr
 // p (0..1) -> what the shader needs.
 function moshParams(p,out={}){
  const ss=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
- out.cutStale=.93*ss(.12,.5,p)                                  // rows below this height are stale
+ out.cutStale=.72*ss(.12,.55,p)                                  // rows below this height are stale
  out.cutKey=p>=.985?-.3:1-1.1*ss(.7,.96,p)                      // rows above this height are the new keyframe
  out.push=ss(.1,.5,p)*(1-.5*ss(.8,.98,p))
- out.stretch=.62*ss(.22,.6,p)
+ out.stretch=.4*ss(.22,.6,p)
  out.specks=ss(.15,.45,p)*(1-.6*ss(.85,1,p))
  out.gain=3
- out.dark=Math.pow(ss(.06,.5,p),1.7)*(1-ss(.55,.85,p))          // the crescendo, then it lifts for the shore
+ out.dark=.74*Math.pow(ss(.06,.5,p),1.7)*(1-ss(.55,.85,p))          // the crescendo, then it lifts for the shore
  return out
 }
 // Time scale for the world while the picture darkens: s = 0..1 across the slow-down. Gentle at first, then it winds down hard
