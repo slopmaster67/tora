@@ -9856,7 +9856,7 @@ function limboMenuOpen(at){
 function limboList(open){
  limbo.listOpen=open
  limbo.list.forEach((p,k)=>{if(open){p.born=limbo.real+k*.025;p.mesh.visible=true;p.closing=0}else p.closing=limbo.real})
- tone(open?660:440,open?990:330,.06,.03)
+ pauseSoundHover()
 }
 function limboMenuClose(at){for(const p of [...limbo.panels,...limbo.list])if(p.mesh.visible)p.closing=at;if(limbo.title.group.visible)limbo.title.closing=at}
 function limboMenuFrame(){
@@ -9869,7 +9869,7 @@ function limboMenuFrame(){
   const hit=limbo.ray.intersectObjects(all.filter(p=>p.mesh.visible&&!p.closing).map(p=>p.box),false)[0]
   hover=hit?hit.object.userData.panel:null
  }
- if(hover!==limbo.hover&&hover)tone(1200,1500,.025,.012)
+ if(hover!==limbo.hover&&hover)pauseSoundHover()
  limbo.hover=hover;canvas.style.cursor=hover?'pointer':''
  for(const p of all){
   if(!p.mesh.visible)continue
@@ -9953,7 +9953,7 @@ function limboEnter(){
  if(!limboOk())return
  if(!limbo.scene)limboBuild()
  paused=true;active=false;clearKeys()
- limbo.state='in';limbo.t=0;limbo.real=0;limbo.enteredAt=performance.now();limbo.hover=null;limbo.pan=0;limbo.listOpen=false
+ limbo.state='in';limbo.t=0;limbo.real=0;limbo.enteredAt=performance.now();limbo.hover=null;limbo.pan=0;limbo.listOpen=false;pauseSoundEnter()
  for(const p of [...limbo.panels,...limbo.list]){p.mesh.visible=false;p.closing=0;p.drawn=''}
  limbo.title.group.visible=false
  document.body.classList.add('limboOn')
@@ -9962,7 +9962,7 @@ function limboEnter(){
 }
 function limboExit(){
  if(limbo.state!=='meadow')return
- limbo.state='back';limbo.t=0;limbo.listOpen=false;limboMenuClose(limbo.real);tone(500,300,.1,.03)
+ limbo.state='back';limbo.t=0;limbo.listOpen=false;limboMenuClose(limbo.real);pauseSoundExit()
 }
 function limboKey(k){
  if(k!=='Escape'||performance.now()-limbo.enteredAt<500||limbo.state!=='meadow')return
@@ -9989,14 +9989,14 @@ function limboShow(i){
  const from=limbo.leaving[0]
  limboBurst(from||limbo.hand[0],from?.userData.len||.4)
  limbo.pending={i,at:now+.09}
- tone(700,1050,.05,.025)
+ pauseSoundPreview()
 }
 // Click in the list: equip for real (the preview is usually already in the hand).
 function limboEquip(i){
  if(i===limbo.current)return
  limbo.current=i;limboShow(i)
  $('#loadout').value=i;chooseGear()
- tone(520,880,.09,.05);setTimeout(()=>tone(880,1320,.12,.045),110)
+ pauseSoundPick()
 }
 function limboBurst(obj,len){
  obj.updateMatrixWorld(true)
@@ -10036,13 +10036,14 @@ function limboFrame(dt){
   limboStep(dt*ease(min(1,limbo.t/LIMBO_RAMP)))
   impacts.paint(render)
   if(limbo.t>=LIMBO_RAMP){
-   limbo.state='';paused=false;gameOn=true;canvas.style.cursor='';document.body.classList.remove('limboOn')
+   limbo.state='';paused=false;gameOn=true;canvas.style.cursor='';document.body.classList.remove('limboOn');pauseSoundStop()
    if(captured())active=true;else hint('Click the island to play',2200)
   }
  }
 }
 function limboStep(dt){while(dt>.000001){const h=min(dt,.005);step(h);dt-=h}}
 function limboBlend(p,dt){
+ pauseSoundGlitch(p,dt)
  const tex=old=>{const size=renderer.getDrawingBufferSize(new T.Vector2());if(old&&old.image.width===size.x&&old.image.height===size.y)return old;old?.dispose();return new T.FramebufferTexture(size.x,size.y)}
  limbo.shoreTex=tex(limbo.shoreTex);limbo.world=tex(limbo.world)
  if(p>LIMBO_SHORE_FROM){limboShoreDraw(dt);renderer.copyFramebufferToTexture(limbo.shoreTex)}
