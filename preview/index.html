@@ -4229,9 +4229,8 @@ function hatPivotVelocity(m,i,x,y,z,h,dt,out){
 function hatMotion(g,design,h,dt){
  const m=g.userData.motion
  if(!m||!(dt>1e-5))return
- const rig=hatRigs[m.key],bones=m.data.bones,sdt=Math.min(dt,1/30),time=t
+ const rig=hatRigs[m.key],bones=m.data.bones,sdt=Math.min(dt,1/30),time=clock.value
  h.updateWorldMatrix(true,false);h.getWorldQuaternion(hatInv).invert()
- const pivotA=bones[rig.stalk?0:0]?.head,flag=rig.flag!=null?bones[rig.flag].head:null
  if(rig.rock){
   const [px,py,pz]=rig.rock
   hatPivotVelocity(m,0,px,py,pz,h,dt,hatVel)
@@ -4240,7 +4239,8 @@ function hatMotion(g,design,h,dt){
   hatP.set(px,py,pz);hatN.copy(hatP).applyQuaternion(g.quaternion)
   g.position.set(0,g.position.y,0).add(hatP).sub(hatN)
  }else{
-  hatPivotVelocity(m,0,pivotA.x,pivotA.y,pivotA.z,h,dt,hatVel)
+  const root=bones[0].head,flag=bones[rig.flag].head
+  hatPivotVelocity(m,0,root.x,root.y,root.z,h,dt,hatVel)
   hatPivotVelocity(m,1,flag.x,flag.y,flag.z,h,dt,hatVel2)
   const speed=Math.min(1,hatVel2.length()*.08),gains=[.012,.02,.028,.036]
   rig.stalk.forEach((b,c)=>{
@@ -7901,7 +7901,7 @@ function hordeHurt(source,broken){
  horde.scratches=0;horde.hearts--;hint(horde.hearts?'Ouch: '+horde.hearts+' hearts left':'Overrun!',1800)
  if(!horde.hearts)horde.over=true
 }
-const gibs=[]
+const gibs=[],GIB_CAP=150
 function zombieDie(d){
  d.dead=true;horde.kills++
  const at=d.rig.position.clone()
@@ -7916,13 +7916,15 @@ function zombieDie(d){
    gibs.push({o:piece,v:out.multiplyScalar(3+3*Math.random()).add(new V(0,5+4*Math.random(),0)),w:new V(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(14),born:t})
   })
  }
+ // At most GIB_CAP pieces at once: a sweep through a crowd drops the oldest first.
+ while(gibs.length>GIB_CAP)scene.remove(gibs.shift().o)
  bloodPool(at.x,at.z,1.5);motes(at.clone().setY(at.y+1),26)
  scene.remove(d.rig,d.guard);sim.players.delete(d.id);trainees.delete(d.id)
  tone(180,60,.25,.09)
 }
 function updateGibs(dt){
  for(let i=gibs.length-1;i>=0;i--){
-  const g=gibs[i],o=g.o,floor=ground(o.position.x,o.position.z)+.15
+  const g=gibs[i],o=g.o,floor=aiGround(o.position.x,o.position.z)+.15
   if(o.position.y>floor||g.v.y>0){g.v.y-=22*dt;o.position.addScaledVector(g.v,dt);o.rotation.x+=g.w.x*dt;o.rotation.y+=g.w.y*dt;o.rotation.z+=g.w.z*dt}
   if(o.position.y<floor){o.position.y=floor;g.v.multiplyScalar(.3);g.v.y=abs(g.v.y)<1?0:-g.v.y*.3;g.w.multiplyScalar(.6)}
   const age=t-g.born
