@@ -5877,7 +5877,8 @@ function render(){
  for(const dummy of trainees.values()){
   const axis=camera.position.clone().sub(cameraTarget),rel=dummy.rig.position.clone().add(new V(0,1.52,0)).sub(cameraTarget)
   const f=rel.dot(axis)/axis.lengthSq()
-  dummy.rig.visible=!(f>.055&&f<1.14&&rel.addScaledVector(axis,-f).length()<1.12)
+  // Hidden when it blocks the view, or when it is a far horde zombie drawn by the instanced copies (horde.js).
+  dummy.rig.visible=!dummy.lodFar&&!(f>.055&&f<1.14&&rel.addScaledVector(axis,-f).length()<1.12)
  }
  showBuild();displayMeters();landscape.ocean(camera);reef.update(camera,p,vel.length());updateSurf(t,p,vel.length(),vy);reflectLake()
  paintScene(scene,camera,ultra,lighting)
@@ -7425,7 +7426,7 @@ let dummy=null,selection=0,skillAt=-10,retreat=false,skillEnd=0,rapierStep=-10
 let practiceTemplate
 // Practice dummies: a blank Custom Toro in straw, no ears or tail, with a big red X across the face.
 // The attacker: a red devil-eared Toro with a spear that walks up and jabs (very simple AI), toggled in Settings.
-// Sim ids: 60-89 horde zombies, 95 the spear attacker, 96 the crate (crate.js), 97-99 practice dummies.
+// Sim ids: 100-299 horde zombies, 95 the spear attacker, 96 the crate (crate.js), 97-99 practice dummies.
 const AI_ID=95
 const lookWith=(o)=>Object.assign(defaults.slice(),{[CFG_STYLE]:STYLE_CUSTOM,[CFG_EARS]:PICK_NONE,[CFG_TAIL]:PICK_NONE},o)
 const attackerLook=lookWith({[CFG_EARS]:2,[CFG_TAIL]:2,[CFG_FUR_RGB]:.78,[CFG_FUR_RGB+1]:.3,[CFG_FUR_RGB+2]:.28})
@@ -7438,6 +7439,10 @@ let attackerOn=false
 // Rebuilt when the player changes cell or every .4 s; cell heights are cached since the terrain is static.
 const FLOW_HALF=48,FLOW_N=FLOW_HALF*2+1,flowHeights=new Map()
 let flowMap=null
+// Ground height for AI walkers, cached on a .25 m grid (the terrain and ledges never move; sim.platform is costly and
+// 100 zombies ask several times a frame).
+const aiHeights=new Map()
+function aiGround(x,z){const ix=Math.round(x*4),iz=Math.round(z*4),k=ix*65536+iz;let h=aiHeights.get(k);if(h===undefined){h=ground(ix/4,iz/4);aiHeights.set(k,h)}return h}
 function cellHeight(ix,iz){const k=ix*4096+iz;let h=flowHeights.get(k);if(h===undefined){h=ground(ix+.5,iz+.5);flowHeights.set(k,h)}return h}
 function flowField(){
  const p=player.position,cx=Math.floor(p.x),cz=Math.floor(p.z)
@@ -7472,7 +7477,7 @@ function flowHeading(r){
 function steerWalk(d,r,base,step){
  const along=flowHeading(r)
  if(along!=null){r.x+=sin(along)*step;r.z+=cos(along)*step;return true}
- const here=ground(r.x,r.z),open=a=>{const x=r.x+sin(a)*.7,z=r.z+cos(a)*.7;return ground(x,z)<=here+.6&&Math.hypot(x,z)<sim.radius-1}
+ const here=aiGround(r.x,r.z),open=a=>{const x=r.x+sin(a)*.7,z=r.z+cos(a)*.7;return aiGround(x,z)<=here+.6&&Math.hypot(x,z)<sim.radius-1}
  const go=a=>{r.x+=sin(a)*step;r.z+=cos(a)*step;return true}
  if(d.detour!=null&&t<d.detourUntil&&open(d.detour))return go(d.detour)
  d.detour=null
@@ -7481,6 +7486,41 @@ function steerWalk(d,r,base,step){
  for(const s of [side,-side])for(const o of [.5,1,1.5,2,2.5])if(open(base+o*s)){d.side=s;d.detour=base+o*s;d.detourUntil=t+.7;return go(d.detour)}
  d.side=-side;return false
 }
+// The Toro walk for AI rigs: the same formulas as the player's walk in player.js step() (stride, foot glide, lift
+// arc, heel-toe roll and morph, body bob and twist, head, ear flop, hand sweep), with the player-only terms (dash,
+// air, punches, braking, idle look) at zero. parts: rigParts(rig). limp (0..1) shortens and drags one leg.
+// Found by role tags (not child order: the template can be older than the player's current children).
+function rigParts(rig){
+ const b=rig.children[0],role=(o,r,side)=>o.children.find(k=>k.userData.role===r&&(side==null||k.userData.side===side))
+ const h=b.children.find(k=>k.children.some(c=>c.userData.role==='face'))
+ return {body:b,torso:role(b,'torso'),head:h,sides:[-1,1].map(s=>({s,ear:role(h,'ears',s),hand:role(b,'hand',s),foot:role(rig,'feet',s)}))}
+}
+function walkRig(r,phase,speed,dt,limp=0,limpSide=1,hands=true){
+ const run=min(speed/2.5,1),walk=run,stride=sin(phase),hop=stride**2*run,rock=sin(phase-.41)
+ const shift=-cos(phase-.17)*walk,bob=(.104*sin(phase-.25)**2-.022)*walk,compress=.013*walk*cos(phase-.22)**2-.006*walk
+ r.body.position.set(.064*shift,bob,0)
+ r.body.rotation.set(.036*walk,.15*rock*walk,-.05*shift)
+ r.torso.rotation.set(0,0,0);r.torso.position.y=.789-.48*bob;r.torso.scale.y=1+compress*.63
+ r.head.rotation.set(-.065+.07*run-.065*walk-.045*hop,-rock*run*.105,.031*shift)
+ r.head.position.z=.068*run
+ const jog=ease((speed-3.1)/4.9),strideSize=.89+.59*ease((speed-3)/5)
+ for(const {s,ear,hand,foot} of r.sides){
+  const drag=s===limpSide?1-limp:1
+  const cycle=((phase/PI+(s===1?.5:1.5))%2),swing=cycle<1,progress=min(1,cycle)
+  const flightArc=max(0,sin(PI*progress)),glide=(swing?2*ease(progress)-1:3-2*cycle)*strideSize*.5*drag
+  const liftArc=flightArc**1.42*walk*drag
+  const roll=walk*drag*(swing?.72*sin(PI*progress*1.46):-.57*(1-ease((cycle-1)/.22))+.41*ease((cycle-1.76)/.24))
+  if(foot.morphTargetInfluences)foot.morphTargetInfluences[0]=walk*(swing?1-ease(progress/.53):ease((cycle-1.65)/.35))
+  foot.position.set(s*(.28+.036*liftArc),.202+(.27+.13*jog)*liftArc+.18*abs(roll),.07+glide*walk)
+  foot.rotation.set(roll,s*.12,0)
+  const flop=-.06-.34*run-.13*run*sin(phase*2-.85+s*.25)+(.025+.075*run)*sin(t*2.05+s)
+  ear.userData.v=((ear.userData.v||0)+(flop-ear.rotation.x)*dt*430)*exp(-dt*22)
+  ear.rotation.x+=ear.userData.v*dt;ear.rotation.z=-s*(.066+.015*sin(t*2.05+s)+.11*hop)
+  if(hands){const sweep=s*sin(phase-.28)*walk;hand.position.set(s*.575,.746+sweep**2*.075,.036-sweep*.44)}
+ }
+}
+// Walk cadence (radians per second) at a speed, as the player's: a planted foot travels back one stride per half cycle.
+const walkCadence=speed=>PI*speed/(.89+.59*ease((speed-3)/5))
 // Same child-index path in a clone as an object has in the original.
 function twin(root,original,copy){
  const path=[];for(let o=original;o&&o!==root;o=o.parent)path.unshift(o.parent.children.indexOf(o))
@@ -7545,7 +7585,7 @@ showAttacker()
 function attackerStep(d,dt){
  const r=d.rig.position,p=player.position,dx=p.x-r.x,dz=p.z-r.z,dist=Math.hypot(dx,dz)||.001
  // Different level (ledge, pillar): keep walking (stepping off ledges) and only jab at about the same height.
- const level=abs(p.y+altitude-ground(r.x,r.z))<1.2,reach=level?2.9:.8
+ const level=abs(p.y+altitude-aiGround(r.x,r.z))<1.2,reach=level?2.9:.8
  const busy=rag||editing||away(myId)
  const want=Math.atan2(dx,dz),turn=Math.atan2(sin(want-d.rig.rotation.y),cos(want-d.rig.rotation.y))
  if(!busy)d.rig.rotation.y+=turn*(1-exp(-dt*8))
@@ -7561,7 +7601,7 @@ function attackerStep(d,dt){
   if(!d.sent&&u>=.25){d.sent=true;sim.action(AI_ID,'use',0,d.rig.rotation.y,0,null);tone(330,140,.1,.05)}
   if(u>.7){d.thrust=null;d.nextAttack=t+1.1+Math.random()*.7}
  }
- r.y=ground(r.x,r.z)+(walking?abs(sin(t*12))*.07:0)
+ r.y=aiGround(r.x,r.z)+(walking?abs(sin(t*12))*.07:0)
  d.nodes[0].rotation.x+=-.12*ant+.18*ext
  // Spear held level and pointing forward; drawn back, then thrust.
  d.hand.position.copy(d.handRest[0]).add(new V(0,.05*ant,-.4*ant+.8*ext))
@@ -7574,6 +7614,14 @@ function train(dt){
  for(const d of trainees.values())trainOne(d,dt)
 }
 function trainOne(d,dt){
+ // Zombies think once per frame (not every 5 ms physics sub-step), far ones (30 m+) 20 times a second, each time
+ // with all the time gathered since; knocked-flying ones run every step.
+ if(d.ai==='zombie'&&!d.world){
+  d.acc=(d.acc||0)+dt
+  const far=Math.hypot(d.rig.position.x-player.position.x,d.rig.position.z-player.position.z)>30
+  if(d.acc<(far?1/20:1/60))return
+  dt=min(d.acc,.1);d.acc=0
+ }
  const {rig,q,parts,nodes}=d
  d.guard.visible=t<d.protectedUntil&&!d.world;d.guard.position.copy(rig.position);d.guard.position.y+=.32
  jiggle(nodes[0],nodes[1],d.ai?STYLE_CUSTOM:STYLE_DUMMY,dt,1,d.look)
@@ -7628,11 +7676,11 @@ function trainOne(d,dt){
 // blood pool that stays on the ground (bright rim, like a portal); pools now and then breathe out spectral rainbow motes.
 // A zombie falls apart after 4 hits (or a stance break): parts fly off, rainbow burst. Three hearts: every 4 claws
 // that land cost one, a stance break costs a whole one. Zombies hitting each other only shove. Status line: wave, zombies left, kills, hearts.
-const ZOMBIE_FIRST=60,ZOMBIE_HP=4,POOL_CAP=70,MOTE_CAP=140
+const HORDE_WAVES=[10,25,45,70],ZOMBIE_FIRST=100,ZOMBIE_SLOTS=200,ZOMBIE_HP=4,POOL_CAP=70,MOTE_CAP=140
 const ZOMBIE_LOOK=lookWith({[CFG_EARS]:0,[CFG_TAIL]:0,[CFG_FUR_RGB]:.55,[CFG_FUR_RGB+1]:.68,[CFG_FUR_RGB+2]:.45})
 ZOMBIE_LOOK.face='zombie'
 let horde=null
-const isZombie=id=>id>=ZOMBIE_FIRST&&id<ZOMBIE_FIRST+30
+const isZombie=id=>id>=ZOMBIE_FIRST&&id<ZOMBIE_FIRST+ZOMBIE_SLOTS
 function startHorde(){
  localMode=true;myId=0;panel('');resetArena([],'')
  attackerOn=false;despawnAttacker()
@@ -7651,24 +7699,38 @@ function hordeStatus(){
 function hordeUpdate(dt){
  const alive=[...trainees.keys()].filter(isZombie).length
  if(!horde.over&&!alive&&!horde.queue&&horde.next==null)horde.next=t+2.5
- if(horde.next!=null&&t>=horde.next){horde.next=null;horde.wave++;horde.queue=min(12,2+horde.wave);horde.spawnAt=t;hint('Wave '+horde.wave,1800)}
- if(horde.queue&&t>=horde.spawnAt&&!horde.over){spawnZombie();horde.queue--;horde.spawnAt=t+.6}
+ if(horde.next!=null&&t>=horde.next){horde.next=null;horde.wave++;horde.queue=HORDE_WAVES[horde.wave-1]??100;horde.spawnAt=t;hint('Wave '+horde.wave,1800)}
+ // Small waves trickle in; big ones pour in (about 7 a second).
+ if(horde.queue&&t>=horde.spawnAt&&!horde.over){spawnZombie();horde.queue--;horde.spawnAt=t+((HORDE_WAVES[horde.wave-1]??100)>20?.15:.6)}
+ separate()
+}
+// Zombies shoulder each other apart (1.1 m), so a crowd surrounds you instead of stacking into one blob.
+function separate(){
+ const zs=[...trainees.values()].filter(d=>isZombie(d.id)&&!d.world)
+ for(let i=0;i<zs.length;i++)for(let j=i+1;j<zs.length;j++){
+  const a=zs[i].rig.position,b=zs[j].rig.position,dx=b.x-a.x,dz=b.z-a.z,d2=dx*dx+dz*dz
+  if(d2>1.21||d2<1e-6)continue
+  // Only where it could walk: never shoved up onto a pillar or ledge.
+  const d=Math.sqrt(d2),push=(1.1-d)*.5/d
+  const move=(q,sx,sz)=>{const x=q.x+sx,z=q.z+sz;if(aiGround(x,z)<=aiGround(q.x,q.z)+.6){q.x=x;q.z=z}}
+  move(a,-dx*push,-dz*push);move(b,dx*push,dz*push)
+ }
 }
 function spawnZombie(){
- // 16-26 m from the player, on open ground at the player's level, inside the island.
- const p=player.position
+ // 16-26 m from the player (25-45 m in big waves), on open ground at the player's level, inside the island.
+ const p=player.position,big=(HORDE_WAVES[horde.wave-1]??100)>20
  let start=null
  for(let k=0;k<40&&!start;k++){
-  const a=Math.random()*PI*2,r=16+10*Math.random(),x=p.x+sin(a)*r,z=p.z+cos(a)*r
+  const a=Math.random()*PI*2,r=big?25+20*Math.random():16+10*Math.random(),x=p.x+sin(a)*r,z=p.z+cos(a)*r
   if(Math.hypot(x,z)<sim.radius-3&&abs(ground(x,z)-altitude)<.3)start=new V(x,0,z)
  }
  if(!start)return
- const id=ZOMBIE_FIRST+(horde.id++%30)
+ const id=ZOMBIE_FIRST+(horde.id++%ZOMBIE_SLOTS)
  if(trainees.has(id))return
  const d=makeTrainee(id,start,ZOMBIE_LOOK,{material:face.material,angle:Math.atan2(p.x-start.x,p.z-start.z)})
  d.ai='zombie';d.hp=ZOMBIE_HP;d.nextAttack=t+1;d.thrust=null;d.phase=Math.random()*6
  d.speed=min(3.8,2.3+.12*horde.wave)
- d.hands=[twin(player,sides[0].hand,d.rig),twin(player,sides[1].hand,d.rig)];d.clawRest=d.hands.map(h=>h.position.clone())
+ d.limbs=rigParts(d.rig);d.walkPhase=Math.random()*6;d.walkSpeed=0;d.limp=.3+.4*Math.random();d.limpSide=Math.random()<.5?1:-1
 }
 // ---- Zombie: shamble at the player with arms out, claw when close.
 // Claw: anticipation (lean back, arms up, .25 s), release (lunge, the punch fires), recover.
@@ -7677,11 +7739,13 @@ function zombieStep(d,dt){
  const busy=horde.over||rag||editing||away(myId)
  const want=Math.atan2(dx,dz),turn=Math.atan2(sin(want-d.rig.rotation.y),cos(want-d.rig.rotation.y))
  if(!busy)d.rig.rotation.y+=turn*(1-exp(-dt*4))
- let walking=false
+ let walking=false;const x0=r.x,z0=r.z
  if(!busy&&!d.thrust&&dist>1.5){
   walking=steerWalk(d,r,Math.atan2(dx,dz),min(dist-1.5,d.speed*dt))
  }
- const level=abs(p.y+altitude-ground(r.x,r.z))<1.2
+ // Measured ground speed drives the Toro walk (smoothed so starts and stops ease in).
+ d.walkSpeed+=(Math.hypot(r.x-x0,r.z-z0)/max(dt,1e-4)-d.walkSpeed)*(1-exp(-dt*8))
+ const level=abs(p.y+altitude-aiGround(r.x,r.z))<1.2
  if(!busy&&level&&!d.thrust&&dist<2.1&&t>=d.nextAttack&&abs(turn)<.6){d.thrust=t;d.sent=false;tone(120,90,.16,.05)}
  let ant=0,ext=0
  if(d.thrust!=null){
@@ -7690,13 +7754,16 @@ function zombieStep(d,dt){
   if(!d.sent&&u>=.28){d.sent=true;sim.action(d.id,'punch',.35,d.rig.rotation.y,0,null)}
   if(u>.8){d.thrust=null;d.nextAttack=t+1.2+Math.random()*.8}
  }
- const sway=walking?sin(t*7+d.phase):0
- r.y=ground(r.x,r.z)+(walking?abs(sway)*.05:0)
- d.rig.rotation.z=.09*sway
- const [torso,head,...rest]=d.nodes
- torso.rotation.x+=.18-.2*ant+.3*ext;head.rotation.z+=.2*sin(t*1.7+d.phase)
- // Arms straight out in front (both hands), raised on the wind-up, thrown forward on the claw.
- d.hands.forEach((hand,k)=>hand.position.copy(d.clawRest[k]).add(new V(0,.25+.3*ant,.45-.2*ant+.5*ext)))
+ // The Toro walk (slowed a little, one leg dragging), then the zombie on top: hunched forward, head lolling,
+ // arms held out in front, raised on the wind-up and thrown forward on the claw.
+ d.walkPhase+=dt*walkCadence(d.walkSpeed)*.85
+ const P=d.limbs
+ walkRig(P,d.walkPhase,d.walkSpeed,dt,d.limp,d.limpSide,false)
+ r.y=aiGround(r.x,r.z)
+ d.rig.rotation.z=.06*sin(d.walkPhase)*min(1,d.walkSpeed/2)
+ P.body.rotation.x+=.2-.22*ant+.32*ext
+ P.head.rotation.z+=.22*sin(t*1.7+d.phase);P.head.rotation.x+=.12*sin(t*1.1+d.phase)
+ for(const {s,hand} of P.sides)hand.position.set(s*.42,.98+.3*ant+.04*sin(d.walkPhase+s),.5-.2*ant+.5*ext)
  d.start.copy(r)
 }
 // ---- Hits, death, hearts
@@ -7777,6 +7844,7 @@ function clearHorde(){
  for(const q of pools){scene.remove(q.m);q.m.geometry.dispose()}pools.length=0
  for(const g of gibs)scene.remove(g.o);gibs.length=0
  for(const s of moteList)scene.remove(s.o);moteList.length=0
+ if(lodParts){for(const im of lodParts){scene.remove(im);im.dispose()}lodParts=null}
 }
 // ---- Spectral rainbow motes: soft additive sprites that drift up, sway and fade.
 const moteTexture=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.35,'rgba(255,255,255,.55)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new T.CanvasTexture(c)})()
@@ -7796,8 +7864,39 @@ function updateMotes(dt){
   s.o.material.opacity=sin(PI*u)*.85;s.o.material.color.offsetHSL(dt*.15,0,0)
  }
 }
+// Drawing 100 zombies: the nearest HORDE_FULL are their own models (with shadows); the rest are hidden models whose
+// parts are copied, every frame, into one instanced mesh per part (body, head, hands, feet, face...): a handful of
+// draw calls for all of them, still walking. Parts match by their order in the rig (all zombies come from one template).
+const HORDE_FULL=20,HORDE_MAX=200
+let lodParts=null,lodAt=-1
+function hordeLod(){
+ if(t===lodAt)return;lodAt=t
+ const zs=[...trainees.values()].filter(d=>isZombie(d.id))
+ const p=player.position;for(const d of zs)d.gap=(d.rig.position.x-p.x)**2+(d.rig.position.z-p.z)**2
+ zs.sort((a,b)=>a.gap-b.gap)
+ if(!lodParts&&zs.length>HORDE_FULL){
+  const ref=[];zs[0].rig.traverse(o=>{if(o.isMesh)ref.push(o)})
+  lodParts=ref.map(m=>{const im=new T.InstancedMesh(m.geometry,m.material,HORDE_MAX);im.count=0;im.frustumCulled=false;im.renderOrder=m.renderOrder
+  // Morphing parts (the feet): far copies keep a flat foot, but the renderer still needs the weights array.
+  if(m.morphTargetInfluences){im.morphTargetInfluences=m.morphTargetInfluences.map(()=>0);im.morphTargetDictionary=m.morphTargetDictionary}
+  scene.add(im);return im})
+ }
+ if(!lodParts)return
+ // The zombie look swaps part shapes and materials on the real models (Custom body, zombie face), so take the
+ // current ones from the nearest full model each frame.
+ const ref=[];zs[0].rig.traverse(o=>{if(o.isMesh)ref.push(o)})
+ lodParts.forEach((im,j)=>{const m=ref[j];if(!m)return;if(im.geometry!==m.geometry)im.geometry=m.geometry;if(im.material!==m.material)im.material=m.material;im.count=0})
+ zs.forEach((d,k)=>{
+  const far=k>=HORDE_FULL&&!d.world;d.lodFar=far
+  if(!far)return
+  d.rig.updateMatrixWorld(true)
+  let j=0;d.rig.traverse(o=>{if(!o.isMesh)return;const im=lodParts[j++];if(!im||!o.visible)return;im.setMatrixAt(im.count++,o.matrixWorld)})
+ })
+ for(const im of lodParts)im.instanceMatrix.needsUpdate=true
+}
 function hordeFrame(dt){
  if(horde)hordeUpdate(dt)
+ if(horde)hordeLod()
  if(pools.length||gibs.length||moteList.length){updatePools();updateGibs(dt);updateMotes(dt)}
 }
 
