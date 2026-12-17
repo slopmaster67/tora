@@ -7784,7 +7784,8 @@ function cartBuildCar(C,def){
 function cartTexture(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t}
 function cartField(C){
  const world=cart.world,Y='YXZ',root=group(scene,cartAt.x,cartAt.y,cartAt.z),mat=c=>lit(c)
- const ground=new C.Body({mass:0,shape:new C.Plane(),position:new C.Vec3(0,cartAt.y,cartAt.z)});ground.quaternion.setFromEuler(-PI/2,0,0);world.addBody(ground)
+ // The floor is a thick slab (an infinite plane let a heavy car at 27 m/s sink through it); its top is the arena floor.
+ const ground=new C.Body({mass:0,shape:new C.Box(new C.Vec3(110,3,110)),position:new C.Vec3(cartAt.x,cartAt.y-3,cartAt.z)});world.addBody(ground)
  // A box that exists in physics and on screen. (x,y,z) is its centre in the arena; size is (width, height, depth) before it is turned by yaw, pitch.
  function piece(x,y,z,sx,sy,sz,yaw,pitch,color,{solid=true,shadow=true}={}){
   if(solid){const b=new C.Body({mass:0,shape:new C.Box(new C.Vec3(sx/2,sy/2,sz/2)),position:new C.Vec3(cartAt.x+x,cartAt.y+y,cartAt.z+z)});b.quaternion.setFromEuler(pitch,yaw,0,Y);world.addBody(b)}
@@ -7895,6 +7896,8 @@ function cartFrame(dt,headless=false){
  }
  v.setSteeringValue(cart.steer,0);v.setSteeringValue(cart.steer,1)
  if(k.KeyR){const p=body.position;body.position.set(p.x,p.y+1.2,p.z);body.quaternion.setFromEuler(0,Math.atan2(fwd.x,fwd.z),0);body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);k.KeyR=false}
+ // Safety: a car that ends up under the arena or off the platform starts again at the grid.
+ if(body.position.y<cartAt.y-4||Math.abs(body.position.x-cartAt.x)>120||Math.abs(body.position.z-cartAt.z)>120){body.position.set(cartAt.x,cartAt.y+d.wheelRadius+d.rest+.5,cartAt.z-82);body.quaternion.set(0,0,0,1);body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0)}
  // In the air the car turns slowly (a high damping on its spin); on the ground it can lean and roll freely. airSpin is per car in the table.
  body.angularDamping=v.wheelInfos.some(w=>w.isInContact)?d.groundSpin:d.airSpin
  cart.world.step(1/60,dt,4)
