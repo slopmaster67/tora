@@ -4991,7 +4991,7 @@ function setText(el,text){text=String(text);if(el.textContent!==text)el.textCont
 function physics(dt,impact,power){
  const p=player.position
  if(localMode){
-  train(dt);hordeFrame(dt);crateFrame(dt);kitchenFrame(dt)
+  train(dt);hordeFrame(dt);crateFrame(dt);kitchenFrame(dt);juiceFrame(dt)
   const prev=sim.players.get(myId)
   sim.players.set(myId,{active:escapeInput(),team:0,cfg,bones:avatarPose(),x:p.x,y:p.y+altitude,z:p.z,a:player.rotation.y,m:mass,vy,vx:vel.x,vz:vel.z,down:prev?.down||0})
   acc+=dt
@@ -9580,6 +9580,15 @@ const KITCHEN_DISHES={
 const KITCHEN_ICON={bread:'🍞',carrot:'🥕',mushroom:'🍄',fish:'🐟',soup:'🍲'}
 const KITCHEN_COOK={pot:{done:6,burn:14,label:'soup'},pan:{done:5,burn:12,label:'fish'}}
 let kitchen=null
+const KITCHEN_LABEL={bread:'🍞',carrot:'🥕',mushroom:'🍄',fish:'🐟',plates:'🍽️',trash:'🗑️',pot:'🍲',pan:'🍳',hatch:'🛎️'},kitchenLabels={}
+// a round white badge with the picture, drawn once per picture
+function kitchenLabelTex(e){
+ if(kitchenLabels[e])return kitchenLabels[e]
+ const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d')
+ x.fillStyle='#fffaf0';x.strokeStyle='#1a1a1a';x.lineWidth=8;x.beginPath();x.arc(64,64,56,0,7);x.fill();x.stroke()
+ x.font='68px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(e,64,70)
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return kitchenLabels[e]=t
+}
 const kmat=c=>new T.MeshStandardMaterial({color:c,roughness:.7})
 const KM={}
 function kitchenMats(){
@@ -9653,6 +9662,9 @@ function kitchenStation(kind,u,v,extra={}){
   if(kind==='hatch'){const b=new T.Mesh(new T.SphereGeometry(.14,12,8,0,6.29,0,PI/2),M.bell);b.position.set(.32,KITCHEN_TOP,.32);g.add(b)
    const arch=kbox(M.hatch,1.1,.12,.16,0,KITCHEN_TOP+1.1,-.5);g.add(arch,kbox(M.hatch,.12,1.1,.16,-.49,KITCHEN_TOP+.55,-.5),kbox(M.hatch,.12,1.1,.16,.49,KITCHEN_TOP+.55,-.5))}
  }
+ // a label: what the station gives or does, a 0.8 m picture over it that always faces the camera
+ const label=KITCHEN_LABEL[kind==='crate'?st.give:kind==='stove'?st.tool.type:kind]
+ if(label){const sp=new T.Sprite(new T.SpriteMaterial({map:kitchenLabelTex(label),depthWrite:false}));sp.scale.setScalar(.8);sp.position.y=KITCHEN_TOP+1.5;g.add(sp)}
  // progress bar (chopping, cooking) and the white frame when it is the target
  const bar=new T.Group();bar.position.y=KITCHEN_TOP+.95;bar.add(kbox(M.barBack,.84,.1,.04));st.barFill=kbox(M.barFill,.8,.07,.05);bar.add(st.barFill);bar.visible=false;g.add(bar);st.bar=bar
  const frame=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1.2,.06,1.2)),M.pick);frame.position.y=KITCHEN_TOP+.03;frame.visible=false;g.add(frame);st.frame=frame
@@ -9666,12 +9678,10 @@ function startKitchen(){
  for(const [id,d] of trainees){scene.remove(d.rig,d.guard);sim.players.delete(id)}
  trainees.clear();dummy=null;sim.equip(myId,0)
  $('#status').hidden=true;resumeMouse()
- // the kitchen is laid out along the camera's view (crates at the far side), the Toro turned to face it; the island's
- // bombs are cleared and the ball rolled out of the way for the shift
- const look=camera.getWorldDirection(new V()),a=Math.atan2(look.x,look.z),p=player.position
- player.rotation.y=a;sim.bombs.length=0
- if(sim.ball){sim.ball.position.set(p.x-sin(a)*9,ground(p.x-sin(a)*9,p.z-cos(a)*9)+1,p.z-cos(a)*9);sim.ball.velocity.setZero()}
- kitchen={on:true,over:false,a,x:p.x+sin(a)*3.2,z:p.z+cos(a)*3.2,root:new T.Group(),stations:[],held:null,orders:[],left:KITCHEN_TIME,score:0,served:0,missed:0,nextOrder:1.5,target:null,hud:null}
+ // on the flattest open patch near the start (modeSpot), the Toro at the front facing the counters, a high camera
+ const look=camera.getWorldDirection(new V()),a=Math.atan2(look.x,look.z),spot=modeSpot(11,10,a),p=player.position
+ p.x=spot.x-sin(a)*1.6;p.z=spot.z-cos(a)*1.6;player.rotation.y=a;modeCamera(a,1.1,11)
+ kitchen={on:true,over:false,a,x:spot.x,z:spot.z,root:new T.Group(),stations:[],held:null,orders:[],left:KITCHEN_TIME,score:0,served:0,missed:0,nextOrder:2,target:null,hud:null}
  scene.add(kitchen.root)
  // back row: the four crates, plates, trash; middle: two boards and two counters; left: pot and pan; right: the hatch
  for(const [give,u] of [['bread',-3],['carrot',-1.8],['mushroom',-.6],['fish',.6]])kitchenStation('crate',u,3,{give})
@@ -9681,8 +9691,27 @@ function startKitchen(){
  kitchenStation('hatch',4.2,.4)
  kitchenHud(true);hint('Snack Panic! F picks up and serves, punch the board to chop',4200)
 }
+// Mode ground: the flattest open patch (w x d metres, turned by a) within the arena, near the Toro; the island's bombs are
+// cleared and the ball parked far off to the side so neither lands in the mode. Candidates on a 3 m grid out to 40 m;
+// each is scored by the height range over its footprint (1 m samples), plus a little for distance, so close flat ground wins.
+function modeSpot(w,d,a){
+ const p=player.position,ca=cos(a),sa=sin(a),base=ground(p.x,p.z)
+ let best={x:p.x+sa*3.2,z:p.z+ca*3.2},bs=1e9
+ for(let gx=-39;gx<=39;gx+=3)for(let gz=-39;gz<=39;gz+=3){
+  const cx=p.x+gx,cz=p.z+gz;if(Math.hypot(cx,cz)>sim.radius-w-4)continue
+  let lo=1e9,hi=-1e9
+  for(let u=-w/2;u<=w/2;u+=1)for(let v=-d/2;v<=d/2;v+=1){const h=ground(cx+u*ca+v*sa,cz-u*sa+v*ca);lo=min(lo,h);hi=max(hi,h)}
+  if(lo<base-1.5)continue
+  const sc=hi-lo+.01*Math.hypot(gx,gz);if(sc<bs){bs=sc;best={x:cx,z:cz}}
+ }
+ sim.bombs.length=0
+ if(sim.ball){const bx=best.x+ca*(w+12),bz=best.z-sa*(w+12);sim.ball.position.set(bx,ground(bx,bz)+1,bz);sim.ball.velocity.setZero();sim.ball.angularVelocity?.setZero()}
+ return best
+}
+// The mode's camera: behind the Toro (heading a), pitch in radians down, dist metres back. The mouse can still move it.
+function modeCamera(a,down,back){yaw=a+PI;pitch=down;dist=back;lastLook=t}
 // The other modes' starts (menu, limbo.js modeStop) end the kitchen; this ends the others before the kitchen starts.
-function modeStopQuiet(){if(cart.on)cartStop();pkStop();if(kitchen)kitchenStop()}
+function modeStopQuiet(){if(cart.on)cartStop();pkStop();if(kitchen)kitchenStop();juiceStop()}
 function kitchenStop(){
  if(!kitchen)return
  for(const st of kitchen.stations){const k=sim.ledges.indexOf(st.ledge);if(k>=0)sim.ledges.splice(k,1)}
@@ -9764,7 +9793,7 @@ function kitchenFrame(dt){
  const K=kitchen;if(!K)return
  if(!K.over){
   K.left-=dt;K.nextOrder-=dt
-  if(K.nextOrder<=0&&K.orders.length<4){kitchenOrder();K.nextOrder=K.orders.length<2?4:18;tone(880,880,.08,.04)}
+  if(K.nextOrder<=0&&K.orders.length<4){kitchenOrder();K.nextOrder=18;tone(880,880,.08,.04)}
   for(let j=K.orders.length-1;j>=0;j--){const o=K.orders[j];o.left-=dt;if(o.left<=0){K.orders.splice(j,1);K.score=max(0,K.score-10);K.missed++;tone(220,110,.25,.06);hint('A ticket ran out! -10',1500)}}
   if(K.left<=0){K.left=0;K.over=true;const stars=K.score>=240?3:K.score>=140?2:K.score>=60?1:0
    crateBanner('SHIFT OVER','#ffd23a',(stars?'★'.repeat(stars)+'☆'.repeat(3-stars):'no stars')+'  '+K.score+' points · '+K.served+' served')}
@@ -9813,6 +9842,137 @@ function kitchenHudDraw(){
 }
 window.toroKitchen={state:()=>kitchen&&{left:kitchen.left,score:kitchen.score,served:kitchen.served,missed:kitchen.missed,orders:kitchen.orders.map(o=>o.dish),held:kitchen.held&&(kitchen.held.type==='plate'?'plate:'+kitchen.held.has.join('+'):kitchen.held.kind+':'+kitchen.held.state),
  stations:kitchen.stations.map(s=>({kind:s.kind,give:s.give,tool:s.tool?.type,x:s.x,z:s.z}))}}
+
+// Juice Burst (original fruit-slicing mode, offline on the island). Fruit is tossed up in arcs that peak right in front
+// of the Toro; any fast swing cuts it: the paths of both fists and of the held weapon's tip are tracked, and a segment
+// moving fast (relative to the Toro's own body) that passes through a fruit slices it into two real halves (clipping
+// planes, with a juicy cap on the cut face) plus a juice splash. Lit bombs come in the mix: hit one and it blows (bombBlast)
+// and costs a life; a dropped fruit costs a life too. 3 lives; slices inside one swing make a combo.
+const JUICE_G=8.5,JUICE_LIVES=3,JUICE_SWING=5.5,JUICE_SCALE=.62
+const JUICE_FLESH=[[0xffa53a,0xffd27a],[0xff4a5a,0xff8a95],[0xff5a6e,0xfff0e6]],JUICE_DROP=[0xffb13a,0xff3b4f,0xe8213f]
+let juice=null
+function startJuice(){
+ modeStopQuiet()
+ localMode=true;myId=0;panel('');resetArena([],'')
+ attackerOn=false;despawnAttacker()
+ for(const [id,d] of trainees){scene.remove(d.rig,d.guard);sim.players.delete(id)}
+ trainees.clear();dummy=null
+ $('#status').hidden=true;resumeMouse()
+ // an open flat patch (modeSpot, kitchen.js), the Toro in it, a raised camera so fruit in front of the Toro stays in view
+ const look=camera.getWorldDirection(new V()),a=Math.atan2(look.x,look.z),spot=modeSpot(9,9,a),p=player.position
+ p.x=spot.x;p.z=spot.z;player.rotation.y=a;modeCamera(a,.62,8)
+ renderer.localClippingEnabled=true
+ juice={a,flying:[],halves:[],drops:[],score:0,lives:JUICE_LIVES,wave:0,next:1.2,over:false,combo:[],points:null,hud:null,best:+(localStorage.toraJuiceBest||0)}
+ juiceHud(true);hint('Juice Burst! Swing at the fruit, not the bombs',3600)
+}
+function juiceStop(){
+ if(!juice)return
+ for(const f of juice.flying)scene.remove(f.o)
+ for(const h of juice.halves)scene.remove(h.o)
+ for(const d of juice.drops)scene.remove(d.s)
+ juice.hud?.remove();if(crateBannerEl)crateBannerEl.hidden=true
+ renderer.localClippingEnabled=false;juice=null
+}
+// One toss: it reaches its highest point (apex) 0.9-1.6 m in front of the Toro, up to 1 m to either side, at 0.8-1.6 m
+// above the ground (where the fists reach: probe-juice measured hands 0.67-1.47 m up and 1.66 m forward), starting from further out in front, so it flies in, peaks in reach and falls past.
+function juiceToss(bomb){
+ const J=juice,a=J.a,p=player.position,fw=new V(sin(a),0,cos(a)),rt=new V(cos(a),0,-sin(a))
+ const apex=p.clone().addScaledVector(fw,.9+.7*Math.random()).addScaledVector(rt,(Math.random()*2-1))
+ apex.y=ground(apex.x,apex.z)+.8+.8*Math.random()
+ const from=apex.clone().addScaledVector(fw,2.5+1.5*Math.random()).addScaledVector(rt,(Math.random()*2-1)*2.5)
+ from.y=ground(from.x,from.z)-.4
+ const ta=Math.sqrt(2*(apex.y-from.y)/JUICE_G),v=new V((apex.x-from.x)/ta,JUICE_G*ta,(apex.z-from.z)/ta)
+ let o,kind=-1
+ if(bomb){o=bombModel();o.scale.setScalar(.75)}else{kind=Math.random()*3|0;o=new T.Group();createFruit(T,o,kind);o.scale.setScalar(JUICE_SCALE);scene.add(o)}
+ o.position.copy(from)
+ J.flying.push({o,kind,bomb,v,spin:new V((Math.random()-.5)*6,(Math.random()-.5)*6,(Math.random()-.5)*6),r:bomb?.42:.34,peaked:false})
+}
+// the points that cut: both fists and, with a weapon, its tip and the middle of the blade
+function juiceBlades(){
+ const pts=[sides[0].hand.getWorldPosition(new V()),sides[1].hand.getWorldPosition(new V())],i=equipped()
+ if(i>0){const obj=toyList[i-1].obj;if(obj.visible){pts.push(obj.localToWorld(new V(0,obj.userData.len,0)),obj.localToWorld(new V(0,obj.userData.len*.6,0)))}}
+ return pts
+}
+function juiceSeg(c,a,b){const ab=b.clone().sub(a),k=Math.max(0,Math.min(1,c.clone().sub(a).dot(ab)/max(1e-6,ab.lengthSq())));return a.clone().addScaledVector(ab,k).distanceTo(c)}
+function juiceCut(){
+ const J=juice,pts=juiceBlades(),body=player.position.clone()
+ if(!J.points||J.points.list.length!==pts.length){J.points={list:pts,body,at:t};return}
+ const dt=t-J.points.at;if(dt<.004)return
+ const moved=pts.some((q,k)=>q.distanceToSquared(J.points.list[k])>1e-8);if(!moved)return
+ const bodyMove=body.clone().sub(J.points.body)
+ for(let k=0;k<pts.length;k++){
+  const a=J.points.list[k],b=pts[k],d=b.clone().sub(a).sub(bodyMove)
+  if(d.length()/dt<JUICE_SWING)continue
+  for(let j=J.flying.length-1;j>=0;j--){const f=J.flying[j];if(juiceSeg(f.o.position,a,b)<f.r+.1)juiceSlice(j,d.normalize())}
+ }
+ J.points={list:pts,body,at:t}
+}
+function juiceSlice(j,dir){
+ const J=juice,f=J.flying.splice(j,1)[0]
+ if(f.bomb){bombBlast(f.o.position,f.o);if(f.o.userData.flame)spikedFree(f.o.userData.flame);scene.remove(f.o);juiceLife('BOOM! -1 life');return}
+ scene.remove(f.o)
+ // the cut plane holds the swing direction; its normal is across it (sideways to the swing, as level as it can be)
+ let n=dir.clone().cross(new V(0,1,0));if(n.lengthSq()<.01)n.set(1,0,0);n.normalize()
+ for(const s of [1,-1]){
+  const o=new T.Group();createFruit(T,o,f.kind);o.scale.setScalar(JUICE_SCALE);o.position.copy(f.o.position);o.quaternion.copy(f.o.quaternion);scene.add(o)
+  const local=n.clone().multiplyScalar(s).applyQuaternion(o.quaternion.clone().invert()),plane=new T.Plane(),base=new T.Plane(local,0)
+  o.traverse(m=>{if(m.isMesh){m.material=m.material.clone();m.material.clippingPlanes=[plane];m.material.side=T.DoubleSide}})
+  const cap=new T.Mesh(new T.CircleGeometry(.47,20),new T.MeshBasicMaterial({color:JUICE_FLESH[f.kind][0]}))
+  cap.quaternion.setFromUnitVectors(new V(0,0,1),local.clone().negate());cap.position.copy(local).multiplyScalar(-.005)
+  const core=new T.Mesh(new T.CircleGeometry(.24,16),new T.MeshBasicMaterial({color:JUICE_FLESH[f.kind][1]}));core.position.z=.003;cap.add(core);o.add(cap)
+  J.halves.push({o,plane,base,v:f.v.clone().multiplyScalar(.4).addScaledVector(n,2.2*s).add(new V(0,1.5,0)),spin:new V((Math.random()-.5)*8,(Math.random()-.5)*8,(Math.random()-.5)*8),age:0})
+ }
+ for(let k=0;k<14;k++){const s=new T.Sprite(new T.SpriteMaterial({color:JUICE_DROP[f.kind],transparent:true,depthWrite:false}));s.position.copy(f.o.position);s.scale.setScalar(.09+.08*Math.random());scene.add(s)
+  J.drops.push({s,v:new V((Math.random()-.5)*5,1+3*Math.random(),(Math.random()-.5)*5),age:0})}
+ swish(.6,0,true);tone(720+Math.random()*200,1400,.08,.04)
+ J.score++;J.combo.push(t)
+}
+function juiceLife(text){
+ const J=juice;J.lives--;hint(text,1300);tone(200,90,.3,.07)
+ if(J.lives<=0&&!J.over){J.over=true;J.best=max(J.best,J.score);localStorage.toraJuiceBest=J.best
+  crateBanner('JUICED OUT','#ff8a2a',J.score+' fruit · best '+J.best)}
+ juiceHudDraw()
+}
+function juiceFrame(dt){
+ const J=juice;if(!J)return
+ if(!J.over){
+  J.next-=dt
+  if(J.next<=0){J.wave++;const n=min(6,1+(J.wave>>1)),bomb=J.wave>=3&&Math.random()<min(.3,.1+.02*J.wave)
+   for(let k=0;k<n;k++)setTimeout(()=>{if(juice===J&&!J.over)juiceToss(false)},k*180)
+   if(bomb)setTimeout(()=>{if(juice===J&&!J.over)juiceToss(true)},n*180)
+   J.next=max(1.5,2.8-.06*J.wave)}
+  juiceCut()
+ }
+ for(let j=J.flying.length-1;j>=0;j--){
+  const f=J.flying[j],o=f.o;f.v.y-=JUICE_G*dt;o.position.addScaledVector(f.v,dt);o.rotation.x+=f.spin.x*dt;o.rotation.y+=f.spin.y*dt;o.rotation.z+=f.spin.z*dt
+  if(f.v.y<0)f.peaked=true
+  if(f.bomb){fuseRig(o);fuseBurn(o,true)}
+  if(f.peaked&&o.position.y<ground(o.position.x,o.position.z)-.5){J.flying.splice(j,1);if(f.bomb&&o.userData.flame)spikedFree(o.userData.flame);scene.remove(o);if(!f.bomb&&!J.over)juiceLife('Dropped one! -1 life')}
+ }
+ for(let j=J.halves.length-1;j>=0;j--){
+  const h=J.halves[j],o=h.o;h.age+=dt;h.v.y-=JUICE_G*dt;o.position.addScaledVector(h.v,dt);o.rotation.x+=h.spin.x*dt;o.rotation.z+=h.spin.z*dt
+  o.updateMatrixWorld();h.plane.copy(h.base).applyMatrix4(o.matrixWorld)
+  if(h.age>2.5){scene.remove(o);J.halves.splice(j,1)}
+ }
+ for(let j=J.drops.length-1;j>=0;j--){const d=J.drops[j];d.age+=dt;d.v.y-=12*dt;d.s.position.addScaledVector(d.v,dt);d.s.material.opacity=max(0,1-d.age/.7);if(d.age>.7){scene.remove(d.s);d.s.material.dispose();J.drops.splice(j,1)}}
+ // combo: slices within .35 s of each other, counted once the swing is over
+ if(J.combo.length&&t-J.combo.at(-1)>.35){const c=J.combo.length;J.combo=[];if(c>=3){J.score+=c;hint('COMBO x'+c+'! +'+c,1400);tone(880,1760,.18,.05)}}
+ juiceHudDraw()
+}
+function juiceHud(on){
+ if(!on){juice?.hud?.remove();return}
+ if(!document.getElementById('juiceHudCss')){const s=document.createElement('style');s.id='juiceHudCss';s.textContent='body.limboOn #juiceHud{display:none}';document.head.appendChild(s)}
+ const d=document.createElement('div');d.id='juiceHud'
+ d.style.cssText='position:fixed;left:18px;right:18px;top:12px;z-index:9;display:flex;pointer-events:none;color:#fff;-webkit-text-stroke:5px #1a1a1a;paint-order:stroke fill;font:900 34px Arial,sans-serif'
+ document.body.appendChild(d);juice.hud=d;juice.hudKey=''
+}
+function juiceHudDraw(){
+ const J=juice;if(!J?.hud)return
+ const key=J.score+'|'+J.lives;if(key===J.hudKey)return;J.hudKey=key
+ J.hud.innerHTML='<div>'+J.score+'<div style="font-size:18px">best '+max(J.best,J.score)+'</div></div><div style="margin-left:auto;font-size:30px;letter-spacing:4px">'
+  +Array.from({length:JUICE_LIVES},(_,k)=>k<J.lives?'🍓':'<span style="filter:grayscale(1);opacity:.4">🍓</span>').join('')+'</div>'
+}
+window.toroJuice={state:()=>juice&&{score:juice.score,lives:juice.lives,wave:juice.wave,flying:juice.flying.length,halves:juice.halves.length,over:juice.over},toss:b=>juiceToss(!!b)}
 
 // Parts never sink into each other more than the base Toro does. Numbers are measured from the model: the base Toro's overlaps are
 // head into torso .164, hand into torso .0315, foot top into torso .021, and a gap of .026 from each foot to the centre line.
@@ -11045,6 +11205,8 @@ function limboMenuBuild(){
    row('Leave Infinite Parkour',{sub:'back to the island',showIf:()=>pk.on,click:go(()=>{pkStop();playSolo()})}),
    row('Snack Panic',{sub:'kitchen rush, chop and serve',click:go(startKitchen)}),
    row('Leave Snack Panic',{sub:'back to the island',showIf:()=>!!kitchen,click:go(()=>{kitchenStop();playSolo()})}),
+   row('Juice Burst',{sub:'slice the fruit, not the bombs',click:go(startJuice)}),
+   row('Leave Juice Burst',{sub:'back to the island',showIf:()=>!!juice,click:go(()=>{juiceStop();playSolo()})}),
    row('Island',{sub:'play solo',click:go(modeGo(playSolo))}),
    row('Fruit practice',{sub:'with practice dummies',click:go(modeGo(playPractice))}),
    row('Bowl ball',{sub:'low gravity',click:go(modeGo(playBowl))}),
@@ -11660,7 +11822,7 @@ function smoothstep(a,b,x){const t=max(0,min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
 // Modes from the menu: any mode first ends the Toro Cart if one is running; a cart needs the solo game running, so it
 // starts that the way Island does, then the cart (cart.js).
 const modeGo=fn=>()=>{modeStop();fn()}
-function modeStop(){if(cart.on)cartStop();pkStop();kitchenStop()}   // pkStop is safe when the course is not on
+function modeStop(){if(cart.on)cartStop();pkStop();kitchenStop();juiceStop()}   // pkStop is safe when the course is not on
 function cartGo(name){modeStop();playSolo();cartStart(name)}
 
 // Toro Studio menu: the same boxes as the pause menu (limbo.js), standing round your Toro in the pause place (the Studio
