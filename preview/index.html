@@ -3969,10 +3969,10 @@ function paintTargets(){
  const off=new Set([...fadedParts].flatMap(partMeshes))
  return [torso,head.children[0],...sides.flatMap(s=>[s.hand,s.foot])].filter(o=>!off.has(o))
 }
-// Mirror: the same ray reflected across the body's centre line, facing forward (x = 0 in the body's own space). Head, torso and hands hang
-// from the body, so they mirror in the body's frame and stay lined up when the body sways or moves; the feet hang from the root, so they use that.
+// Mirror: the same ray reflected across the centre line of the part you hit, facing forward (x = 0 in that part's own space), so it never
+// drifts when the body sways, rolls or moves. Head and torso use their own centre line, the two hands the body's, the two feet the root's.
 function mirrorRay(ray,object){
- const frame=sides.some(s=>s.foot===object)?player:body
+ const frame=object===head.children[0]?head:object===torso?torso:sides.some(s=>s.foot===object)?player:body
  frame.updateWorldMatrix(true,false)
  const flip=v=>frame.localToWorld(frame.worldToLocal(v.clone()).multiply(new V(-1,1,1)))
  const o=flip(ray.origin),d=flip(ray.origin.clone().add(ray.direction)).sub(o).normalize()
