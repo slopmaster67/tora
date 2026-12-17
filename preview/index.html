@@ -4791,55 +4791,106 @@ function impactFX(id,weight=1,involved=true,damage=false,heavy=false){
  if(w>.6){tone(98,32,.27,.18*w);tone(1180,150,.059,.089)}
 
 }
-// Bomb explosion (a thrown bomb that hits or lands, gear.js): a white flash, a toon fireball of puffs that rise and cool
-// from yellow to orange to grey smoke, dark chunks thrown out under gravity, a ground shockwave ring, a scorch mark
-// that fades out, a camera shake by distance and a low boom. All unlit flat colours, like the rest of the effects.
-const blasts=[],blastBall=new T.IcosahedronGeometry(1,3),blastChunk=new T.BoxGeometry(.16,.16,.16),blastDisc=new T.CircleGeometry(1,28)
-const BLAST_FIRE=[new T.Color(0xfff6c8),new T.Color(0xffc23a),new T.Color(0xff6a1f),new T.Color(0x9a94a0)]
-function blastMat(color,opacity=1){return new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false})}
-function blastPuffMat(){return new T.MeshLambertMaterial({color:0xffe27a,emissive:0xffe27a})}
-function bombBlast(at){
- const p=at.clone(),floor=p.y-.6,parts=[]
- const flash=mesh(blastBall,blastMat(0xffffff),scene);flash.position.copy(p);parts.push({o:flash,kind:'flash'})
- for(let k=0;k<11;k++){
-  const a=k*2.4,r=k?.6+.8*Math.random():0,o=mesh(blastBall,blastPuffMat(),scene)
-  o.position.set(p.x+cos(a)*r,p.y+.1+.3*Math.random(),p.z+sin(a)*r)
-  parts.push({o,kind:'puff',size:(k?.5:.95)+.35*Math.random(),rise:.8+2.2*Math.random(),drift:new V(cos(a),0,sin(a)).multiplyScalar(r*1.5),delay:k*.02,life:1.7+.8*Math.random(),glow:.8+.4*Math.random()})
- }
- for(let k=0;k<12;k++){
-  const a=k*.52+Math.random()*.3,o=mesh(blastChunk,blastMat(k%3?0x3a3446:0xff8a2a),scene)
-  o.position.copy(p);parts.push({o,kind:'chunk',v:new V(cos(a)*(5+4*Math.random()),6+6*Math.random(),sin(a)*(5+4*Math.random())),spin:new V(Math.random()*12,Math.random()*12,0),floor})
- }
- const scorch=mesh(blastDisc,blastMat(0x241f2a,.55),scene);scorch.rotation.x=-PI/2;scorch.position.set(p.x,floor+.03,p.z);scorch.scale.setScalar(1.9);parts.push({o:scorch,kind:'scorch'})
- blasts.push({parts,age:0})
- ringAt(new V(p.x,floor+.08,p.z),4.2,0xffad31,true);ringAt(new V(p.x,floor+.1,p.z),2.6,0xfff1c0,true)
- const near=max(0,1-camera.position.distanceTo(p)/40)
- shakeAmp=max(shakeAmp,.08+.5*near*near)
- tone(90,28,.55,.09+.07*near);tone(180,40,.22,.05);swish(1,0,true)
+// Bomb: tchu-BOOM-u.u.u.u (PLAN_bomb.md). One shape language for the fire: the spiked ball (the fuse flame is a tiny one).
+// Pixels are flat square sprites (always face the camera), dark, creeper-style. The game has no bloom pass, so the warm
+// glow is an additive soft round sprite. Everything here is pooled per blast and removed after BLAST_END seconds.
+const BLAST_END=4,blasts=[],pixelsLive=[]
+const blastDisc=new T.CircleGeometry(1,28),spikeCone=new T.ConeGeometry(.2,.62,6).translate(0,1.12,0),spikeCore=new T.IcosahedronGeometry(1,2)
+const SPIKE_DIRS=(()=>{const g=new T.IcosahedronGeometry(1,1).toNonIndexed(),p=g.attributes.position,seen=new Map()
+ for(let k=0;k<p.count;k++){const v=new V().fromBufferAttribute(p,k).normalize(),key=v.toArray().map(x=>x.toFixed(3)).join();seen.set(key,v)}
+ return [...seen.values()]})()
+const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32)
+ g.addColorStop(0,'rgba(255,240,190,1)');g.addColorStop(.35,'rgba(255,170,70,.55)');g.addColorStop(1,'rgba(255,110,30,0)');x.fillStyle=g;x.fillRect(0,0,64,64)
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t})()
+// A spiked ball: outer red-orange shell (no depth write) with a smaller warm yellow one drawn over its middle.
+function spikedBall(outer=0xff5a1e,inner=0xffd84a){
+ const g=new T.Group(),layer=(color,s,order)=>{
+  const m=new T.MeshBasicMaterial({color,transparent:true,depthWrite:false}),l=new T.Group();l.scale.setScalar(s);l.renderOrder=order
+  const core=new T.Mesh(spikeCore,m);core.renderOrder=order;l.add(core)
+  for(const d of SPIKE_DIRS){const c=new T.Mesh(spikeCone,m);c.renderOrder=order;c.quaternion.setFromUnitVectors(new V(0,1,0),d);c.scale.y=.75+.5*Math.random();l.add(c)}
+  g.add(l);return m}
+ g.userData.mats=[layer(outer,1,5),layer(inner,.62,6)]
+ const glow=new T.Sprite(new T.SpriteMaterial({map:glowTex,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));glow.scale.setScalar(5.5);glow.renderOrder=7;g.add(glow);g.userData.glow=glow
+ return g
 }
+function spikedFree(g){for(const m of g.userData.mats)m.dispose();g.userData.glow.material.dispose();g.parent?.remove(g)}
+// Square pixel sprites: out and up fast, hard drag, then hover up, shrink in 4 steps and fade.
+const PIXEL_DARK=[0x1e1b22,0x2e2a33,0x45404b]
+function pixelBurst(at,n,speed,size,ember=0){
+ for(let k=0;k<n;k++){
+  const s=new T.Sprite(new T.SpriteMaterial({color:k<ember?(k%2?0xff7a1e:0xffc23a):PIXEL_DARK[k%3],transparent:true,depthWrite:false}))
+  const a=Math.random()*6.283,up=.25+.75*Math.random(),side=Math.sqrt(1-up*up)
+  s.position.copy(at);scene.add(s)
+  pixelsLive.push({s,v:new V(cos(a)*side,up,sin(a)*side).multiplyScalar(speed*(.5+.6*Math.random())),size:size*(.6+.7*Math.random()),age:0,life:1.6+1.2*Math.random(),rise:.5+.8*Math.random(),wob:Math.random()*6})
+ }
+}
+function pixelFrame(dt){
+ for(let i=pixelsLive.length-1;i>=0;i--){
+  const p=pixelsLive[i],u=p.age+=dt,s=p.s
+  p.v.multiplyScalar(Math.exp(-5.5*dt));s.position.addScaledVector(p.v,dt)
+  s.position.y+=p.rise*dt*min(1,u*1.5);s.position.x+=.25*sin(u*2.2+p.wob)*dt
+  const left=1-u/p.life,step=Math.ceil(max(0,left)*4)/4          // shrink in 4 steps: pixel look
+  s.scale.setScalar(p.size*step);s.material.opacity=min(1,left*2.2)
+  if(u>=p.life){scene.remove(s);s.material.dispose();pixelsLive.splice(i,1)}
+ }
+}
+// The lit fuse on a carried or flying bomb: a tiny spiked flame that flickers, a glow and spark pixels.
+function fuseTip(bomb){
+ if(!bomb.userData.tip){const p=bomb.geometry.attributes.position,c=bomb.geometry.attributes.color,tip=new V();let n=0,top=-9
+  for(let k=0;k<p.count;k++)top=max(top,p.getY(k))
+  for(let k=0;k<p.count;k++)if(p.getY(k)>top-.06){tip.x+=p.getX(k);tip.y+=p.getY(k);tip.z+=p.getZ(k);n++}
+  bomb.userData.tip=tip.divideScalar(max(1,n))}
+ return bomb.userData.tip
+}
+function fuseBurn(bomb,lit){
+ let f=bomb.userData.flame
+ if(!lit){if(f)f.visible=false;return}
+ if(!f){f=bomb.userData.flame=spikedBall(0xff6a1e,0xffe27a);f.userData.glow.scale.setScalar(4);bomb.add(f);f.position.copy(fuseTip(bomb)).y+=.08}
+ f.visible=true;const k=.16+.045*sin(t*88)+.02*sin(t*53);f.scale.set(k,k*(1.25+.2*sin(t*71)),k);f.rotation.y=t*7
+ if(Math.random()<.22){const w=bomb.localToWorld(f.position.clone());pixelBurst(w,1,2.2,.07,1)}
+}
+function blastSound(){tone(90,28,.55,.13);tone(180,40,.22,.06);swish(1,0,true)}
+// at: where the bomb hit. bomb: its model (kept for the suck-in, then hidden).
+function bombBlast(at,bomb=null){
+ const p=at.clone(),floor=p.y-.6,b={age:0,p,floor,popped:false,u:0,bomb:null}
+ if(bomb){const o=bomb.clone(false);o.material=bomb.material.clone();o.position.copy(bomb.position);o.quaternion.copy(bomb.quaternion);scene.add(o);b.bomb=o}
+ tone(300,900,.1,.05)                                                  // tchu: the quick inhale
+ blasts.push(b)
+}
+function blastPop(b){
+ const p=b.p;b.popped=true
+ if(b.bomb){scene.remove(b.bomb);b.bomb.material.dispose();b.bomb=null}
+ b.fire=spikedBall();b.fire.position.copy(p);scene.add(b.fire)
+ b.flash=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:0xffffff,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));b.flash.position.copy(p);b.flash.scale.setScalar(9);b.flash.renderOrder=8;scene.add(b.flash)
+ b.scorch=mesh(blastDisc,new T.MeshBasicMaterial({color:0x241f2a,transparent:true,opacity:.55,depthWrite:false}),scene);b.scorch.rotation.x=-PI/2;b.scorch.position.set(p.x,b.floor+.03,p.z);b.scorch.scale.setScalar(1.9)
+ ringAt(new V(p.x,b.floor+.08,p.z),4.4,0xffad31,true)
+ pixelBurst(p,56,12,.3,10)
+ const near=max(0,1-camera.position.distanceTo(p)/40);shakeAmp=max(shakeAmp,.1+.55*near*near);blastSound()
+}
+const BLAST_POPS=[.45,.75,1.05,1.35]
 function blastFrame(dt){
+ pixelFrame(dt)
  for(let i=blasts.length-1;i>=0;i--){
   const b=blasts[i],u=b.age+=dt
-  for(const q of b.parts){
-   const o=q.o,m=o.material
-   if(q.kind==='flash'){o.scale.setScalar(.5+1.3*min(1,u/.04));m.opacity=max(0,1-u/.09);o.visible=m.opacity>0}
-   else if(q.kind==='puff'){
-    // grows fast, rises and drifts out, cools yellow > orange > red > grey (the glow fades so the smoke shows light
-    // and shadow), then shrinks away: solid shapes the whole time, no see-through layers
-    const w=max(0,u-q.delay),grow=1-(1-min(1,w/.22))**3,end=max(0,(w-q.life*.55)/(q.life*.45))
-    o.scale.setScalar(max(0,.12+q.size*(grow+.25*min(w,1.2)))*(1-end*end));o.visible=end<1
-    o.position.y+=q.rise*dt*(w<1?1:.35);o.position.addScaledVector(q.drift,dt*max(0,1-1.4*w))
-    const heat=min(3,w/.16*q.glow),c=min(2,Math.floor(heat))
-    m.color.copy(BLAST_FIRE[c]).lerp(BLAST_FIRE[c+1],min(1,heat-c));m.emissive.copy(m.color).multiplyScalar(max(0,1-heat/3))
-   }
-   else if(q.kind==='chunk'){
-    if(o.visible){q.v.y-=24*dt;o.position.addScaledVector(q.v,dt);o.rotation.x+=q.spin.x*dt;o.rotation.y+=q.spin.y*dt
-     if(o.position.y<q.floor+.08){o.position.y=q.floor+.08;q.v.y*=-.35;q.v.x*=.6;q.v.z*=.6}}
-    m.opacity=u<1.2?1:max(0,1-(u-1.2)/.5);o.visible=m.opacity>0
-   }
-   else if(q.kind==='scorch')m.opacity=.55*(u<2.5?1:max(0,1-(u-2.5)/1.5))
+  if(!b.popped){                                                       // tchu: squash, then swell and redden
+   if(b.bomb){const w=u/.1,sq=w<.4?1-.3*(w/.4):.7+.65*((w-.4)/.6)**2;b.bomb.scale.set(2-sq*.85,sq,2-sq*.85).multiplyScalar(w<.4?1:1+.25*(w-.4));b.bomb.material.color.setRGB(1,1-.6*w,1-.7*w)}
+   if(u>=.1)blastPop(b);continue
   }
-  if(u>4){for(const q of b.parts){scene.remove(q.o);q.o.material.dispose()}blasts.splice(i,1)}
+  const w=u-.1
+  b.flash.material.opacity=w<.035?1:0;b.flash.visible=w<.035
+  if(b.fire){
+   const pop=w<.05?1.15*(1-(1-w/.05)**3):w<.11?1:w<.45?1-((w-.11)/.34)**2:0   // fast in, hold (hit-stop), shrink out
+   const over=w>=.05&&w<.08?1.15-.15*(w-.05)/.03:1
+   b.fire.scale.setScalar(max(0,pop*over)*1.6);if(w>=.11)b.fire.rotation.y+=dt*1.5
+   b.fire.userData.glow.material.opacity=max(0,1-w/.5)
+   if(w>=.45){spikedFree(b.fire);b.fire=null}
+  }
+  while(b.u<BLAST_POPS.length&&w>=BLAST_POPS[b.u]){                    // u.u.u.u
+   const q=b.p.clone().add(new V((Math.random()-.5)*2,1+w*.9,(Math.random()-.5)*2))
+   pixelBurst(q,8,4,.24);tone(120-b.u*18,60-b.u*8,.16,.05-b.u*.009);b.u++
+  }
+  if(b.scorch)b.scorch.material.opacity=.55*(u<2.5?1:max(0,1-(u-2.5)/1.5))
+  if(u>BLAST_END){if(b.scorch){scene.remove(b.scorch);b.scorch.material.dispose()}if(b.flash){scene.remove(b.flash);b.flash.material.dispose()}blasts.splice(i,1)}
  }
 }
 
@@ -7414,6 +7465,7 @@ function bombModel(){
 function showShots(){
  carriedBomb.visible=!!meterNow().bomb&&!editing
  carriedBomb.position.copy(head.localToWorld(new V(0,1.24,0)))
+ carriedBomb.scale.setScalar(1+.06*max(0,sin(t*15.7)));fuseBurn(carriedBomb,carriedBomb.visible)   // ticking pulse, lit fuse (PLAN_bomb.md)
  const bombs=packet?.bombs||sim.bombs
  for(let j=0;j<2;j++){
   const b=pickupModels[j]??=bombModel(),q=bombs[j]
@@ -7478,10 +7530,15 @@ function showShots(){
    m.edge(o,true,new V(.17,1.57,0),.98)
    continue
   }
+  if(q.i===9){                                        // the bomb in flight: stretched along its path, slow tumble, fuse burning
+   const v=new V(q.vx??0,q.vy??0,q.vz??0);o.position.set(q.x,q.y,q.z)
+   if(v.lengthSq()>.01)o.quaternion.setFromUnitVectors(new V(0,1,0),v.normalize());o.rotateY(q.age*8)
+   o.scale.set(.9,1.15,.9);fuseBurn(o,true);m.trail(o,true,new V(0,.4,0));continue
+  }
   o.position.set(q.x,q.y,q.z);o.rotation.set(q.i===2||q.i===8?PI/2:t*19,q.a,0,'YXZ')
   m.trail(o,true,new V(0,.4,0))
  }
- for(const [key,m] of flying)if(!seen.has(key)){if(m.chain){scene.remove(m.chain);m.chain.dispose()}if(key%10===9)bombBlast(m.obj.position);if(m.edge){m.edge.dispose();ringAt(m.obj.position.clone(),.41,0xffedaa,true);if(key===myId*10+1||key===myId*10+7)tone(194,78,.09)}scene.remove(m.obj);m.trail.dispose();flying.delete(key)}
+ for(const [key,m] of flying)if(!seen.has(key)){if(m.chain){scene.remove(m.chain);m.chain.dispose()}if(key%10===9){bombBlast(m.obj.position,m.obj);if(m.obj.userData.flame)spikedFree(m.obj.userData.flame)}if(m.edge){m.edge.dispose();ringAt(m.obj.position.clone(),.41,0xffedaa,true);if(key===myId*10+1||key===myId*10+7)tone(194,78,.09)}scene.remove(m.obj);m.trail.dispose();flying.delete(key)}
 }
 const toyColors=[0,0xff8246,0x43edff,0xff70bc,0xffdf49,0x8b91ff,0xff6334,0x86f2ef,0xff8846]
 let swingRequest=false,swingAge=10,swingSide=1,immuneUntil=0,gearId=0,spinTurn=0,weaponBlend=0
