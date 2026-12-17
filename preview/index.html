@@ -5149,6 +5149,9 @@ function swingRope(b,p,dt,dir){
  if(dir.lengthSq()>.01)vel.addScaledVector(dir,dt*7)
  vel.clampLength(0,32)
 }
+// runScale: a mode's multiplier on the Toro's ground run, walk and sprint speed (Infinite Parkour sets it from pkSpeed and
+// resets it to 1 in pkStop). 1 = the normal game, unchanged.
+let runScale=1
 function step(dt){
  t+=dt;clock.value=t;petals.tick(dt)
  let p=player.position,old=age;age+=dt
@@ -5224,7 +5227,7 @@ function step(dt){
  }else{diveRate=depthBelow=swimBank=0}
  if(!p.y||wallRide||grip)airDash=false
  fastRun+=((sprinting&&moving&&t-sprintPressed>.82&&!p.y&&!swimming?1:0)-fastRun)*(1-exp(-dt*5))
- const base=holdingPlayer(myId)!=null?3.35:((sprinting?16.8+4.4*fastRun:keys.KeyZ?3.35:8.25)*(1-paddle)+(sprinting?10.2:5.4)*paddle)/(mass**.12)*(heldBy(myId)!=null?GRAB_SPRING.heldMove:1)
+ const base=holdingPlayer(myId)!=null?3.35:((sprinting?16.8+4.4*fastRun:keys.KeyZ?3.35:8.25)*(1-paddle)+(sprinting?10.2:5.4)*paddle)/(mass**.12)*(heldBy(myId)!=null?GRAB_SPRING.heldMove:1)*runScale
  if(gliding){
   const angle=Math.atan2(vel.x,vel.z),a=Math.atan2(dir.x,dir.z)-angle
   const steer=moving?max(-2.9*dt,min(2.9*dt,Math.atan2(sin(a),cos(a)))):0
@@ -8210,7 +8213,8 @@ const PK={
  rampLength:35,                          // segments for difficulty to reach 63% of its top
  checkpointEvery:6,
  speedPerMinute:1,                       // owner: the run speeds up the longer you survive, about +1x per minute (one number to change)
- speedCap:3,                             // the multiplier stops here so the Toro stays controllable
+ speedCap:3,
+ secondsPerSegment:5,                    // a segment takes about this long to cross, used to guess the speed at segment i                             // the multiplier stops here so the Toro stays controllable
  hookReady:false,                        // grapple and balloon segments need the hook (layer 5); off until it exists
  maxRise:3.2,                           // the tallest step up a jump may ask for (the jump itself peaks near 5.2 m)
  midHeight:22,                           // heights wander around this (the drawn course sits on a base above the sea)
@@ -8227,7 +8231,9 @@ function pkDifficulty(i){return 1-Math.exp(-i/PK.rampLength)}
 function pkReach(dy,speed=1){const v=PK.jump,g=PK.gravity,disc=v*v-2*g*dy;if(disc<0)return 0;return PK.run*speed*((v+Math.sqrt(disc))/g)}
 function pkSafety(d){return PK.safetyStart+(PK.safetyEnd-PK.safetyStart)*d}
 // Is a jump over a horizontal gap of `gap` metres, landing `dy` metres higher, within the safety share at difficulty d?
-function pkJumpOk(gap,dy,d){return gap<=pkReach(dy)*pkSafety(d)+1e-9}
+function pkJumpOk(gap,dy,d,speed=1){return gap<=pkReach(dy,speed)*pkSafety(d)+1e-9}
+// The run speed multiplier the player is expected to have when they reach segment i (so later gaps are longer and stay jumpable at that speed).
+function pkSpeedAt(i){return pkSpeed(i*PK.secondsPerSegment)}
 const PK_TYPES=['pad','gap','steps','wallrun','grapple','balloon','beam']
 function pkPickType(rng,i,prevType,d){
  const w={pad:i<2?6:2.2*(1-d)+.3,gap:4,steps:2.5,wallrun:i<5?0:2+2*d,grapple:i<8?0:1.5+2*d,balloon:i<6?0:1.5+1.5*d,beam:i<4?0:1+2*d}
@@ -8262,19 +8268,19 @@ function pkBuild(type,rng,i,d,entry){
   seg.exit=ex
  }else if(type==='gap'){
   let dy=Math.min(PK.maxRise,(rng()-.5-pkPull(e.y))*(2+4*d));if(e.y-PK.midHeight>PK.maxAbove)dy=Math.min(dy,-1);if(PK.midHeight-e.y>PK.maxBelow)dy=Math.max(dy,1)
-  const gapMax=pkReach(dy)*pkSafety(d),gap=gapMax*(.78+.22*rng())
-  if(!pkJumpOk(gap,dy,d)){seg.valid=false;return seg}
+  const sp=pkSpeedAt(i),gapMax=pkReach(dy,sp)*pkSafety(d),gap=gapMax*(.78+.22*rng())
+  if(!pkJumpOk(gap,dy,d,sp)){seg.valid=false;return seg}
   const kick=4,land=pad*1.4+rng()*2
   pieces.push({kind:'island',x:e.x+Math.sin(heading)*kick/2,y:e.y,z:e.z+Math.cos(heading)*kick/2,w:pad*2,l:kick,heading,walls:false})
   const far=pkAdvance(e,heading,kick+gap+land/2,dy)
   pieces.push({kind:'island',x:far.x,y:far.y,z:far.z,w:pad*2,l:land,heading,walls:false})
-  seg.exit=pkAdvance(e,heading,kick+gap+land,dy);seg.maxGap=gap;seg.dy=dy
+  seg.exit=pkAdvance(e,heading,kick+gap+land,dy);seg.maxGap=gap;seg.dy=dy;seg.speed=sp
  }else if(type==='steps'){
   const n=3+Math.floor(rng()*(2+3*d)),dir=e.y-PK.midHeight>PK.maxAbove?-1:PK.midHeight-e.y>PK.maxBelow?1:rng()<.5-pkPull(e.y)?1:-1,riser=1.2+1.8*d
   let cur=e,dist=0
   for(let k=0;k<n;k++){
    let dd=dir;if(cur.y+dd*riser>PK.midHeight+PK.maxAbove)dd=-1;if(cur.y+dd*riser<PK.midHeight-PK.maxBelow)dd=1
-   const gap=Math.min(pkReach(dd*riser)*pkSafety(d)*.7,2+4*d)
+   const gap=Math.min(pkReach(dd*riser,pkSpeedAt(i))*pkSafety(d)*.7,2+4*d*pkSpeedAt(i))
    const nx=pkAdvance(cur,heading,gap+pad*.9,dd*riser)
    pieces.push({kind:'island',x:nx.x-Math.sin(heading)*pad*.45,y:nx.y,z:nx.z-Math.cos(heading)*pad*.45,w:pad*1.5,l:pad*.9,heading,walls:false})
    cur=nx;dist+=gap+pad*.9;seg.maxGap=Math.max(seg.maxGap,gap)
@@ -8290,13 +8296,13 @@ function pkBuild(type,rng,i,d,entry){
   const end=pkAdvance(e,heading,6+panels*spacing+3,0)
   pieces.push({kind:'island',x:end.x,y:end.y,z:end.z,w:pad*2,l:pad*1.6,heading,walls:false});seg.exit=pkAdvance(e,heading,6+panels*spacing+3+pad*.8,0)
  }else if(type==='grapple'){
-  const gap=(pkReach(0)*pkSafety(d))*(1.25+.5*d),n=1+Math.floor(d*3),span=gap/(n+1)
+  const gap=(pkReach(0,pkSpeedAt(i))*pkSafety(d))*(1.25+.5*d),n=1+Math.floor(d*3),span=gap/(n+1)
   for(let k=1;k<=n;k++){const at=pkAdvance(e,heading,k*span,8+rng()*3);pieces.push({kind:'anchor',x:at.x,y:at.y,z:at.z,radius:.9})}
   const far=pkAdvance(e,heading,gap+pad*.6,rng()*2-.5)
   pieces.push({kind:'island',x:far.x,y:far.y,z:far.z,w:pad*2,l:pad*1.2,heading,walls:false});seg.exit=pkAdvance(e,heading,gap+pad*1.2,far.y-e.y)
   seg.maxGap=gap;seg.needsHook=true
  }else if(type==='balloon'){
-  const n=2+Math.floor(d*4),step=pkReach(0)*pkSafety(d)*.8
+  const n=2+Math.floor(d*4),step=pkReach(0,pkSpeedAt(i))*pkSafety(d)*.8
   for(let k=1;k<=n;k++){const at=pkAdvance(e,heading+(rng()-.5)*.3*d,k*step,2+rng()*5+k*.8);pieces.push({kind:'balloon',x:at.x,y:at.y,z:at.z,boost:11+3*d,radius:.9-.35*d})}
   const far=pkAdvance(e,heading,(n+1)*step,n*.8);pieces.push({kind:'island',x:far.x,y:far.y,z:far.z,w:pad*2,l:pad*1.4,heading,walls:false})
   seg.exit=pkAdvance(e,heading,(n+1)*step+pad*.7,n*.8);seg.maxGap=step;seg.needsHook=true
@@ -8399,7 +8405,7 @@ function pkStart(seed=PKG.seed){
 function pkStop(){
  if(!pk.on)return
  for(const s of pk.segs)pkDrop(s)
- pk.segs=[];pk.on=false;pkHud(false)
+ pk.segs=[];pk.on=false;runScale=1;pkHud(false)
 }
 function pkShift(sx,sz){
  PKG.origin[0]-=sx;PKG.origin[1]-=sz
@@ -8427,6 +8433,7 @@ function pkTricks(dt,p){
 function pkFrame(dt){
  if(!pk.on)return
  pk.clock+=dt
+ runScale=pkSpeed(pk.clock)   // the run speeds up the longer you survive (owner): +PK.speedPerMinute per minute, capped
  const p=player.position
  const r=Math.hypot(p.x,p.z);if(r>PKG.rebaseAt){const k=(r-PKG.keep)/r;pkShift(p.x*k,p.z*k)}
  const wx=p.x,wz=p.z,wy=p.y+altitude
@@ -8439,7 +8446,7 @@ function pkFrame(dt){
  // a fall: far below the lowest part of the course nearby (the sea), back to the last checkpoint
  const lowest=Math.min(...pk.segs.map(s=>Math.min(...s.pieces.map(q=>q.y))))
  if(wy<Math.max(1.2,lowest-PKG.fallBelow)||wy<-.6&&!p.y){pk.falls++;pk.air=null;pk.chain=0;pkSpawnAt(pk.cp)}
- if(pk.hud)pk.hud.textContent='CHECKPOINT '+(pk.splits.length)+'   '+pkFmt(pk.clock-pk.lastCp)+'\nSEGMENT '+pk.at+(pk.splits.length?'   LAST '+pkFmt(pk.splits[pk.splits.length-1]):'')+'   FALLS '+pk.falls+'\nSCORE '+pk.score+(pk.clock-pk.textAt<2.5?'\n'+pk.text:'')
+ if(pk.hud)pk.hud.textContent='CHECKPOINT '+(pk.splits.length)+'   '+pkFmt(pk.clock-pk.lastCp)+'\nSEGMENT '+pk.at+(pk.splits.length?'   LAST '+pkFmt(pk.splits[pk.splits.length-1]):'')+'   FALLS '+pk.falls+'\nSPEED x'+runScale.toFixed(1)+'   SCORE '+pk.score+(pk.clock-pk.textAt<2.5?'\n'+pk.text:'')
 }
 function pkGo(seed){playSolo();pkStart(seed)}
 window.toroParkour={start:pkGo,stop:()=>{pkStop();playSolo()},state:()=>({on:pk.on,at:pk.at,segs:pk.segs.map(s=>s.index+':'+s.type),cp:pk.cp&&pk.cp.index,splits:pk.splits,falls:pk.falls,score:pk.score,chain:pk.chain,text:pk.text,scoreTable:PKSCORE,pos:[player.position.x,player.position.y,altitude].map(n=>+n.toFixed(2))}),tp:i=>{const s=pk.segs.find(s=>s.index===i);if(s)pkSpawnAt(s);return !!s},sim:()=>sim.ledges.length}
