@@ -11788,8 +11788,22 @@ function limboMenuPlace(){
  for(const [key,rows] of Object.entries(limbo.rows)){
   // Rows stack by their own heights with a small gap (control rows are taller), in the order they were opened in.
   const tops=[];let y=.73;for(const p of [...rows].sort((a,b)=>(a.slot??99)-(b.slot??99))){tops[rows.indexOf(p)]=y-p.h/2;if(p.slot!==undefined&&limboShows(p))y-=p.h+.04}
-  const w=key==='weapon',items=rows.map((p,k)=>[p,w?at(2.4,(limbo.live?.6:.85)-k*(limbo.live?.19:.22),.2,-.3):at(-2.15,tops[k],.2,.3)])
-  const opener=limbo.panels.find(p=>p.opens===key),head=w?at(2.4,limbo.live?.88:1.18,.2,-.3):at(-2.15,.95,.2,.3)
+  const w=key==='weapon'
+  let items=rows.map((p,k)=>[p,w?at(2.4,(limbo.live?.6:.85)-k*(limbo.live?.19:.22),.2,-.3):at(-2.15,tops[k],.2,.3)])
+  let head=w?at(2.4,limbo.live?.88:1.18,.2,-.3):at(-2.15,.95,.2,.3)
+  // Main menu (the camera does not pan to a list there): the list starts at the screen's edge (weapons right, the rest
+  // left) and wraps into another column before it runs off the bottom. Screen half-height is 1.57 units at any lens.
+  if(mc){
+   const halfW=1.57*limbo.cam.aspect,wide=max(...rows.map(p=>p.w)),x0=w?halfW-.65-wide/2:-halfW+.65+wide/2,dir=w?-1:1,pos=[]
+   let y=.73,c=0
+   for(const p of [...rows].sort((a,b)=>(a.slot??99)-(b.slot??99))){
+    const shown=p.slot!==undefined&&limboShows(p)
+    if(shown&&y-p.h< -1.42&&y<.73){c++;y=.73}
+    pos[rows.indexOf(p)]=at(x0+dir*c*(wide+.1),y-p.h/2,.2,w?-.3:.3);if(shown)y-=p.h+.04
+   }
+   items=rows.map((p,k)=>[p,pos[k]]);head=at(x0,.95,.2,w?-.3:.3)
+  }
+  const opener=limbo.panels.find(p=>p.opens===key)
   lift([...items.filter(([p])=>p.mesh.visible),[opener,head]])
   for(const [p,s] of items)home.set(p,s)
   if(opener)page.set(opener,head)
