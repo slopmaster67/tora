@@ -9467,13 +9467,13 @@ void main(){
 const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_FragColor=vec4(texture2D(tex,vUv).rgb,1.);}'
 function moshParams(p,out={}){
  const ss=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
- out.dark=.92*ss(0,.4,p)*(1-ss(.62,.85,p))                        // properly dark, with the white outlines and ring for contrast
- out.edge=ss(.03,.2,p)*(1-.6*ss(.5,.75,p))
- out.ring=p>.02&&p<.34?p/.34*1.5:0
- out.lost=p>.3?1:0                                                // from here the decoder has lost the keyframe: pixels only move
-  out.refresh=p>=.985?2:ss(.6,.92,p)                               // blocks refresh to the shore at scattered times
+ out.dark=.92*ss(0,.42,p)*(1-ss(.75,.92,p))                        // properly dark, with the white outlines and ring for contrast
+ out.edge=ss(.03,.2,p)*(1-.6*ss(.6,.85,p))
+ out.ring=p>.02&&p<.4?p/.4*1.5:0
+ out.lost=p>.5?1:0                                                // from here the decoder has lost the keyframe: pixels only move
+  out.refresh=p>=.985?2:ss(.72,.95,p)                               // blocks refresh to the shore at scattered times
  out.gain=1.3
- out.useKey=p>.45?1:0                                             // which picture's motion drags the old one
+ out.useKey=p>.7?1:0                                             // which picture's motion drags the old one
  return out
 }
 // Time scale for the world during the time stop: s = 0..1 across the slow-down. Gentle at first, then it winds down hard and stops (a record player cut off).
@@ -9623,7 +9623,7 @@ function pauseSoundEnter(){
 // crackle underneath; the colour-bar peak (p about .6-.85) is the loudest. When p passes .9 on the way in, one soft lock-in chord rises out of it.
 function pauseSoundGlitch(p,dt){
  if(!pauseSoundReady())return
- const a=audio,n=a.currentTime,k=max(0,min(1,(p-.3)/.25))*(1-max(0,min(1,(p-.7)/.2)))
+ const a=audio,n=a.currentTime,k=max(0,min(1,(p-.5)/.25))*(1-max(0,min(1,(p-.7)/.2)))
  // No noise, blips or static during the mosh: the picture does the glitching, the sound only slows down (the tape stop in pauseSoundEnter).
  // The lock-in: once, as p crosses .9 going in (and once, backwards, going out) a quiet open fifth blooms and fades in the room.
  if((pauseSoundLast<.9&&p>=.9)||(pauseSoundLast>.9&&p<=.9)){
@@ -9704,7 +9704,7 @@ window.toroPauseSoundDebug={
 // visible pixels of that part, so anything in front still covers it). Weapon: pick from the list; the one in the hand flashes
 // white, bursts into pixel sparkles that drift up and fade, and the new one pops in white and settles into its colours.
 // Online rooms keep the old Esc menu: time can't stop there.
-const LIMBO_SLOW=1,LIMBO_IN=1.5,LIMBO_OUT=.9,LIMBO_RAMP=.3,LIMBO_SHORE_FROM=.3,LIMBO_GLIDE=.55   // seconds; the pixel warp (tvglitch.js) owns the whole p curve, the shore is drawn from p .4
+const LIMBO_SLOW=1.1,LIMBO_IN=2,LIMBO_OUT=.9,LIMBO_RAMP=.3,LIMBO_SHORE_FROM=.55,LIMBO_GLIDE=.55   // seconds; the pixel warp (tvglitch.js) owns the whole p curve, the shore is drawn from p .4
 const LIMBO_OUTLINE_LAYER=5
 const limbo={state:'',t:0,real:0,scene:null,cam:null,figure:null,hand:[],held:[],leaving:null,pending:null,current:0,shown:0,pan:0,
  sparks:null,quad:null,quadScene:null,quadCam:null,world:null,shoreTex:null,ray:new T.Raycaster,mouse:new T.Vector2(9,9),look:new T.Vector2,
