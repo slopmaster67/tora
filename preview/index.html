@@ -12506,6 +12506,12 @@ function menuVisitFrame(dt){
  if(punch){P.body.rotation.x+=-.22*v.ant+.32*v.ext;const {s,hand}=P.sides[1];hand.position.set(s*.42,.98+.3*v.ant,.5-.2*v.ant+.5*v.ext)}
  v.rig.updateMatrixWorld(true)
 }
+// Console hook for checks (like toroCart / toroJuice): force a visitor, read the menu Toro's state.
+window.toroMenuDebug={
+ visit:(mood='friend',exit)=>{if(!menuToro.on)return 'main menu not on';menuVisitEnd();menuVisitStart();menuToro.visit.mood=mood;if(exit)menuToro.visit.exit=exit;return mood},
+ shot:name=>{if(!MENU_SHOTS[name])return Object.keys(MENU_SHOTS);menuShot(name);return name},
+ state:()=>({on:menuToro.on,act:menuToro.ai?.act,shot:menuToro.shot?.name,at:player.position.toArray().map(n=>+n.toFixed(2)),
+  visit:menuToro.visit&&{mood:menuToro.visit.mood,stage:menuToro.visit.stage,style:menuToro.visit.style,exit:menuToro.visit.exit,at:menuToro.visit.rig.position.toArray().map(n=>+n.toFixed(2))}})}
 
 // Toro Studio menu: the same boxes as the pause menu (limbo.js), standing round your Toro in the pause place (the Studio
 // is drawn there: see 'the Studio stands in the pause place' below). Replaces the old side panel.
