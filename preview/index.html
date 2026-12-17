@@ -11738,6 +11738,7 @@ const LIMBO_OUTLINE_LAYER=5,LIMBO_OCCLUDER_LAYER=6   // 6: the Toro's own meshes
 // How far the boxes keep their turn: a quarter of it, so they nearly face the camera (owner: a flatter angle, the
 // push on hover then goes straight back and no box slides across another's line)
 const LIMBO_TURN=.25
+const LIMBO_AFK=8   // seconds without input before the menu fades away
 const LIMBO_INK_LAYER=7,LIMBO_INK={tex:{value:null},res:{value:new T.Vector2(1,1)},on:{value:0}}
 const limbo={state:'',t:0,real:0,scene:null,cam:null,figure:null,hand:[],held:[],leaving:null,pending:null,current:0,shown:0,pan:0,
  sparks:null,quad:null,quadScene:null,quadCam:null,world:null,shoreTex:null,ray:new T.Raycaster,mouse:new T.Vector2(9,9),look:new T.Vector2,
@@ -12142,7 +12143,7 @@ function limboTitleFrame(){
  // The same drifting field the shader uses, sampled once on the CPU for the depth split between the layers.
  const flick=Math.random()<.05?.7+Math.random()*.15:.93+Math.random()*.07
  // With a list open the title wipes away (and back when it closes), so only that menu is left.
- ti.dim=(ti.dim||0)+((limbo.open?1:0)-(ti.dim||0))*.2;open*=1-ease(ti.dim)
+ ti.dim=(ti.dim||0)+((limbo.open?1:0)-(ti.dim||0))*.2;open*=(1-ease(ti.dim))*(limbo.awake??1)
  for(const m of [ti.line,ti.fill]){const u=m.material.uniforms;u.time.value=now;u.open.value=open}
  ti.line.material.uniforms.flick.value=flick
  ti.fill.position.z=0   // locked to the outline (no parallax between them)
@@ -12164,7 +12165,7 @@ function limboMenuPlace(){
  const ground=(x,z)=>limbo.live?max(terrainHeight(x,z,sim.radius),-1.03):limbo.shore.groundY(x,z)
  const lift=items=>{if(mc)return;let l=0;for(const [p,s] of items){const h=(p?.h??.43)/2*v.s+.08*v.s;l=max(l,ground(s.pos.x,s.pos.z)+h-s.pos.y)}for(const [,s] of items)s.pos.y+=l}
  const title=at(-.6,1.02,.3,.16),col=[],home=new Map,page=new Map   // the logo stays put (lifting it with the column pushed it off the top)
- home.set(limbo.panels[0],mc?at(1.2,1.12,.25,-.22):at(1.05,.25,.25,-.22))   // main menu: top right, above the roaming Toro
+ home.set(limbo.panels[0],mc?at(.98,.62,.1,-.2):at(1.05,.25,.25,-.22))   // main menu: right, level with the column's top (and the column's size, below)
  limbo.panels.filter(p=>p.col&&limboShows(p)).forEach((p,k,all)=>{const s=at(-.95,.62-k*.28-(k===all.length-1?.04:0),.1,.2);home.set(p,s);col.push([p,s])})
  lift(col);lift([[limbo.panels[0],home.get(limbo.panels[0])]])
  for(const [key,rows] of Object.entries(limbo.rows)){
@@ -12194,11 +12195,12 @@ function limboMenuPlace(){
   const k=ease(p.tk||0),pg=page.get(p)
   p.mesh.position.copy(s.pos);p.mesh.quaternion.copy(s.quat)
   if(pg&&k>0){p.mesh.position.lerp(pg.pos,k);p.mesh.quaternion.slerp(pg.quat,k)}
-  p.mesh.scale.setScalar(v.s*(1+.3*k))   // a page title is a little bigger than the box it was
+  p.mesh.scale.setScalar(v.s*(1+.3*k)*(mc&&p===limbo.panels[0]?.8:1))   // a page title is a little bigger than the box it was; the main menu's weapon box as small as the column's
  }
  limbo.title.group.position.copy(title.pos);limbo.title.group.quaternion.copy(title.quat);limbo.title.group.scale.setScalar(v.s)
 }
 function limboMenuOpen(at){
+ limbo.active=performance.now();limbo.awake=1   // a menu that just opened is awake
  limbo.panels.forEach((p,k)=>{if(!limboShows(p))return;p.born=at+.05+k*.06;p.mesh.visible=true;p.closing=0})
  Object.assign(limbo.title,{born:at,closing:0});limbo.title.group.visible=!!limbo.main   // the logo: main menu only, not the Esc menu
  limboMenuPlace()
@@ -12239,6 +12241,11 @@ function limboMenuFrame(){
  }
  if(hover!==limbo.hover&&hover)pauseSoundHover()
  limbo.hover=hover;canvas.style.cursor=hover?'pointer':''
+ // Away from the keys and mouse for LIMBO_AFK seconds: the menu fades out (about a second) and leaves the shore and
+ // the Toro; any move brings it straight back. Not while typing. (UNREVIEWED timing)
+ const idle=(performance.now()-(limbo.active||0))/1000,away=idle>LIMBO_AFK&&!limbo.typing
+ limbo.awake=(limbo.awake??1)+((away?0:1)-(limbo.awake??1))*(1-exp(-dt*(away?2.5:14)))
+ if(limbo.awake<.1&&hover){hover=null;limbo.hover=null;canvas.style.cursor=''}
  for(const p of all){
   if(!p.mesh.visible)continue
   const u=p.box.material.uniforms,tu=p.text.material.uniforms,age=now-p.born
@@ -12259,7 +12266,7 @@ function limboMenuFrame(){
   p.subMesh.position.z=LIMBO_TEXT_Z*.6+.045*j   // the thin line moves about a third as far as the title
   // With a list open, the other top boxes fade away (and stop taking the pointer): only that box and its list are left.
   p.dim=(p.dim||0)+((!p.row&&!p.keep&&limbo.open&&p.opens!==limbo.open.split('.')[0]?1:0)-(p.dim||0))*.22   // keep: Studio's Done, Undo...
-  const fade=1-p.dim,tk=ease(p.tk||0)
+  const fade=(1-p.dim)*limbo.awake,tk=ease(p.tk||0)
   u.fade.value=fade*(1-tk)   // as a page title: no box, no corners, just the letters
   p.on+=((p.weapon!==undefined&&p.weapon===limbo.current||limbo.typing===p?1:0)-p.on)*.3;u.on.value=p.on   // blue rim: the weapon you have, the row you type in
   const flick=Math.random()<.035?.72+Math.random()*.2:.96+Math.random()*.04   // micro flicker
@@ -12487,11 +12494,13 @@ function limboDone(){
  if(captured())active=true;else hint('Click the island to play',2200)
 }
 function limboKey(k){
+ limbo.active=performance.now()
  if(limbo.studio){if(!studioMenuKey(k)&&k==='Escape'&&!limbo.typing)menu(true);return}   // Studio: Esc goes up a level, at the top leaves
  if(k!=='Escape'||performance.now()-limbo.enteredAt<300||limbo.state!=='meadow'&&!limbo.live)return
  if(limbo.typing)return;if(limbo.open)limboOpen('');else if(!limbo.main)limboExit()   // the main menu has nothing to go back to
 }
 function limboPoint(e){
+ limbo.active=performance.now()
  const r=canvas.getBoundingClientRect();limbo.mouse.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1)
 }
 function limboDown(e){
@@ -12578,14 +12587,14 @@ function limboBlend(p,dt){
 // Camera in the pause place: glides from the island view to the menu view (and back on the way out), sways a touch,
 // leans with the pointer (parallax between the Toro and the boxes), orbits slowly, and pans to the hand side for the weapon list.
 function limboCamera(dt){
- if(menuToro.on){menuToroCamera(dt,limbo.cam);limboMenuPlace();return}   // main menu: the beach camera, boxes pinned to it
+ if(menuToro.on){limbo.look.lerp(limbo.state==='meadow'?limbo.mouse.clone().clampScalar(-1,1):new T.Vector2,1-exp(-dt*5));menuToroCamera(dt,limbo.cam);limboMenuPlace();return}   // main menu: the beach camera, boxes pinned to it
  const cam=limbo.cam,v=limbo.menuView
  cam.aspect=innerWidth/innerHeight
  // Steady while you use the menu (the pointer on a box, or a list open): the lean, the slow orbit and the bob hold
  // where they are, so the box under the pointer never slides out from under it; they carry on when you let go.
  const steady=!!(limbo.hover||limbo.open)
  limbo.calm=(limbo.calm||0)+(steady?0:dt);const now=limbo.calm
- if(!steady)limbo.look.lerp(limbo.state==='meadow'?limbo.mouse.clone().clampScalar(-1,1):new T.Vector2,1-exp(-dt*5))
+ limbo.look.lerp(limbo.state==='meadow'?limbo.mouse.clone().clampScalar(-1,1):new T.Vector2,1-exp(-dt*5))   // the lean follows the pointer always
  const right=new V().subVectors(v.pos,v.centre).cross(new V(0,1,0)).normalize().negate()
  const menuPos=v.pos.clone().addScaledVector(right,(.38+.28*limbo.look.x)*v.s).add(new V(0,.16*v.s*limbo.look.y+.04*v.s*sin(now*.6),0))
  const menuLook=v.centre.clone().addScaledVector(right,(.38+.1*limbo.look.x)*v.s)   // framed a little right: the Toro sits left of centre, the list has room
@@ -12825,7 +12834,10 @@ function menuToroCamera(dt,cam){
  M.camPos=M.camPos?M.camPos.lerp(want,k):want.clone();M.camLook=M.camLook?M.camLook.lerp(look,k):look.clone()
  M.camFov=M.camFov?M.camFov+(fov-M.camFov)*k:fov
  if(S.age>1.5)for(const [c,v] of [[M.camPos,want],[M.camLook,look]]){const off=c.clone().sub(v);if(off.length()>4)c.copy(v).add(off.setLength(4))}
- cam.aspect=innerWidth/innerHeight;cam.fov=M.camFov;cam.position.copy(M.camPos);cam.lookAt(M.camLook);cam.updateProjectionMatrix();cam.updateMatrixWorld()
+ // parallax: the camera leans with the pointer round what it looks at (the boxes ride with it, the beach moves behind)
+ const lk=limbo.look,toC=M.camPos.clone().sub(M.camLook),side=new V(0,1,0).cross(toC).normalize(),dist=toC.length()
+ const lean=side.multiplyScalar(lk.x*.05*dist).add(new V(0,lk.y*.035*dist,0))
+ cam.aspect=innerWidth/innerHeight;cam.fov=M.camFov;cam.position.copy(M.camPos).add(lean);cam.lookAt(M.camLook);cam.updateProjectionMatrix();cam.updateMatrixWorld()
  // keep him right of the box column (the boxes are see-through glass with white letters: a white Toro right behind
  // them makes them unreadable): turn the lens so he sits 35% right of the middle, eased like the shot (home has its own)
  const tx=Math.tan(cam.fov*PI/360)*cam.aspect,q=at.clone().project(cam),turn=S.name==='home'||q.z>1?0:Math.atan(tx*.35)-Math.atan(tx*q.x)
