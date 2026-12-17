@@ -10370,7 +10370,7 @@ function limboMenuBuild(){
  const cat=(title,sub,key,opts={})=>limboPanel(title,sub,.85,.22,{icon:'diamond',accent:LIMBO_COL.cyan,opens:key,col:true,big:62,click:()=>limboOpen(key),...opts})
  limbo.panels=[
   limboPanel('WEAPON','',1.05,.3,{part:'hand',icon:'blade',accent:LIMBO_COL.red,opens:'weapon',subFn:()=>gearNames[limbo.current].toLowerCase(),click:()=>limboOpen('weapon')}),
-  cat('Play','modes on the island','play',{liveHide:true}),
+  cat('Modes','island, cart, horde, more','play',{liveHide:true}),
   cat('Match','','match',{subFn:()=>limbo.live?'invite, start, leave':'host or join'}),
   cat('Toro','look, name, code','toro'),
   cat('Map','day or night, reset','map',{liveHide:true}),
@@ -10385,11 +10385,15 @@ function limboMenuBuild(){
  limbo.rows={
   weapon:gearNames.map((n,i)=>limboPanel(n,'',.9,.17,{row:true,part:'hand',weapon:i,big:64,accent:LIMBO_COL.cyan,click:()=>limboEquip(i)})),
   play:[
-   row('Island',{sub:'play solo',click:go(playSolo)}),
-   row('Fruit practice',{sub:'with practice dummies',click:go(playPractice)}),
-   row('Bowl ball',{sub:'low gravity',click:go(playBowl)}),
-   row('Horde survival',{sub:'waves of zombies',click:go(startHorde)}),
-   row('Loot crate',{sub:'open it for gear',click:go(startCrate)}),
+   row('Pickup truck',{sub:'Toro Cart',click:go(()=>cartGo('pickup'))}),
+   row('Roadster',{sub:'Toro Cart',click:go(()=>cartGo('roadster'))}),
+   row('Monster truck',{sub:'Toro Cart',click:go(()=>cartGo('monster'))}),
+   row('Leave Toro Cart',{sub:'or Space twice quickly',showIf:()=>cart.on,click:go(cartStop)}),
+   row('Island',{sub:'play solo',click:go(modeGo(playSolo))}),
+   row('Fruit practice',{sub:'with practice dummies',click:go(modeGo(playPractice))}),
+   row('Bowl ball',{sub:'low gravity',click:go(modeGo(playBowl))}),
+   row('Horde survival',{sub:'waves of zombies',click:go(modeGo(startHorde))}),
+   row('Loot crate',{sub:'open it for gear',click:go(modeGo(startCrate))}),
    row('Attacker',onOff(()=>attackerOn,()=>$('#attacker').click()))
   ],
   match:[
@@ -10997,6 +11001,10 @@ function limboShoreDraw(dt){
  limboOutlineDraw()
 }
 function smoothstep(a,b,x){const t=max(0,min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
+// Modes from the menu: any mode first ends the Toro Cart if one is running; a cart needs the solo game running, so it
+// starts that the way Island does, then the cart (cart.js).
+const modeGo=fn=>()=>{if(cart.on)cartStop();fn()}
+function cartGo(name){if(cart.on)cartStop();playSolo();cartStart(name)}
 
 // Toro Studio menu: the same boxes as the pause menu (limbo.js), standing round your Toro in the pause place (the Studio
 // is drawn there: see 'the Studio stands in the pause place' below). Replaces the old side panel.
@@ -11276,7 +11284,7 @@ function control(k){
  // Solo island play: Esc goes to the pause place (limbo.js); in a room it opens the same menu in the live world.
  if(k==='Escape'){if(captured())document.exitPointerLock();else if(performance.now()-lockLostAt>300){if(limboOk())limboEnter();else if(liveMenuOk())liveMenuOpen();else menu(true)}return}
  if(paused||rag||!k)return
- if(seatedIn&&SEAT_KEYS.has(k)){keys[k]=true;return}   // seated: the key is the vehicle's (seatStep), no Toro action
+ if(seatedIn&&SEAT_KEYS.has(k)){keys[k]=true;if(k==='Space')seatSpace();return}   // seated: the key is the vehicle's (seatStep), no Toro action
  active=true;keys[k]=true
  if(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(k))autoFollow=true
  if(k==='ShiftLeft'||k==='ShiftRight')sprintPressed=t
@@ -11428,6 +11436,15 @@ function seatStep(h){
  const all=keys,sx=dx,sz=dz
  keys=Object.fromEntries(Object.entries(all).filter(([k])=>!SEAT_KEYS.has(k)));dx=dz=0   // the stick is the vehicle's too
  try{step(h)}finally{keys=all;dx=sx;dz=sz}
+}
+// Getting out: Space twice quickly (within .3 s, like a double jump) leaves the seat. The first press still goes to the
+// vehicle (the cart's handbrake). The vehicle's own leave() if it has one; the Toro Cart's is cartStop.
+let seatSpaceAt=-1e9
+function seatSpace(){
+ const now=performance.now()
+ if(now-seatSpaceAt>300){seatSpaceAt=now;return}
+ seatSpaceAt=-1e9;keys.Space=false
+ const leave=seatedIn.leave??(seatedIn===cartSeat?cartStop:null);leave?.()
 }
 
 for(const obj of [player,ball,mast])obj.traverse(o=>{if(o.isMesh&&o!==face)o.castShadow=o.receiveShadow=true})
