@@ -7886,7 +7886,7 @@ const CRASH={diveGain:.03,diveStiff:90,diveDamp:13,diveAngle:.14,diveAngleSpeed:
  flipGain:.34,flipHop:.7,                      // nose-down spin added per m/s lost in a crash, rad/s
  ejectDrop:14,                      // forward speed lost in a crash that throws the Toro out
  ejectLift:3.5,                     // the Toro is thrown this much upward as well, m/s
- reseatAfter:3.2}                   // seconds before the car is put back on the grid with the Toro in it
+ reseatAfter:3.2,rightAfter:2.5}                   // seconds before the car is put back on the grid with the Toro in it
 function cartImpact(c,dt,fwd){
  const b=c.body,vn=b.velocity,pv=cart.pv,q=new T.Quaternion(b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w)
  const right=new V(1,0,0).applyQuaternion(q),H=CRASH
@@ -7909,6 +7909,9 @@ function cartImpact(c,dt,fwd){
   }
  }
  cart.pv={x:vn.x,y:vn.y,z:vn.z,speed:Math.hypot(vn.x,vn.z)}
+ // On its roof and still for 2.5 s: put back on its wheels where it lies (facing the same way).
+ const upY=new V(0,1,0).applyQuaternion(q).y
+ if(upY<.2&&pv&&cart.pv.speed<1.5){cart.stuck=(cart.stuck||0)+dt;if(cart.stuck>H.rightAfter){const yaw=Math.atan2(fwd.x,fwd.z);b.quaternion.setFromEuler(0,yaw,0);b.position.y+=1.6;b.velocity.set(0,0,0);b.angularVelocity.set(0,0,0);cart.stuck=0}}else cart.stuck=0
  if(cart.ejected&&(cart.clock=(cart.clock||0)+dt)-cart.ejectAt>H.reseatAfter)cartReseat(c)
 }
 // The Toro leaves the car with the car's velocity from just before the hit and is the game's own Toro again (walk, fall, land) until the car is reset.
