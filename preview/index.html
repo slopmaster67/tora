@@ -9296,8 +9296,18 @@ const pauseShoreGroundGLSL=`float groundBase(float z){
 // gets shallow and are nearly flat by the time they reach the shore.
 // Out: displaced position, the surface normal, and the Jacobian j of the horizontal displacement: j < 1 means the water is bunching up (a breaking crest).
 const pauseShoreSeaGLSL=`${gerstnerWaveGLSL}
+// 4.05 in open water (from 42 m out), calming over the 34 m before the shore down to .3 there: small waves that still run up the beach and back.
+float shoreCalm(float z){return .3+3.75*(1.-smoothstep(-42.,-8.,z));}
+// Just the height of the swell at a point (the three longest waves): the sand uses it to know where the water has really been.
+float waveH(vec2 q,float t){
+ float sh=shoreCalm(q.y);vec3 tx=vec3(1.,0.,0.),tz=vec3(0.,0.,1.),p=vec3(q.x,0.,q.y);
+ vec3 o=gerstnerWave(vec4(.12,1.,.05*sh,34.),p,t,tx,tz);
+ o+=gerstnerWave(vec4(-.22,1.,.045*sh,21.),p,t,tx,tz);
+ o+=gerstnerWave(vec4(.15,1.,.0314*sh,12.),p,t,tx,tz);
+ return o.y;
+}
 vec3 oceanSurface(vec3 p,float t,out vec3 normal,out float j,out float crest){
- float shoal=.07+3.75*(1.-smoothstep(-42.,-8.,p.y));   // full sea from 42 m out, calming over the 34 m before the shore (z is p.y here), .07 at the shore
+ float shoal=shoreCalm(p.z);
  vec3 tx=vec3(1.,0.,0.),tz=vec3(0.,0.,1.);
  vec3 o=gerstnerWave(vec4(.15,1.,.0314*shoal,12.),p,t,tx,tz);
  o+=gerstnerWave(vec4(-.3,1.,.0395*shoal,7.),p,t,tx,tz);
@@ -9344,12 +9354,19 @@ function pauseShoreBuild(scene){
  sandMaterial.onBeforeCompile=shader=>{
   shader.uniforms.pauseTime=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 pauseWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\npauseWorld=(modelMatrix*vec4(position,1.)).xyz;')
-  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>\nvarying vec3 pauseWorld;uniform float pauseTime;float sandWet;
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>\nvarying vec3 pauseWorld;uniform float pauseTime;float sandWet;${pauseShoreSeaGLSL}
 float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}`).replace('#include <color_fragment>',`#include <color_fragment>
  float grain=pauseHash(floor(pauseWorld.xz*38.))*.5+pauseHash(floor(pauseWorld.xz*9.))*.5;
  diffuseColor.rgb*=.93+.12*grain;
- float reach=.14+.07*sin(pauseTime*.55+pauseWorld.x*.09);     // how high the last wave left the sand wet
- float wet=1.-smoothstep(reach-.03,reach+.07,pauseWorld.y);
+ // The wet line is the real water: the sand is wet where the swell has covered it (its height here minus the ground), now or a moment ago. Each wave leaves a
+ // dark trail that dries over about 4 s, so the wet edge runs up the beach with every wave and slowly retreats, never a fixed band.
+ float wet=0.;
+ if(pauseWorld.y<.45){
+  for(int wi2=0;wi2<5;wi2++){float age=float(wi2)*.9;float lvl=waveH(pauseWorld.xz,pauseTime-age);wet=max(wet,(1.-float(wi2)*.17)*smoothstep(-.03,.03,lvl-pauseWorld.y));}
+  wet=max(wet,.9*(1.-smoothstep(-.1,.0,pauseWorld.y-.0)));   // under the still waterline it is simply wet
+ }
+ float dampEdge=smoothstep(.0,.5,wet)*(1.-smoothstep(.5,1.,wet));   // the darkest rim at the very edge of a fresh wave
+ wet=wet*.85+dampEdge*.15;
  diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.6,.61,.64),wet);
  // crystal glint (below, emissive)
  sandWet=wet;`)
