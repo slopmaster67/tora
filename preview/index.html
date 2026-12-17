@@ -4463,7 +4463,8 @@ function dressShoes(root,look){
 // Body paint for the Custom style. The owner's UV sheet (custom.json: head, torso, hands, feet) carries one texture:
 // fur colour underneath, the player's paint layer on top. Hands and feet are mirrored in the UVs, so they share paint.
 // Your paint layer is saved in this browser (localStorage.toraPaint); other players get a small JPEG of the finished body.
-const PAINT_SIZE=512,PAINT_NET=256
+const PAINT_SIZE=1024,PAINT_NET=512   // was 512 / 256: the face is a small part of the picture, so it looked blurry. Brush sizes below are in 512-pixel units (PAINT_K scales them).
+const PAINT_K=PAINT_SIZE/512
 function paintState(){
  const display=document.createElement('canvas');display.width=display.height=PAINT_SIZE
  const texture=new T.CanvasTexture(display);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4
@@ -4557,11 +4558,11 @@ function paintHit(e){
 function paintStamp(from,to){
  const x=to.uv.x*PAINT_SIZE,y=(1-to.uv.y)*PAINT_SIZE
  paintCtx.globalCompositeOperation=brush.erase?'destination-out':'source-over'
- paintCtx.strokeStyle=paintCtx.fillStyle=brush.color;paintCtx.lineWidth=brush.size;paintCtx.lineCap='round'
+ paintCtx.strokeStyle=paintCtx.fillStyle=brush.color;paintCtx.lineWidth=brush.size*PAINT_K;paintCtx.lineCap='round'
  // Join to the last point only on the same part and island (a long jump in UV means a seam was crossed).
  if(from&&from.object===to.object&&from.uv.distanceTo(to.uv)<.06){
   paintCtx.beginPath();paintCtx.moveTo(from.uv.x*PAINT_SIZE,(1-from.uv.y)*PAINT_SIZE);paintCtx.lineTo(x,y);paintCtx.stroke()
- }else{paintCtx.beginPath();paintCtx.arc(x,y,brush.size/2,0,7);paintCtx.fill()}
+ }else{paintCtx.beginPath();paintCtx.arc(x,y,brush.size*PAINT_K/2,0,7);paintCtx.fill()}
  paintCtx.globalCompositeOperation='source-over'
  myPaint.fur=-1
 }
