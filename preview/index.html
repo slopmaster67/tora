@@ -7864,7 +7864,7 @@ const openCrate=(()=>{
    // rays behind the prize (grow with rarity)
    if(popped&&tp>.25){
     const a=clamp((tp-.25)/.5,0,1),n=10+tier*2
-    ctx.save();ctx.translate(cx,H*.36);ctx.rotate(t*.35);ctx.globalCompositeOperation='lighter'
+    ctx.save();ctx.translate(cx,H*.41);ctx.rotate(t*.35);ctx.globalCompositeOperation='lighter'
     for(let i=0;i<n;i++){ctx.rotate(Math.PI*2/n);const g=ctx.createLinearGradient(0,0,Math.max(W,H)*.7,0);g.addColorStop(0,rgba(T.c,.28*a));g.addColorStop(1,rgba(T.c,0));ctx.fillStyle=g
      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.max(W,H)*.7,-S*.18);ctx.lineTo(Math.max(W,H)*.7,S*.18);ctx.fill()}
     ctx.restore()
@@ -7904,11 +7904,11 @@ const openCrate=(()=>{
    if(popped&&tp>.4&&Math.random()<.5+tier*.08)spawn(1,cx+(Math.random()-.5)*S*2.2,gy-S*.5,{angle:-Math.PI/2,spread:.6,speed:S*1.6,life:1.6,size:S*.04,colors:[T.c,'#fff'],type:'spark',g:-200})
    // the prize: springs out of the crate to the middle with overshoot, a small tilt that settles, then floats
    if(popped&&tp>.32){
-    const u=tp-.32,s=spring(u,5.5,13),py=gy-S*1.1+(H*.36-(gy-S*1.1))*s,sc=Math.min(1.12,.05+1.0*s),tilt=.22*Math.exp(-u*4)*Math.cos(u*18)
+    const u=tp-.32,s=spring(u,5.5,13),py=gy-S*1.1+(H*.41-(gy-S*1.1))*s,sc=Math.min(1.12,.05+1.0*s),tilt=.22*Math.exp(-u*4)*Math.cos(u*18)
     card(cx,py+(u>1.2?Math.sin(t*2.2)*S*.05:0),sc,tilt,t)
    }
    // title flash text for rare tiers
-   if(popped&&tier>=4&&tp>.2&&tp<2.2){const u=tp-.2;ctx.save();ctx.translate(cx,H*.09);const k=spring(u,7,16);ctx.scale(k,k);ctx.textAlign='center';ctx.textBaseline='middle'
+   if(popped&&tier>=4&&tp>.2&&tp<2.2){const u=tp-.2;ctx.save();ctx.translate(cx,H*.075);const k=spring(u,7,16);ctx.scale(k,k);ctx.textAlign='center';ctx.textBaseline='middle'
     ctx.font='900 '+S*.5+'px Arial,sans-serif';ctx.lineWidth=S*.09;ctx.strokeStyle='#111';ctx.strokeText(T.n+'!',0,0);ctx.fillStyle=T.c;ctx.shadowColor=T.c;ctx.shadowBlur=S*.5;ctx.fillText(T.n+'!',0,0);ctx.restore()}
    ctx.restore()
    // white flash on the pop
