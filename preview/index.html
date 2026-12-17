@@ -11701,14 +11701,17 @@ function limboTitleFrame(){
 // (the shore here, the island online), so nothing sinks and the spacing inside a group stays the same.
 function limboMenuPlace(){
  if(limbo.studio)return studioMenuPlace()
- const v=limbo.layout||limbo.menuView,right=new V().subVectors(v.pos,v.centre).cross(new V(0,1,0)).normalize().negate(),up=new V(0,1,0)
- const toCam=new V().subVectors(v.pos,v.centre).normalize(),q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(v.pos,v.centre,up))
+ // Main menu (the Toro roams, the camera moves: menutoro.js): the boxes are laid out in front of the camera on its own
+ // right and up, so they stay pinned to the screen and the world (Toro, weapon) is always behind them.
+ const mc=menuToro.on?menuToroLayout():null
+ const v=mc||limbo.layout||limbo.menuView,right=mc?mc.right:new V().subVectors(v.pos,v.centre).cross(new V(0,1,0)).normalize().negate(),up=mc?mc.up:new V(0,1,0)
+ const toCam=new V().subVectors(v.pos,v.centre).normalize(),q=mc?mc.quat:new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(v.pos,v.centre,up))
  const at=(r,u,f,yaw)=>({pos:v.centre.clone().addScaledVector(right,r*v.s).addScaledVector(up,u*v.s).addScaledVector(toCam,f*v.s),
   quat:q.clone().multiply(new T.Quaternion().setFromAxisAngle(up,yaw))})
  const ground=(x,z)=>limbo.live?max(terrainHeight(x,z,sim.radius),-1.03):limbo.shore.groundY(x,z)
- const lift=items=>{let l=0;for(const [p,s] of items){const h=(p?.h??.43)/2*v.s+.08*v.s;l=max(l,ground(s.pos.x,s.pos.z)+h-s.pos.y)}for(const [,s] of items)s.pos.y+=l}
+ const lift=items=>{if(mc)return;let l=0;for(const [p,s] of items){const h=(p?.h??.43)/2*v.s+.08*v.s;l=max(l,ground(s.pos.x,s.pos.z)+h-s.pos.y)}for(const [,s] of items)s.pos.y+=l}
  const title=at(-.6,1.02,.3,.16),col=[],home=new Map,page=new Map   // the logo stays put (lifting it with the column pushed it off the top)
- home.set(limbo.panels[0],at(1.05,.25,.25,-.22))
+ home.set(limbo.panels[0],mc?at(1.2,1.12,.25,-.22):at(1.05,.25,.25,-.22))   // main menu: top right, above the roaming Toro
  limbo.panels.filter(p=>p.col&&limboShows(p)).forEach((p,k,all)=>{const s=at(-.95,.62-k*.28-(k===all.length-1?.04:0),.1,.2);home.set(p,s);col.push([p,s])})
  lift(col);lift([[limbo.panels[0],home.get(limbo.panels[0])]])
  for(const [key,rows] of Object.entries(limbo.rows)){
@@ -12094,6 +12097,7 @@ function limboBlend(p,dt){
 // Camera in the pause place: glides from the island view to the menu view (and back on the way out), sways a touch,
 // leans with the pointer (parallax between the Toro and the boxes), orbits slowly, and pans to the hand side for the weapon list.
 function limboCamera(dt){
+ if(menuToro.on){menuToroCamera(dt,limbo.cam);limboMenuPlace();return}   // main menu: the beach camera, boxes pinned to it
  const cam=limbo.cam,v=limbo.menuView,now=limbo.real
  cam.aspect=innerWidth/innerHeight
  limbo.look.lerp(limbo.state==='meadow'?limbo.mouse.clone().clampScalar(-1,1):new T.Vector2,1-exp(-dt*5))
@@ -12213,7 +12217,7 @@ function menuToroStart(){
  sim.ledges=[];menuFloorFn=menuFloor   // the island's rocks and crates are not on the beach; the floor is the shore
  M.lift??=new T.Group();limbo.scene.add(M.lift);M.lift.add(player)
  player.position.set(0,0,0);player.rotation.y=0;vel.set(0,0,0);vy=0;altitude=menuFloor(0,0)
- M.home=new V(0,0,0)
+ M.home=new V(0,0,0);M.camPos=M.camLook=null
  menuToroFrame(0)
 }
 function menuToroStop(){
@@ -12235,6 +12239,23 @@ function menuToroFrame(dt){
  const i=equipped(),want=i?toyList[i-1].obj:null
  if(M.weapon!==want){if(M.weapon)scene.add(M.weapon);M.weapon=want;if(want)limbo.scene.add(want)}
  if(want){const hand=sides[0].hand;want.visible=true;want.scale.setScalar(1);want.position.copy(hand.getWorldPosition(new V()));want.quaternion.copy(hand.getWorldQuaternion(new T.Quaternion()))}
+}
+// ---- layer 2: the beach camera and the boxes pinned to it ----------------------------------------------------------------
+// Where the Toro is in the shore scene (its middle).
+const menuToroAt=()=>new V(player.position.x,menuToro.lift.position.y+player.position.y+.8,player.position.z)
+// The usual view: high on the land side (+z), looking down at the Toro and out to sea, about 65 degrees down; the aim
+// point is a little left of the Toro so it stands right of the middle, clear of the box column. It follows smoothly.
+function menuToroCamera(dt,cam){
+ const M=menuToro,at=menuToroAt(),k=dt>0?1-exp(-dt*2.5):1
+ const want=at.clone().add(new V(1.4,10,4.6)),look=at.clone().add(new V(-3,-.4,-.9))
+ M.camPos=M.camPos?M.camPos.lerp(want,k):want.clone();M.camLook=M.camLook?M.camLook.lerp(look,k):look.clone()
+ cam.aspect=innerWidth/innerHeight;cam.fov=46;cam.position.copy(M.camPos);cam.lookAt(M.camLook);cam.updateProjectionMatrix();cam.updateMatrixWorld()
+}
+// The box layout's frame (limbo.js limboMenuPlace): 3.7 m in front of the camera, sizes as the old menu view had them.
+function menuToroLayout(){
+ const cam=limbo.cam,fwd=cam.getWorldDirection(new V()),s=1
+ return {pos:cam.position.clone(),centre:cam.position.clone().addScaledVector(fwd,3.7*s),s,quat:cam.quaternion.clone(),
+  right:new V(1,0,0).applyQuaternion(cam.quaternion),up:new V(0,1,0).applyQuaternion(cam.quaternion)}
 }
 
 // Toro Studio menu: the same boxes as the pause menu (limbo.js), standing round your Toro in the pause place (the Studio
