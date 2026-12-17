@@ -8238,7 +8238,8 @@ const PK={
  speedPerMinute:1,                       // owner: the run speeds up the longer you survive, about +1x per minute (one number to change)
  speedCap:3,
  secondsPerSegment:5,                    // a segment takes about this long to cross, used to guess the speed at segment i                             // the multiplier stops here so the Toro stays controllable
- hookReady:false,                        // grapple and balloon segments need the hook (layer 5); off until it exists
+ hookSpan:17,                           // max distance between grapple anchors along the course (hook range is 25 m)
+ hookReady:true,                         // grapple and balloon segments need the hook (layer 5); off until it exists
  maxRise:3.2,                           // the tallest step up a jump may ask for (the jump itself peaks near 5.2 m)
  midHeight:22,                           // heights wander around this (the drawn course sits on a base above the sea)
  homeHeight:18,
@@ -8319,8 +8320,8 @@ function pkBuild(type,rng,i,d,entry){
   const end=pkAdvance(e,heading,6+panels*spacing+3,0)
   pieces.push({kind:'island',x:end.x,y:end.y,z:end.z,w:pad*2,l:pad*1.6,heading,walls:false});seg.exit=pkAdvance(e,heading,6+panels*spacing+3+pad*.8,0)
  }else if(type==='grapple'){
-  const gap=(pkReach(0,pkSpeedAt(i))*pkSafety(d))*(1.25+.5*d),n=1+Math.floor(d*3),span=gap/(n+1)
-  for(let k=1;k<=n;k++){const at=pkAdvance(e,heading,k*span,8+rng()*3);pieces.push({kind:'anchor',x:at.x,y:at.y,z:at.z,radius:.9})}
+  const gap=(pkReach(0,pkSpeedAt(i))*pkSafety(d))*(1.25+.5*d),n=Math.max(1+Math.floor(d*3),Math.ceil(gap/PK.hookSpan)-1),span=gap/(n+1)   // anchors never further apart than the hook can reach (25 m, with the view cone)
+  for(let k=1;k<=n;k++){const at=pkAdvance(e,heading,k*span,6+rng()*2);pieces.push({kind:'anchor',x:at.x,y:at.y,z:at.z,radius:.9})}
   const far=pkAdvance(e,heading,gap+pad*.6,rng()*2-.5)
   pieces.push({kind:'island',x:far.x,y:far.y,z:far.z,w:pad*2,l:pad*1.2,heading,walls:false});seg.exit=pkAdvance(e,heading,gap+pad*1.2,far.y-e.y)
   seg.maxGap=gap;seg.needsHook=true
