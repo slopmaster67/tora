@@ -6088,7 +6088,7 @@ function followBoom(from,distance){
  }
 }
 
-let wideView=0,lastRender=0,nightGoal=0,shakeAmp=0
+let wideView=0,lastRender=0,nightGoal=0,shakeAmp=0,camFloor=null   // camFloor: eased seabed height under the camera
 // Camera follows the Toro's real height: head top above the feet over a default Toro's (2.46 m), eased so bounces and
 // squash don't wobble the view. Drives the follow distance and aim height in game and in the Studio.
 const TORO_HEIGHT=2.46,headBox=new T.Box3()
@@ -6140,11 +6140,22 @@ function render(){
  studioFade();gizmoFrame()
  if(editing)orbitEditor()
  else{
-  const bed=terrainHeight(camera.position.x,camera.position.z,sim.radius)
   const above=max(camera.position.y,max(.42,altitude+.4))
-  camera.position.y=above+(max(bed+.3,min(-1.32,camera.position.y))-above)*submerged
+  camera.position.y=above+(min(-1.32,camera.position.y)-above)*submerged
   const target=cameraTarget.clone();target.y+=ease(-pitch/.88)*distance*.64*(1-submerged)
   followBoom(cameraTarget,distance)
+  // Underwater the camera stays off the seabed, done last so the wall pull-in can't push it back into the rock. The floor
+  // is the average seabed in a small ring round the camera, eased, so a steep reef doesn't make it ride every bump;
+  // the seabed right under it is a hard limit, so it never ends up inside.
+  if(submerged>0){
+   const c=camera.position,ring=1.4,dt=min(.075,elapsed)
+   let high=terrainHeight(c.x,c.z,sim.radius)   // the ring's average: smooths slopes without climbing a cliff beside it
+   const under=high
+   for(let k=0;k<6;k++)high+=terrainHeight(c.x+ring*cos(k*PI/3),c.z+ring*sin(k*PI/3),sim.radius)
+   high/=7
+   camFloor=camFloor===null?high:camFloor+(high-camFloor)*(1-exp(-dt*6))
+   c.y=max(c.y,c.y+(max(camFloor+.45,under+.2)-c.y)*submerged)
+  }else camFloor=null
   camera.lookAt(target)
  }
 
