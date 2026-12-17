@@ -8243,7 +8243,9 @@ function pkCourse(seed,count){
 // Infinite Parkour (PLAN_parkour.md layers 2 and 3): the course from parkourgen.js drawn as islands, made standable and solid through the game's own
 // slab list (sim.ledges: the Toro stands on a slab top and is blocked by its sides), streamed ahead of the player and dropped behind it, with
 // checkpoints, a split time per checkpoint, and a respawn at the last checkpoint after a fall into the sea. The Toro carries no weapon.
-const PKG={origin:[2400,0],ahead:7,behind:3,fallBelow:10,seed:20261217,pad:.42}
+// The game keeps the Toro within sim.radius+112 (about 190 m) of the island centre, so the course is a floating origin: when the Toro passes rebaseAt
+// from the centre, the whole course (islands, slabs, the Toro, the camera focus) is moved back so the Toro sits keep metres out. The course starts 110 m out.
+const PKG={origin:[0,110],rebaseAt:160,keep:100,ahead:7,behind:3,fallBelow:10,seed:20261217,pad:.42}
 const pk={on:false,seed:0,segs:[],entry:null,prev:null,at:0,cp:null,cpAt:0,clock:0,lastCp:0,splits:[],falls:0,hud:null,groups:new Map()}
 const PK_COLORS=[0xf2c14e,0x7bc67e,0x5aa9e6,0xe56b6f,0xb48ad9,0xf4a261]
 function pkWorld(p){return {x:PKG.origin[0]+p.x,y:p.y,z:PKG.origin[1]+p.z}}
@@ -8315,10 +8317,17 @@ function pkStop(){
  for(const s of pk.segs)pkDrop(s)
  pk.segs=[];pk.on=false;pkHud(false)
 }
+function pkShift(sx,sz){
+ PKG.origin[0]-=sx;PKG.origin[1]-=sz
+ for(const s of pk.segs){s.root.position.x-=sx;s.root.position.z-=sz;for(const l of s.ledges){l.x-=sx;l.z-=sz}}
+ player.position.x-=sx;player.position.z-=sz;focus.x-=sx;focus.z-=sz;camera.position.x-=sx;camera.position.z-=sz
+}
 function pkFrame(dt){
  if(!pk.on)return
  pk.clock+=dt
- const p=player.position,wx=p.x,wz=p.z,wy=p.y+altitude
+ const p=player.position
+ const r=Math.hypot(p.x,p.z);if(r>PKG.rebaseAt){const k=(r-PKG.keep)/r;pkShift(p.x*k,p.z*k)}
+ const wx=p.x,wz=p.z,wy=p.y+altitude
  const at=pkNearest(wx,wz,wy);if(at>pk.at)pk.at=at
  // a checkpoint segment finished: the Toro is on a later segment
  for(const s of pk.segs)if(s.checkpoint&&s.index<pk.at&&(!pk.cp||s.index>pk.cp.index)){pk.cp=s;pk.splits.push(+(pk.clock-pk.lastCp).toFixed(1));pk.lastCp=pk.clock}
