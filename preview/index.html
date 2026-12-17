@@ -7742,7 +7742,7 @@ const CARS={
   rest:.42,travel:.38,stiffness:30,compress:4.4,relax:2.4,       // suspension: rest length, how far it may move, spring stiffness, damping in and out
   roll:.12,grip:2.6,                                              // body roll (0 = none, higher = leans more in turns), tyre grip
   engine:3200,reverse:1600,brake:60,handbrake:36,steerMax:.52,steerAtSpeed:.2,top:30,   // engine push, reverse push, brakes, steering angle (full at rest, less when fast), top speed m/s
-  groundSpin:.35,airSpin:.75,body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a,model:'pickup',seats:4
+  seatAt:[[.42,.18,-.05],[-.42,.18,-.05],[.42,.5,-1.3],[-.42,.5,-1.3]],groundSpin:.35,airSpin:.75,body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a,model:'pickup',seats:4
  },
  roadster:{
   mass:380,size:[1.55,.36,3.4],comY:-.3,
@@ -7750,7 +7750,7 @@ const CARS={
   rest:.32,travel:.28,stiffness:40,compress:5,relax:2.9,
   roll:.07,grip:3.3,
   engine:2700,reverse:1300,brake:60,handbrake:40,steerMax:.62,steerAtSpeed:.24,top:36,
-  groundSpin:.35,airSpin:.8,body:0xd9483b,cab:0xe9e2d0,trim:0x2a2b31,model:'roadster',seats:2
+  seatAt:[[.4,-.02,-.4],[-.4,-.02,-.4]],groundSpin:.35,airSpin:.8,body:0xd9483b,cab:0xe9e2d0,trim:0x2a2b31,model:'roadster',seats:2
  },
  monster:{
   mass:1100,size:[2.3,.9,4.5],comY:-1.2,
@@ -7758,7 +7758,7 @@ const CARS={
   rest:.8,travel:.65,stiffness:19,compress:3.3,relax:1.8,
   roll:.07,grip:3.0,
   engine:9500,reverse:4500,brake:130,handbrake:80,steerMax:.46,steerAtSpeed:.2,top:26,
-  groundSpin:.35,airSpin:.6,body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
+  seatAt:[[.5,1.9,-.1],[-.5,1.9,-.1],[.5,2.0,-1.1],[-.5,2.0,-1.1]],groundSpin:.35,airSpin:.6,body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
  }
 }
 const cart={on:false,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
@@ -7910,6 +7910,8 @@ function cartFrame(dt,headless=false){
   const wm=c.wheels[i];wm.position.copy(c.root.worldToLocal(new V(t.position.x,t.position.y,t.position.z)))
   wm.quaternion.copy(c.root.quaternion).invert().multiply(new T.Quaternion(t.quaternion.x,t.quaternion.y,t.quaternion.z,t.quaternion.w))
  })
+  // The game's own Toro sits in the driver's seat (placed after the game's step each frame).
+ if(!cart.noToro){const seat=c.root.localToWorld(new V(...d.seatAt[0]));player.position.copy(seat);player.rotation.y=Math.atan2(fwd.x,fwd.z)}
  cart.speed=speed;cart.heading=new V(fwd.x,0,fwd.z).normalize();cart.dt=dt
 }
 // Chase camera, called by render() after the game's own camera is placed: behind and above the direction the truck is travelling, eased.
@@ -7941,7 +7943,7 @@ function cartHeight(x,z){const r=new C.RaycastResult();cart.world.raycastClosest
 function cartDbg(){const c=cart.car,b=c.body,q=b.quaternion,e=new T.Euler().setFromQuaternion(new T.Quaternion(q.x,q.y,q.z,q.w),'YXZ');const hits=cart.world.contacts.filter(k=>k.bi===b||k.bj===b).map(k=>{const o=k.bi===b?k.bj:k.bi;return [+(o.position.x-cartAt.x).toFixed(1),+(o.position.y-cartAt.y).toFixed(1),+(o.position.z-cartAt.z).toFixed(1)].join('/')});return {pos:[b.position.x-cartAt.x,b.position.y-cartAt.y,b.position.z-cartAt.z].map(n=>+n.toFixed(2)),hits,pitch:+e.x.toFixed(2),roll:+e.z.toFixed(2),yaw:+e.y.toFixed(2),vel:[b.velocity.x,b.velocity.y,b.velocity.z].map(n=>+n.toFixed(1)),wheels:c.vehicle.wheelInfos.map(w=>({hit:w.isInContact,len:+w.suspensionLength.toFixed(2),force:Math.round(w.suspensionForce),eng:w.engineForce,slip:+(w.skidInfo||0).toFixed(2)}))}}
 // bodies(z0,z1) lists the static pieces whose centre is in that z range of the arena: centre, half sizes, tilt.
 function cartBodies(z0,z1){return cart.world.bodies.filter(b=>b.mass===0&&b.shapes[0]instanceof C.Box&&b.position.z-cartAt.z>=z0&&b.position.z-cartAt.z<=z1).map(b=>{const h=b.shapes[0].halfExtents,q=b.quaternion,e=new T.Euler().setFromQuaternion(new T.Quaternion(q.x,q.y,q.z,q.w),'YXZ');return [+(b.position.x-cartAt.x).toFixed(1),+(b.position.y-cartAt.y).toFixed(2),+(b.position.z-cartAt.z).toFixed(1),'half',+h.x.toFixed(1),+h.y.toFixed(2),+h.z.toFixed(1),'pitch',+e.x.toFixed(2)].join(' ')})}
-window.toroCart={bodies:cartBodies,dbg:cartDbg,heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
+window.toroCart={noToro:v=>{cart.noToro=v},bodies:cartBodies,dbg:cartDbg,heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
  press:(code,on=true)=>{cart.keys[code]=on},cars:CARS}
 
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
