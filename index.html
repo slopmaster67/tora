@@ -1022,6 +1022,57 @@ function fitBody(c,moved){
 arena.bodyOk=bodyOk;arena.fitBody=fitBody
 
 
+// Lag compensation for the room host (shared by server.cjs and p2p.js; bundled with the simulation).
+// The host stores each player's recent positions with their arrival time. When a player's attack arrives, the other
+// players are evaluated where the attacker saw them on their screen, not where they are now on the host:
+//   rewind = attacker round trip + the delay of the picture they were looking at (snapshot interval + render smoothing).
+// Times are milliseconds. Positions are never extrapolated: a time before the first sample uses the first sample.
+const REWIND_KEEP_MS=700,REWIND_MAX_MS=350,VIEW_DELAY_MS=65,HOST_VIEW_DELAY_MS=45,UNKNOWN_RTT_MS=60
+// Only strikes are judged against the past. Grabs, shoves and builds are deliberate close-range moves and use the current positions.
+const REWIND_KINDS=new Set(['punch','ram','use','dive','special','skill'])
+function makeRewind(){
+ const history=new Map()
+ return {
+  record(id,time,x,y,z){
+   let h=history.get(id)
+   if(!h)history.set(id,h=[])
+   h.push([time,x,y,z])
+   while(h.length>2&&time-h[0][0]>REWIND_KEEP_MS)h.shift()
+  },
+  forget(id){history.delete(id)},
+  at(id,time){
+   const h=history.get(id)
+   if(!h||!h.length)return null
+   if(time<=h[0][0])return [h[0][1],h[0][2],h[0][3]]
+   for(let i=h.length-1;i>0;i--){
+    if(h[i-1][0]<=time){
+     const a=h[i-1],b=h[i],f=b[0]>a[0]?Math.min(1,(time-a[0])/(b[0]-a[0])):1
+     return [a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f,a[3]+(b[3]-a[3])*f]
+    }
+   }
+   const l=h[h.length-1]
+   return [l[1],l[2],l[3]]
+  },
+  // Run fn() with every player except the attacker moved to where they were at `time`, then move them back
+  // (unless the action itself moved them, e.g. a knockback teleport).
+  run(players,attacker,time,fn){
+   const moved=[]
+   for(const [id,q] of players){
+    if(id===attacker)continue
+    const p=this.at(id,time)
+    if(!p)continue
+    moved.push([q,q.x,q.y,q.z,p]);q.x=p[0];q.y=p[1];q.z=p[2]
+   }
+   try{return fn()}
+   finally{for(const [q,x,y,z,p] of moved){if(q.x===p[0])q.x=x;if(q.y===p[1])q.y=y;if(q.z===p[2])q.z=z}}
+  },
+  runFor(kind,players,attacker,time,fn){return REWIND_KINDS.has(kind)?this.run(players,attacker,time,fn):fn()},
+  // How far back to look for an attack from a player with this round trip (ms). The host's own attacks have no network delay.
+  delay(rtt,isHost){return isHost?HOST_VIEW_DELAY_MS:Math.min(REWIND_MAX_MS,(Number.isFinite(rtt)?rtt:UNKNOWN_RTT_MS)+VIEW_DELAY_MS)}
+ }
+}
+arena.makeRewind=makeRewind
+
 function createFruit(T,root,i){
  const {PI,sin,cos,min,max}=Math
  function geometry(pts){
@@ -3112,13 +3163,14 @@ function p2pSocket(){
  return s
 }
 function p2pRoom(code,tickWorker){
- const room={code,members:new Map(),host:0,locked:false,playing:false,sim:null,order:[],started:0,created:false,dead:false}
+ const room={code,members:new Map(),host:0,locked:false,playing:false,sim:null,order:[],started:0,created:false,dead:false,lag:arena.makeRewind(),stateN:0}
  const send=(c,msg,fast)=>{if(c.open)c.send(JSON.stringify(msg),fast)}
  const broadcast=(msg,fast)=>{for(const c of room.members.values())send(c,msg,fast)}
  const lobby=()=>broadcast({type:'lobby',host:room.host,locked:room.locked,playing:room.playing,roster:[...room.members.values()].map(c=>[c.id,c.nick])})
  function start(){
   if(room.members.size<2)return
   room.playing=room.locked=true;room.sim=arena(C,room.members.size);room.order=[...room.members.keys()]
+  netSnapshot(room,room.sim,broadcast)
   for(const c of room.members.values()){c.last=null;c.combo=0;c.holding=0;c.lastStrike=0}
   broadcast({type:'start',order:room.order});lobby()
  }
@@ -3148,9 +3200,11 @@ function p2pRoom(code,tickWorker){
     return
    }
   }
+  if(msg.type==='pong'){netPong(c,msg);return}
   if(!room.playing)return
   const sim=room.sim
   if(msg.type==='pose'){
+   if(Number.isFinite(msg.n)){if(msg.n<=c.poseN)return;c.poseN=msg.n} // the fast channel can reorder: drop stale poses
    const {p,cfg,bones,face}=msg
    if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,14,4)||cfg[8]>4||!arena.bodyOk(cfg)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
    if(cfg.slice(0,6).some(x=>x<.6||x>1.85)||cfg.slice(6).some((x,i)=>x<0||x>(i===2||i===7?4:2)))return
@@ -3160,7 +3214,7 @@ function p2pRoom(code,tickWorker){
    if(old&&Math.hypot(x-old.x,z-old.z)>35*dt+1.5)return
    const q={cap:Number.isFinite(msg.cap)&&msg.cap>=0&&msg.cap<=.67?msg.cap:-1,active:msg.active===true,team:room.order.indexOf(c.id),x,y,z,a,time:now,cfg:old?.cfg||cfg,bones,face,down:old?.down||0,
     vy:old?Math.max(-24,Math.min(20,(y-old.y)/dt)):0,vx:old?Math.max(-32,Math.min(32,(x-old.x)/dt)):0,vz:old?Math.max(-32,Math.min(32,(z-old.z)/dt)):0}
-   q.m=sim.mass(q.cfg);c.last=q;sim.players.set(c.id,q)
+   q.m=sim.mass(q.cfg);c.last=q;sim.players.set(c.id,q);room.lag.record(c.id,now,x,y,z)
   }
   if(msg.type==='action'&&c.last){
    const k=msg.kind
@@ -3174,22 +3228,25 @@ function p2pRoom(code,tickWorker){
     c.lastStrike=now;force=c.combo/10
    }
    if(k==='special'||k==='throw'||k==='ram'){force=c.holding?Math.min(1,(now-c.holding)/(k==='special'?600:850)):0;c.holding=0}
-   sim.action(c.id,k,force,Number.isFinite(msg.heading)?Math.atan2(Math.sin(msg.heading),Math.cos(msg.heading)):undefined,Number.isFinite(msg.load)?Math.min(1,Math.max(0,msg.load)):0,msg.sweep??null,msg.elevation)
+   // Judge the hit against where the attacker saw everyone (lag compensation), not where they are on the host now.
+   room.lag.runFor(k,sim.players,c.id,now-room.lag.delay(c.rtt,c.isHost),()=>sim.action(c.id,k,force,Number.isFinite(msg.heading)?Math.atan2(Math.sin(msg.heading),Math.cos(msg.heading)):undefined,Number.isFinite(msg.load)?Math.min(1,Math.max(0,msg.load)):0,msg.sweep??null,msg.elevation))
   }
  }
  room.left=c=>{
   if(room.dead||!c.joined||c.gone)return
-  c.gone=true;room.members.delete(c.id);room.sim?.leave(c.id)
+  c.gone=true;room.members.delete(c.id);room.sim?.leave(c.id);room.lag.forget(c.id)
   if(c.isHost)return room.shutdown('The host left')
   if(room.playing&&room.members.size===1){room.playing=false;room.locked=false;room.sim=null}
   lobby()
  }
  room.shutdown=reason=>{
   if(room.dead)return
-  room.dead=true;tickWorker.terminate()
+  room.dead=true;tickWorker.terminate();clearInterval(room.pinger)
   for(const c of [...room.members.values()])c.close(1000,reason)
   room.onshutdown?.(reason)
  }
+ // Round-trip time per guest, used to size the lag compensation and shown to the player as their ping.
+ room.pinger=setInterval(()=>{for(const c of room.members.values())if(!c.isHost)send(c,{type:'ping',t:performance.now(),rtt:Math.round(c.rtt??0)},true)},1000)
  // The worker keeps ticking when the host tab is in the background (page timers get throttled to 1 Hz).
  tickWorker.onmessage=()=>{
   if(!room.playing||room.dead)return
@@ -3204,7 +3261,24 @@ function p2pTicker(){
  const t={onmessage:null,id:setInterval(()=>t.onmessage?.(),50),terminate(){clearInterval(t.id)}}
  return t
 }
-function p2pConn(extra){return Object.assign({open:false,joined:false,isHost:false,credit:85,previous:Date.now(),last:null,combo:0,holding:0,lastStrike:0},extra)}
+function p2pConn(extra){return Object.assign({open:false,joined:false,isHost:false,credit:85,previous:Date.now(),last:null,combo:0,holding:0,lastStrike:0,poseN:-1,rtt:null},extra)}
+// Shared by the room host here and in server.cjs: a pong from a guest gives the round trip (smoothed).
+function netPong(c,msg){
+ if(!Number.isFinite(msg.t))return
+ const r=performance.now()-msg.t
+ if(r>=0&&r<5000)c.rtt=c.rtt==null?r:c.rtt*.7+r*.3
+}
+// The state goes out on the fast (unreliable, unordered) channel, so it carries a sequence number and the discrete events
+// (hits, scores) are sent separately on the reliable channel: a dropped state packet must not lose them.
+function netSnapshot(room,sim,broadcast){
+ const raw=sim.snapshot
+ sim.snapshot=()=>{
+  const s=raw()
+  if(s.events.length)broadcast({type:'events',events:s.events})
+  s.events=[];s.n=++room.stateN
+  return s
+ }
+}
 // Fast channel: negotiated on both sides after the PeerJS data connection opens, so no new signalling is needed.
 function p2pFastChannel(dc,onraw){
  const pc=dc.peerConnection
@@ -3425,11 +3499,16 @@ const tailMesh=mesh(styles[0].tail,white,torso)
 const speciesPrefix=['','','','frog-','capi-']
 const roleAnchor={head:[0,1.68,0],torso:[0,.789,0],ears:[.30,2.15,0],hand:[.62,.73,-.036],feet:[.28,.2,.07],face:[0,1.68,0],snout:[0,1.68,0],mouth:[0,1.68,0],pupils:[.30,2.15,0]}
 const speciesCache=new Map(),inkMaterial=new T.MeshBasicMaterial({color:0x352632,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
-// Fur colours: Cat has five (cfg[13]: Gray, White, Black, Orange, Brown), Devil a vivid-but-calm red, Frog a calm green, Capi a calm brown with a darker muzzle.
+// Avatar settings are indexed by position in `settings` (below); these are the ones the rest of the client reads.
+const STYLE_BUNNY=0,STYLE_CAT=1,STYLE_DEVIL=2,STYLE_FROG=3,STYLE_CAPI=4,STYLE_FIRST_FULL=STYLE_FROG // Frog and Capi replace the whole body
+const CFG_STYLE=8,CFG_CAT_COLOUR=13
+// Hand height when carrying the fruit overhead, per style (the top of the ears / eyes).
+const carryHeight=[0,-.04,.31,-.23,-.15]
+// Fur colours: Cat has five (cat colour setting: Gray, White, Black, Orange, Brown), Devil a vivid-but-calm red, Frog a calm green, Capi a calm brown with a darker muzzle.
 const catColors=[0x9a9ea6,0xfffaf0,0x3b3b44,0xe8943a,0x8a5a3c],devilColor=0xdc4f45,capiColor=0x9a6b4a,frogColor=0x78a864
 const skinCache=new Map(),skinSet=new Set([white]),snoutMaterial=lit(0x7e5638)
 function skinMaterial(style,color){
- const hex=style===1?catColors[color]??catColors[1]:style===2?devilColor:style===3?frogColor:style===4?capiColor:0xfffaf0
+ const hex=style===STYLE_CAT?catColors[color]??catColors[1]:style===STYLE_DEVIL?devilColor:style===STYLE_FROG?frogColor:style===STYLE_CAPI?capiColor:0xfffaf0
  if(hex===0xfffaf0)return white
  let m=skinCache.get(hex)
  if(!m){m=lit(hex);skinCache.set(hex,m);skinSet.add(m)}
@@ -3439,7 +3518,7 @@ function speciesGeometry(style,role,s=0){
  const key=style+role+s
  let g=speciesCache.get(key)
  if(!g){
-  const [ax,ay,az]=roleAnchor[role],name=style>=3?speciesPrefix[style]+role:role==='ears'?'ears'+['','-cat','-evil'][style]:role
+  const [ax,ay,az]=roleAnchor[role],name=style>=STYLE_FIRST_FULL?speciesPrefix[style]+role:role==='ears'?'ears'+['','-cat','-evil'][style]:role
   g=partGeometry(name,s,s*ax,ay,az);speciesCache.set(key,g)
  }
  return g
@@ -3451,14 +3530,14 @@ function applySpecies(core,h,style,color){
  const key=style*10+color
  if(h.userData.sp===key)return
  h.userData.sp=key
- const body=core.parent,root=body?.parent,flat=style>=3
+ const body=core.parent,root=body?.parent,flat=style>=STYLE_FIRST_FULL
  core.geometry=speciesGeometry(style,'torso')
  core.children[0].material=skin
  h.children[0].geometry=speciesGeometry(style,'head');h.children[0].material=skin
  for(const o of h.children)if(o.userData.role==='ears'){
   o.geometry=speciesGeometry(style,'ears',o.userData.side);o.material=skin
   let p=o.children.find(k=>k.userData.role==='sppupil')
-  if(style===3){
+  if(style===STYLE_FROG){
    if(!p){p=mesh(speciesGeometry(style,'pupils',o.userData.side),inkMaterial,o);p.userData={role:'sppupil'}}
    p.geometry=speciesGeometry(style,'pupils',o.userData.side);p.visible=true
    o.position.set(o.userData.side*.30,.47,0);o.rotation.set(0,0,0);o.scale.setScalar(1)
@@ -3467,7 +3546,7 @@ function applySpecies(core,h,style,color){
  for(const o of body?.children||[])if(o.userData.role==='hand'){o.geometry=speciesGeometry(style,'hand',o.userData.side);o.material=skin}
  for(const o of root?.children||[])if(o.userData.role==='feet'){o.geometry=speciesGeometry(style,'feet',o.userData.side);o.material=skin}
  for(const o of h.children)if(o.userData.role==='face')o.visible=!flat
- for(const [role,name,material] of [['spface',style===3?'mouth':'face',inkMaterial],['spsnout','snout',snoutMaterial]]){
+ for(const [role,name,material] of [['spface',style===STYLE_FROG?'mouth':'face',inkMaterial],['spsnout','snout',snoutMaterial]]){
   let o=h.children.find(k=>k.userData.role===role)
   if(flat&&MODEL[speciesPrefix[style]+name]){
    if(!o){o=mesh(speciesGeometry(style,name),material,h);o.userData={role}}
@@ -3479,8 +3558,8 @@ const springs=new WeakMap()
 function jiggle(core,h,style,dt,color=1){
  const tail=core.children[0],model=styles[min(style,2)]
  applySpecies(core,h,style,color)
- tail.visible=style<3
- if(style>=3)return
+ tail.visible=style<STYLE_FIRST_FULL
+ if(style>=STYLE_FIRST_FULL)return
  h.children[1].geometry=model.ears[0];h.children[2].geometry=model.ears[1]
  tail.geometry=model.tail;tail.position.copy(model.pivot)
  const at=tail.getWorldPosition(new V()),rotation=core.getWorldQuaternion(new T.Quaternion())
@@ -3634,6 +3713,8 @@ for(const limb of sides){
  limb.fistTrail=ribbon(0xfffef0,.109,.073)
  limb.accent=ribbon(0xffd46a,.043,.061)
 }
+// Belly slide / crawl: dust on the ground, a trail ribbon in the air.
+const slideTrail=ribbon(0xfffdeb,.16,.2)
 const dust=[],dustMesh=new T.SphereGeometry(1,8,6)
 function heelDust(dt,braking){
  if(stop.active&&stop.power>.08&&braking>.36&&t-(stop.lastPuff??-1)>.034){
@@ -3755,6 +3836,16 @@ function impactFX(id,weight=1,involved=true,damage=false,heavy=false){
 
 }
 
+// Network bookkeeping: pose/state sequence numbers (the fast channel can reorder packets) and the ping readout.
+let poseSeq=0,stateSeq=-1,netPing=0,pingEl=null
+function showPing(){
+ if(!pingEl){
+  pingEl=document.createElement('div')
+  pingEl.style.cssText='position:fixed;top:8px;right:10px;font:12px sans-serif;color:#fff;opacity:.7;pointer-events:none;z-index:5;text-shadow:0 1px 2px #000'
+  document.body.append(pingEl)
+ }
+ pingEl.textContent=netPing>0?'Ping '+netPing+' ms':''
+}
 function expandIsland(){landscape.expandIsland(sim);reef.layout(sim.radius)}
 function makeTerrain(){boom=0;landscape.makeTerrain(sim,ruins)}
 // Striped fabric follows the same prevailing wind as the grass.
@@ -3817,7 +3908,7 @@ function physics(dt,impact,power){
   rows.forEach((o,i)=>place(o,sim.fruit[i]||sim.blocks[i-order.length]))
  }else if(playing){
   if(t-sendClock>.033){
-   sendClock=t;send({type:'pose',cap:pommelState(),active:escapeInput(),p:[p.x,p.y+altitude,p.z,Math.atan2(sin(player.rotation.y),cos(player.rotation.y))],cfg,bones:avatarPose(),face:Math.max(0,faces.indexOf(last))})
+   sendClock=t;send({type:'pose',n:++poseSeq,cap:pommelState(),active:escapeInput(),p:[p.x,p.y+altitude,p.z,Math.atan2(sin(player.rotation.y),cos(player.rotation.y))],cfg,bones:avatarPose(),face:Math.max(0,faces.indexOf(last))})
   }
   if(packet){
    const blend=1-exp(-dt*32)
@@ -3835,7 +3926,7 @@ function physics(dt,impact,power){
     o.quaternion.slerp(new T.Quaternion().fromArray(g.pose,i*10+3).normalize(),w)
     o.scale.lerp(new V().fromArray(g.pose,i*10+7),w)
    })
-   if(g.style!==3){
+   if(g.style!==STYLE_FROG){
     g.objs[2].children[2].rotation.set(g.objs[7].rotation.x,0,-g.objs[7].rotation.z)
     g.objs[2].children[2].position.set(-g.objs[7].position.x,g.objs[7].position.y,g.objs[7].position.z)
    }
@@ -4178,7 +4269,7 @@ function step(dt){
  let leg=s*stride*run,lift=(.5+.5*s*cos(phase))**2*run,arm=s===side?punch:0,w=s===1?wave:0
 
  let flop=-.06-.34*run-.73*zoom-.13*run*sin(phase*2-.85+s*.25)-.041*vy+.43*smash-.19*drive-.44*jelly+(.025+.075*run)*sin(t*2.05+s)
- if(cfg[8]!==3){ // Frog eyes are eye stubs, not ears: no ear physics
+ if(cfg[CFG_STYLE]!==STYLE_FROG){ // Frog eyes are eye stubs, not ears: no ear physics
   ear.userData.v=((ear.userData.v||0)+(flop-ear.rotation.x)*dt*430)*exp(-dt*22)
   ear.rotation.x+=ear.userData.v*dt
   ear.rotation.z=-s*(.066+.015*sin(t*2.05+s)+.48*squish+.11*hop+.19*zoom)
@@ -4358,7 +4449,7 @@ function step(dt){
 }
 function updateWorld(dt,impact,power){
  const p=player.position
- jiggle(torso,head,cfg[8],dt,cfg[13])
+ jiggle(torso,head,cfg[CFG_STYLE],dt,cfg[CFG_CAT_COLOUR])
  shadow.visible=altitude>-.83&&camera.position.y> -1.03
  shadow.position.set(p.x+.05,altitude+.093,p.z-.05);shadow.material.opacity=max(.04,.37-.14*p.y)
  for(let i=fx.length-1;i>=0;i--){let f=fx[i];f.life-=dt*5;f.o.position.addScaledVector(f.v,dt);f.o.scale.set(.05,.05,.34).multiplyScalar(max(0,f.life));if(f.life<=0){scene.remove(f.o);f.o.material.dispose();fx.splice(i,1)}}
@@ -4420,7 +4511,10 @@ function bellyPose(dt){
   foot.rotation.x+=(1.24-foot.rotation.x)*f
   hand.position.lerp(new V(.55*s,2.25,.44),f)
  }
- if(gliding&&Math.floor(t*16)!==Math.floor((t-dt)*16))petals.emit('dust',player.position.clone().add(new V(0,altitude+.13,0)),2,vel)
+ if(gliding){
+  if(player.position.y>.12)slideTrail(player,true,new V(0,altitude+.22,0))
+  else if(Math.floor(t*16)!==Math.floor((t-dt)*16))petals.emit('dust',player.position.clone().add(new V(0,altitude+.13,0)),2,vel)
+ }
 }
 let pullUp=null
 function startClimb(p,slab,n,carry=null){
@@ -5103,7 +5197,7 @@ function createGuest(id){
 function guestPose([id,p,profile,pose,f,cap=-1]){
  if(id===myId)return
  const g=remote.get(id)||createGuest(id)
- g.cap=cap;{const c=validCfg(profile);g.style=c[8];g.color=c[13]}g.pos=new V(...p.slice(0,3));g.angle=p[3];g.pose=pose
+ g.cap=cap;{const c=validCfg(profile);g.style=c[CFG_STYLE];g.color=c[CFG_CAT_COLOUR]}g.pos=new V(...p.slice(0,3));g.angle=p[3];g.pose=pose
  if(!g.ready){g.root.position.copy(g.pos);g.ready=true}
  if(g.f!==f){
   const save=[cfg,ctx,map,last]
@@ -5256,7 +5350,7 @@ $('#join').onclick=()=>{
  $('#message').textContent='Connecting…'
  ws.onopen=()=>send({type:'join',hostKey:internetHost?.[2],code:selectedRoom?.code||$('#code').value.trim().split('#').pop(),nick:$('#nick').value})
  ws.onclose=e=>{
-  socket=null;localMode=true;myId=0;resetArena()
+  socket=null;netPing=0;showPing();localMode=true;myId=0;resetArena()
   $('#lobby').hidden=true;$('#login').hidden=false;panel('rooms')
   $('#message').textContent=e.reason||'Disconnected. You can rejoin an open room.'
  }
@@ -5283,8 +5377,12 @@ $('#join').onclick=()=>{
    $('#lock').hidden=host!==myId||msg.playing;$('#lock').textContent=locked?'Unlock':'Lock'
    $('#return').hidden=!msg.playing
   }
-  if(msg.type==='start'){resetArena(msg.order);panel('');step(.001);chooseGear();render();hint('Click to lock mouse · E to steal fruit · First to 3 wins',6500)}
+  if(msg.type==='ping'){send({type:'pong',t:msg.t});netPing=msg.rtt||0;showPing()}
+  if(msg.type==='events'&&playing)handleEvents(msg.events)
+  if(msg.type==='start'){stateSeq=-1;resetArena(msg.order);panel('');step(.001);chooseGear();render();hint('Click to lock mouse · E to steal fruit · First to 3 wins',6500)}
   if(msg.type==='state'&&playing){
+   if(msg.n<=stateSeq)return // an older state that arrived late on the fast channel
+   stateSeq=msg.n
    packet=msg;owner=msg.holding.includes(myId)?myId:-1
    handleEvents(msg.events);msg.actors.forEach(guestPose)
   }
@@ -5887,7 +5985,7 @@ function spinAxe(dt,enabled){
   const anchor=new V(s*(.165+.052*toeStep),.206+.092*toeStep,.074+s*.057*sin(pivot*2)).applyAxisAngle(spinAxis,pivot)
   foot.position.lerp(anchor,w)
   foot.rotation.set(foot.rotation.x*(1-w)+.22*w*toeStep,pivot+.12*s,s*w*.085)
-  if(cfg[8]!==3)ear.rotation.z+=energy*(.14*sin(spinTurn-.7)-s*.18)
+  if(cfg[CFG_STYLE]!==STYLE_FROG)ear.rotation.z+=energy*(.14*sin(spinTurn-.7)-s*.18)
  }
  const lead=-.32-lag
  right.position.lerp(new V(-.65-.16*w,.88+.17*w+.086*w*sin(spinTurn),.36+.28*w),hold)
@@ -6317,7 +6415,7 @@ function train(dt){
 function trainOne(d,dt){
  const {rig,q,parts,nodes}=d
  d.guard.visible=t<d.protectedUntil&&!d.world;d.guard.position.copy(rig.position);d.guard.position.y+=.32
- jiggle(nodes[0],nodes[1],cfg[8],dt,cfg[13])
+ jiggle(nodes[0],nodes[1],cfg[CFG_STYLE],dt,cfg[CFG_CAT_COLOUR])
  if(d.world){
   d.world.step(dt)
   for(const part of parts){
@@ -6358,13 +6456,13 @@ function fit(){
  torso.scale.multiply(new V(w,h,d));torso.position.y+=.4*(h-1)
  head.scale.multiply(new V(hx,hy,hz));head.position.y+=.79*(h-1)+.58*(hy-1)
  for(const {s,ear,hand,foot} of sides){
-  if(cfg[8]!==3){ear.position.x=s*(.30+.061*(cfg[12]-1));ear.position.y=.47-.02*abs(cfg[12]-1);ear.scale.setScalar(1)}
+  if(cfg[CFG_STYLE]!==STYLE_FROG){ear.position.x=s*(.30+.061*(cfg[12]-1));ear.position.y=.47-.02*abs(cfg[12]-1);ear.scale.setScalar(1)}
   hand.position.x+=s*(w-1)*.408;hand.position.y+=.36*(h-1)
   hand.position.z*=1+.44*(d-1);hand.scale.multiplyScalar(1+.19*(w-1))
   foot.position.x+=s*(w-1)*.19;foot.position.z+=.08*(d-1)
   foot.scale.set(1+.28*(w-1),1,1+.27*(d-1))
   if(owner===myId){
-   const v=body.worldToLocal(head.localToWorld(new V(s*(.35+.25/hx),.85+(.17/hy)+[0,-.04,.31,-.23,-.15][cfg[8]],.24)))
+   const v=body.worldToLocal(head.localToWorld(new V(s*(.35+.25/hx),.85+(.17/hy)+carryHeight[cfg[CFG_STYLE]],.24)))
    hand.position.copy(v)
   }
  }
@@ -6380,10 +6478,10 @@ function editor(){
   else a.forEach((x,j)=>el.add(new Option(x,j)))
   el.value=cfg[i];label.append(el);$('#settings').append(label)
   inputs[i]=el
-  if(i===13)label.hidden=cfg[8]!==1
+  if(i===CFG_CAT_COLOUR)label.hidden=cfg[CFG_STYLE]!==STYLE_CAT
   el.oninput=()=>{
    cfg[i]=+el.value
-   if(i===8)inputs[13].parentElement.hidden=cfg[8]!==1
+   if(i===CFG_STYLE)inputs[CFG_CAT_COLOUR].parentElement.hidden=cfg[CFG_STYLE]!==STYLE_CAT
    if(i<3){arena.fitBody(cfg,i);for(let j=0;j<3;j++)inputs[j].value=cfg[j]}
    mass=sim.mass(cfg);last='';weight()
   }
