@@ -5046,12 +5046,12 @@ function pixelFrame(dt){
 // The fuse wick: two bones (a short chain from the bomb's neck). Each bone is a damped spring toward a bend that
 // lags the bomb's acceleration (felt in the bomb's own frame), the tip bone more and faster, so it swings on the
 // carry bob, trails in flight and whips when thrown. Ground bombs only sway a little.
-const WICK_LEN=.17,wickGeo=new T.CylinderGeometry(.03,.038,WICK_LEN,6).translate(0,WICK_LEN/2,0),wickMat=new T.MeshStandardMaterial({color:0xc9925a,roughness:.8})
 function fuseRigBuild(bomb){
- const b1=new T.Group(),b2=new T.Group(),tip=new T.Group()
- b1.position.set(0,.77,0);b2.position.y=WICK_LEN;tip.position.y=WICK_LEN
- b1.add(new T.Mesh(wickGeo,wickMat),b2);b2.add(new T.Mesh(wickGeo,wickMat),tip);b1.rotation.z=.25;bomb.add(b1)
- return {b1,b2,tip,bend:[new T.Vector2(),new T.Vector2()],spin:[new T.Vector2(),new T.Vector2()],last:null,vel:new V(),t:null}
+ const w=bomb.geometry.userData.wick
+ const r={b1:new T.Group(),b2:new T.Group(),tip:new T.Group(),bend:[new T.Vector2(),new T.Vector2()],spin:[new T.Vector2(),new T.Vector2()],last:null,vel:new V(),t:null,w}
+ if(w)r.tip.position.set(w.cx,w.y1,w.cz)
+ bomb.add(r.tip)
+ return r
 }
 function fuseRig(bomb){
  const r=bomb.userData.rig;if(!r)return
@@ -5061,12 +5061,34 @@ function fuseRig(bomb){
  const local=acc.applyQuaternion(bomb.getWorldQuaternion(new T.Quaternion()).invert())
  for(let k=0;k<2;k++){
   const gain=k?.03:.018,stiff=k?420:260,damp=k?9:7
-  const tx=max(-1.1,min(1.1,local.z*gain))+(k?0:.25)+.05*sin(t*2.3+k),tz=max(-1.1,min(1.1,-local.x*gain))+.04*sin(t*1.7+k)
+  const tx=max(-1.1,min(1.1,local.z*gain))+.05*sin(t*2.3+k),tz=max(-1.1,min(1.1,-local.x*gain))+.04*sin(t*1.7+k)
   const b=r.bend[k],s=r.spin[k]
   s.x+=(stiff*(tx-b.x)-damp*s.x)*dt;s.y+=(stiff*(tz-b.y)-damp*s.y)*dt;b.x+=s.x*dt;b.y+=s.y*dt
   const bone=k?r.b2:r.b1;bone.rotation.x=b.x*(k?.8:1);bone.rotation.z=b.y*(k?.8:1)
  }
+ wickSkin(bomb,r)
 }
+// Two-bone skin of the original wick: lower vertices follow bone 1 (pivot at the wick's base), upper ones also bone 2 (pivot half way up), blended across the joint.
+const wickM1=new T.Matrix4(),wickM2=new T.Matrix4(),wickP=new V(),wickA=new V(),wickB=new V(),wickJ1=new V(),wickJ2=new V()
+function wickSkin(bomb,r){
+ const w=r.w;if(!w)return
+ wickM1.makeRotationFromEuler(r.b1.rotation);wickM2.makeRotationFromEuler(r.b2.rotation)
+ const ym=(w.y0+w.y1)/2,d=(w.y1-w.y0)*.18
+ wickJ1.set(w.cx,w.y0,w.cz);wickJ2.set(w.cx,ym,w.cz)
+ const j2=wickJ2.clone().sub(wickJ1).applyMatrix4(wickM1).add(wickJ1)
+ const pos=bomb.geometry.attributes.position,rest=w.rest
+ const at=(x,y,z,out)=>{
+  const s=Math.max(0,Math.min(1,(y-(ym-d))/(2*d)))
+  const u=s*s*(3-2*s)
+  wickA.set(x,y,z).sub(wickJ1).applyMatrix4(wickM1).add(wickJ1)
+  wickB.set(x,y,z).sub(wickJ2).applyMatrix4(wickM2).applyMatrix4(wickM1).add(j2)
+  return out.copy(wickA).lerp(wickB,u)
+ }
+ for(let k=0;k<w.idx.length;k++){at(rest[k*3],rest[k*3+1],rest[k*3+2],wickP);pos.setXYZ(w.idx[k],wickP.x,wickP.y,wickP.z)}
+ pos.needsUpdate=true
+ at(w.cx,w.y1,w.cz,wickP);r.tip.position.copy(wickP)
+}
+
 // The lit fuse on a carried or flying bomb: a tiny spiked flame at the wick's tip that flickers, a glow and sparks.
 function fuseBurn(bomb,lit){
  let f=bomb.userData.flame
@@ -7697,14 +7719,20 @@ function bombModel(){
  const g=bombBody()
  const o=prop(g);o.userData.rig=fuseRigBuild(o);scene.add(o);return o
 }
-// The bomb without its wick (the wick triangles, painted orange, are dropped): the wick is a two-bone chain (fx.js, fuseRig).
+// The owner's original bomb, wick included. The wick triangles (the orange ones, above the neck) are remembered as a list of vertices; fx.js (fuseRig) bends
+// them each frame with a two-bone chain, so the original wick geometry itself swings.
 function bombBody(){
- const src=itemGeometry('bomb',h=>h>1.35?0xff793b:h>1.09?0xffce61:0x383755),p=src.attributes.position,c=src.attributes.color,nm=src.attributes.normal,pos=[],rgb=[],nrm=[]
- for(let k=0;k<p.count;k+=3){
-  if((p.getY(k)+p.getY(k+1)+p.getY(k+2))/3>1.35)continue
-  for(let j=k;j<k+3;j++){pos.push(p.getX(j),p.getY(j),p.getZ(j));rgb.push(c.getX(j),c.getY(j),c.getZ(j));nrm.push(nm.getX(j),nm.getY(j),nm.getZ(j))}
- }
- const g=geometry(pos,rgb);g.setAttribute('normal',new T.Float32BufferAttribute(nrm,3));g.translate(0,-.56,0);return g
+ const g=bombWickGeometry(itemGeometry('bomb',h=>h>1.35?0xff793b:h>1.09?0xffce61:0x383755));return g
+}
+function bombWickGeometry(src){
+ const p=src.attributes.position,idx=[]
+ for(let k=0;k<p.count;k+=3)if((p.getY(k)+p.getY(k+1)+p.getY(k+2))/3>1.35)for(let j=k;j<k+3;j++)idx.push(j)
+ src.translate(0,-.56,0)
+ let y0=1e9,y1=-1e9,cx=0,cz=0,n=0
+ for(const j of idx){const y=p.getY(j);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+ for(const j of idx)if(p.getY(j)<y0+(y1-y0)*.15){cx+=p.getX(j);cz+=p.getZ(j);n++}
+ src.userData.wick={idx,rest:Float32Array.from(idx.flatMap(j=>[p.getX(j),p.getY(j),p.getZ(j)])),y0,y1,cx:n?cx/n:0,cz:n?cz/n:0}
+ return src
 }
 function showShots(){
  carriedBomb.visible=!!meterNow().bomb&&!editing
