@@ -637,7 +637,7 @@ function arena(C,count=0,mode=''){
   if(m.broken&&clock>=m.broken){m.balance=0;m.broken=0}
  }
  const gear=new Map(),protection=new Map(),drops=[],shots=new Map(),pending=new Map()
- const bombs=[{x:4,z:0},{x:-4,z:0}]
+ const bombs=bowl?[]:[{x:4,z:0},{x:-4,z:0}]
  function drop(id){
   const j=drops.findIndex(d=>d.holder===id)
   if(j>=0)drops.splice(j,1)
