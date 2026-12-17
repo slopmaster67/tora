@@ -7907,7 +7907,7 @@ const CART_MODELS={
   for(const i of [-1,0,1])cartBox(g,m.chrome,i*.22,.1,2.18,.04,.28,.03)
   cartBox(g,m.chrome,0,-.2,2.22,2.0,.16,.18);cartBox(g,m.chrome,0,-.2,-2.1,2.0,.16,.18)   // bumpers
   const pipe=mesh(new T.CylinderGeometry(.06,.06,.5,8),m.chrome,g,-.7,-.38,-2.0);pipe.rotation.x=PI/2
-  for(const z of [d.front,d.rear])for(const s of [-1,1]){const wr=d.wheelRadius*(d.tread?.78:1.16),well=mesh(new T.CylinderGeometry(wr,wr,.03,22),m.black,g,s*.955,0,z);well.rotation.z=PI/2}   // dark wheel wells so the wheels sit in arches
+  if(!d.tread)for(const z of [d.front,d.rear])for(const s of [-1,1]){const wr=d.wheelRadius*1.16,well=mesh(new T.CylinderGeometry(wr,wr,.03,22),m.black,g,s*.955,0,z);well.rotation.z=PI/2}   // dark wheel wells so the wheels sit in arches
  },
  // The roadster: low and wide, two seats, folded soft top, round lights, a roll bar and a short tail.
  roadster(g,d,m){
