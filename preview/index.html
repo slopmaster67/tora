@@ -9418,13 +9418,10 @@ window.toroPauseShoreDebug={
 //
 // 1. Time stop (p 0 .. .4): the world slows (tvTimeScale) while a white shockwave ring runs out from the Toro and the picture goes properly dark: colour
 //    drains, only the brightest highlights survive, and every edge in the scene is drawn as a thin white outline, so the dark frame keeps its contrast.
-// 2. Datamosh (p .3 .. .9). Only the two things a broken video decoder really does, nothing layered on top:
-//      - it lost the keyframe: it keeps applying motion vectors to the LAST picture it had, so old pixels get dragged along the motion (the picture "marches"
-//        and the pixels become a texture on whatever is moving). The vectors are real: block matching between consecutive frames, held when the motion stops.
-//        Before the shore appears they come from the world, after that from the shore (the incoming scene drags the old picture along, as in real datamosh edits).
-//      - the data ran out partway down the frame: the last decoded row is repeated downward (the vertical stretch).
-//    Lines are on 16 px macroblock rows. Then the keyframe (the shore) arrives from the top down, the decoder catching up, and below it the old smear is still there
-//    until the line passes. Nothing is random.
+// 2. Datamosh (p .3 .. .95). One thing a broken video decoder does: it lost the keyframe, so it keeps applying motion vectors to the LAST picture it had. Old pixels
+//    are dragged along the motion (the picture "marches"; the pixels become a texture on whatever moves) and repeated dragging smears and stretches them. The vectors are
+//    real: block matching between consecutive frames, held when the motion stops. The shore then arrives block by block at scattered moments (intra refresh), with the
+//    shore's own motion dragging what is left. No lines, no sweeps, no noise.
 // 3. p = 1: clean shore.
 // Three passes per frame: grade (time stop), motion (vectors), mosh (feedback). Idle: rare short bursts on the pause place itself (burstStep).
 const moshVertex='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}'
@@ -9453,15 +9450,18 @@ void main(){
  vec2 h=texture2D(held,vUv).xy;
  gl_FragColor=vec4(length(bd)>.75?bd:h*.97,0.,1.);                   // real motion, kept going when it stops (the decoder keeps applying the last vectors)
 }`
-const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks;uniform float cutStale,cutStretch,cutKey,gain;
+const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks;uniform float lost,refresh,gain;
+float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
 void main(){
- vec2 px=floor(vUv*res);float q=16./res.y;
- float yc=floor(cutStale/q)*q,yt=floor(cutStretch/q)*q,yk=floor(cutKey/q)*q;
- vec3 col;
- if(vUv.y>yk)col=texture2D(key,vUv).rgb;                                  // the new keyframe, decoded from the top
- else if(vUv.y>=yc)col=texture2D(now,vUv).rgb;                           // still receiving: the live picture
- else if(vUv.y<yt)col=texture2D(prevOut,vec2(vUv.x,yt+q*.5)).rgb;        // the data ran out: the last decoded row, repeated down
- else col=texture2D(prevOut,(px-texture2D(mv,(floor(px/16.)+.5)/blocks).xy*gain+.5)/res).rgb;   // no keyframe: last picture dragged by the motion vectors
+ vec2 px=floor(vUv*res),blk=floor(px/16.);
+ vec3 live=texture2D(now,vUv).rgb;
+ vec3 col=live;
+ if(lost>.5){
+  // no keyframe: every block keeps taking the last picture and dragging it along its motion vector (pixels smear and stretch by themselves as it repeats)
+  col=texture2D(prevOut,(px-texture2D(mv,(blk+.5)/blocks).xy*gain+.5)/res).rgb;
+  // a block that gets a fresh keyframe becomes the new picture at its own moment (intra refresh), scattered over the frame, not swept
+  if(hash(blk)<refresh)col=texture2D(key,vUv).rgb;
+ }
  gl_FragColor=vec4(col,1.);
 }`
 const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_FragColor=vec4(texture2D(tex,vUv).rgb,1.);}'
@@ -9470,10 +9470,9 @@ function moshParams(p,out={}){
  out.dark=.92*ss(0,.4,p)*(1-ss(.62,.85,p))                        // properly dark, with the white outlines and ring for contrast
  out.edge=ss(.03,.2,p)*(1-.6*ss(.5,.75,p))
  out.ring=p>.02&&p<.34?p/.34*1.5:0
- out.cutStale=1.2*ss(.3,.42,p)                                    // from here no new picture reaches the rows below: the line sweeps up
- out.cutStretch=.28*ss(.42,.62,p)                                  // and the data runs out lower down: the stretch grows up from the bottom
- out.cutKey=p>=.985?-.3:1-1.1*ss(.56,.9,p)                        // the keyframe (shore), top down
- out.gain=1.0
+ out.lost=p>.3?1:0                                                // from here the decoder has lost the keyframe: pixels only move
+  out.refresh=p>=.985?2:ss(.6,.92,p)                               // blocks refresh to the shore at scattered times
+ out.gain=1.3
  out.useKey=p>.45?1:0                                             // which picture's motion drags the old one
  return out
 }
@@ -9486,7 +9485,7 @@ function moshBuild(renderer){
  const mats={
   grade:mat(moshGradeFragment,{tex:U(null),res:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),dark:U(0),edge:U(0),ring:U(0)}),
   motion:mat(moshMotionFragment,{now:U(null),prev:U(null),held:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2)}),
-  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),cutStale:U(0),cutStretch:U(0),cutKey:U(1),gain:U(1)}),
+  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),lost:U(0),refresh:U(0),gain:U(1)}),
   copy:mat(moshCopyFragment,{tex:U(null)})
  }
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),mats.copy),scene=new T.Scene,cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
@@ -9511,7 +9510,7 @@ function moshBuild(renderer){
   draw(mats.motion,m.mv[1-m.mvCur])
   const u=mats.mosh.uniforms
   u.prevOut.value=m.out[1-m.cur].texture;u.now.value=m.graded.texture;u.key.value=keyTex;u.mv.value=m.mv[1-m.mvCur].texture
-  u.res.value.copy(res);u.blocks.value.copy(blocks);u.cutStale.value=params.cutStale;u.cutStretch.value=params.cutStretch;u.cutKey.value=params.cutKey;u.gain.value=params.gain
+  u.res.value.copy(res);u.blocks.value.copy(blocks);u.lost.value=params.lost;u.refresh.value=params.refresh;u.gain.value=params.gain
   draw(mats.mosh,m.out[m.cur])
   mats.copy.uniforms.tex.value=m.graded.texture;draw(mats.copy,m.prevGraded)
   mats.copy.uniforms.tex.value=keyTex;draw(mats.copy,m.prevKey)
@@ -9523,14 +9522,14 @@ function moshBuild(renderer){
  // and the last row stretched down), then a keyframe sweeps down and it is back. Returns the params for this frame, or null. 25-70 s between bursts (the first after 14-30 s).
  m.burstStep=dt=>{
   const b=m.burst
-  if(b.t<0){b.wait-=dt;if(b.wait>0)return null;b.t=0;b.len=.9+Math.random()*.8;b.cut=.25+Math.random()*.5;m.fresh=true}
+  if(b.t<0){b.wait-=dt;if(b.wait>0)return null;b.t=0;b.len=.9+Math.random()*.8;m.fresh=true}
   else b.t+=dt
   const u=b.t/b.len
   if(u>=1){b.t=-1;b.wait=25+Math.random()*45;return null}
   const ss=(a,c,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(c-a)));return t*t*(3-2*t)}
   const p=m.params
-  p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=1.2
-  p.cutStale=1.2*ss(0,.15,u)*b.cut/.5;p.cutStretch=b.cut*.35*ss(.1,.4,u);p.cutKey=u>.9?-.3:1-1.1*ss(.55,.9,u)
+  p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=1.5
+  p.lost=u>.08?1:0;p.refresh=u>.92?2:ss(.55,.9,u)
   return p
  }
  m.burstNow=()=>{m.burst.t=-1;m.burst.wait=0}
@@ -9625,24 +9624,7 @@ function pauseSoundEnter(){
 function pauseSoundGlitch(p,dt){
  if(!pauseSoundReady())return
  const a=audio,n=a.currentTime,k=max(0,min(1,(p-.3)/.25))*(1-max(0,min(1,(p-.7)/.2)))
- // Datamosh sound: a stuck buffer. A short digital blip is caught and repeated 3-6 times at the same pitch (the decoder replaying the same slice), each repeat a
- // little lower and rougher, more often and louder as the mosh builds; under it a low "dropped frames" thud now and then.
- pauseSoundTick-=dt
- while(k>.02&&pauseSoundTick<=0){
-  pauseSoundTick+=(.55-.4*k)*(.6+Math.random()*.8)
-  const t0=n+Math.random()*.03,f=110*Math.pow(2,Math.floor(Math.random()*24)/6),reps=3+Math.floor(Math.random()*4),gap=.03+Math.random()*.03,pan=Math.random()*1.4-.7
-  const shaper=a.createWaveShaper();const curve=new Float32Array(256);for(let i=0;i<256;i++){const x=i/127.5-1;curve[i]=Math.round(x*5)/5}shaper.curve=curve   // bit-crush
-  for(let i=0;i<reps;i++){
-   const t=t0+i*gap,o=a.createOscillator(),g=a.createGain(),st=a.createStereoPanner()
-   o.type='square';o.frequency.value=f*(1-i*.04);st.pan.value=pan
-   g.gain.setValueAtTime(.012+.04*k,t);g.gain.exponentialRampToValueAtTime(.0001,t+gap*.9)
-   o.connect(shaper).connect(g).connect(st).connect(a.destination);o.start(t);o.stop(t+gap)
-  }
-  if(Math.random()<.25*k){
-   const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.setValueAtTime(90,t0);o.frequency.exponentialRampToValueAtTime(38,t0+.12)
-   g.gain.setValueAtTime(.0001,t0);g.gain.linearRampToValueAtTime(.12*k,t0+.01);g.gain.exponentialRampToValueAtTime(.0001,t0+.15);o.connect(g).connect(a.destination);o.start(t0);o.stop(t0+.16)
-  }
- }
+ // No noise, blips or static during the mosh: the picture does the glitching, the sound only slows down (the tape stop in pauseSoundEnter).
  // The lock-in: once, as p crosses .9 going in (and once, backwards, going out) a quiet open fifth blooms and fades in the room.
  if((pauseSoundLast<.9&&p>=.9)||(pauseSoundLast>.9&&p<=.9)){
   const up=p>pauseSoundLast
