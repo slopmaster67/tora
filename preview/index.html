@@ -7879,7 +7879,7 @@ function cartHead(c,dt){
 }
 // Braking and crashing (owner: hard braking rolls the car hard forward, sometimes flips it; a hard crash throws the Toro out of the car with the
 // speed it had before the crash). One place to tune:
-const CRASH={diveGain:.6,diveAngle:.14,diveAngleSpeed:.3,   // braking tips the nose down up to this many radians (more at speed); beyond it the dive stops, so only a crash flips
+const CRASH={diveGain:.03,diveStiff:90,diveDamp:13,diveAngle:.14,diveAngleSpeed:.3,   // braking tips the nose down up to this many radians (more at speed); beyond it the dive stops, so only a crash flips
            // extra nose-down spin per m/s of braking deceleration (weight moving to the front wheels), on top of the suspension
  diveMax:3.2,                       // the spin braking alone can add, rad/s: this is where a very hard stop can tip the car onto its nose
  hitDrop:7,hitAccel:220,            // a crash is a loss of forward speed of at least hitDrop m/s at hitAccel m/s^2 or more (braking is about 12-60)
@@ -7892,8 +7892,10 @@ function cartImpact(c,dt,fwd){
  const right=new V(1,0,0).applyQuaternion(q),H=CRASH
  if(pv&&dt>0){
   const drop=(pv.x-vn.x)*fwd.x+(pv.y-vn.y)*fwd.y+(pv.z-vn.z)*fwd.z,accel=drop/Math.max(dt,1/120),braking=cart.keys.KeyS||cart.keys.Space
-  if(braking&&accel>2&&accel<H.hitAccel&&pv.speed>3&&-fwd.y<H.diveAngle+H.diveAngleSpeed*Math.min(1,pv.speed/c.def.top)){      // hard braking: nose dives (and can tip over at speed)
-   const w=b.angularVelocity,along=w.x*right.x+w.y*right.y+w.z*right.z,add=Math.min(accel*H.diveGain*dt,Math.max(0,H.diveMax-along))
+  if(braking&&accel>2&&accel<H.hitAccel&&pv.speed>3){      // hard braking: weight moves forward, the nose dives (a damped spring toward a target angle, so it cannot run away)
+   const w=b.angularVelocity,along=w.x*right.x+w.y*right.y+w.z*right.z,angle=-fwd.y
+   const target=Math.min(H.diveAngle+H.diveAngleSpeed*Math.min(1,pv.speed/c.def.top),accel*H.diveGain)
+   const add=((target-angle)*H.diveStiff-along*H.diveDamp)*dt
    w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add
   }
   // A crash needs the car's body touching something side-on (a wall or another solid), not a ramp edge or the floor: contact normal mostly horizontal.
