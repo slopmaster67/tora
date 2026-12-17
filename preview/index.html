@@ -157,6 +157,7 @@ body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #he
 <div class="mmRow"><button id="mmHost">Host match</button><button id="mmJoin">Join match</button></div>
 <div id="mmJoinRow" hidden><input id="mmCode" placeholder="Paste your friend's invite link" autocomplete="off" spellcheck="false"><button id="mmJoinGo">Join</button></div>
 <button id="mmBowl">Bowl ball (low gravity)</button>
+<button id="mmHorde">Horde survival</button>
 <button id="mmPractice">Fruit practice</button>
 <button id="mmSettings">Settings</button>
 <small>Drag Toro to turn · Esc in game opens the controls</small>
@@ -811,7 +812,12 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
  // A hold is a spring with a break rule: the held player escapes by struggling (meter 0..1), by stretching it past
  // the break length, behind a wall, or when the time cap runs out. Heavier held players break free faster.
  const grabs=new Map(),freeUntil=new Map(),struggle=new Map()
- const GRAB={reach:3.2,height:1.3,hold:4,breakLength:3.4,breakHeight:2,struggleTime:1.2,calm:.5}
+ const GRAB={reach:3.2,height:1.3,hold:4,breakLength:3.4,breakHeight:2,struggleTime:1.2,calm:.5,airReach:3.9,airHeight:3.6,airBreakHeight:4.4,comboHits:4}
+ // Only one-handed gear can hold someone (fists, rapier, sword). Two-handed weapons cannot grab, and equipping one lets go.
+ const HOLD_GEAR=[0,3,4]
+ // While holding, these attacks keep the hold and always land on the held player: a chain, ended by a headbutt or a kick (or after comboHits).
+ const COMBO_KINDS=['punch','use','special','ram','kick']
+ const inAir=q=>q.y-platform(q.x,q.z)>.4
  function separate(id){
   for(const [a,b] of grabs)if(a===id||b===id){
    grabs.delete(a);struggle.delete(b);freeUntil.set(b,clock+1.45)
@@ -826,16 +832,17 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
  }
  function clasp(id,p){
   const busy=k=>grabs.has(k)||[...grabs.values()].includes(k)
-  if(busy(id)||holding.has(id)||shots.has(id))return
-  let best=GRAB.reach,who
+  if(busy(id)||holding.has(id)||shots.has(id)||!HOLD_GEAR.includes(gear.get(id)||0))return
+  let best=inAir(p)?GRAB.airReach:GRAB.reach,who
   for(const [k,q] of players){
-   if(k===id||busy(k)||q.down>clock||freeUntil.get(k)>clock||protection.get(k)>clock||Math.abs(p.y-q.y)>GRAB.height)continue
+   const air=inAir(p)||inAir(q)
+   if(k===id||busy(k)||q.down>clock||freeUntil.get(k)>clock||protection.get(k)>clock||Math.abs(p.y-q.y)>(air?GRAB.airHeight:GRAB.height))continue
    const dx=q.x-p.x,dz=q.z-p.z,d=Math.hypot(dx,dz)
    // Front cone of about 110 degrees each side; very close players count from any side.
    if(d>=best||d>1.2&&dx*Math.sin(p.a)+dz*Math.cos(p.a)<-.35*d||blocked(p,q))continue
    who=k;best=d
   }
-  if(who!=null){grabs.set(id,who);struggle.set(who,0);meter(id).releaseAt=clock+GRAB.hold}
+  if(who!=null){grabs.set(id,who);struggle.set(who,0);meter(id).releaseAt=clock+GRAB.hold;meter(id).holdHits=0}
  }
  function leave(id){separate(id);freeUntil.delete(id);pending.delete(id);stats.delete(id);drop(id);release(id);protection.delete(id);players.delete(id);last.delete(id)}
  // The one building: a spiked wall, the "barrier" from the Blender asset file at its real size (6.45 wide, 4 tall, about 2.9 deep with spikes).
@@ -870,8 +877,9 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
    knock(other,q,Math.sin(angle)*f,Math.cos(angle)*f,false,false,14,4.2,id,'shove')
    return
   }
-  if(kind!=='select')separate(id)
-  if(kind==='select'){equip(id,strength);return}
+  const heldId=grabs.get(id),comboTarget=heldId!=null&&HOLD_GEAR.includes(gear.get(id)||0)&&COMBO_KINDS.includes(kind)?heldId:null
+  if(kind!=='select'&&comboTarget==null)separate(id)
+  if(kind==='select'){if(!HOLD_GEAR.includes(strength))separate(id);equip(id,strength);return}
   if(kind==='throw'&&!holding.has(id)){
    if(mtr.bomb&&!shots.has(id)){mtr.bomb=false;fling(id,p,9)}
    return
@@ -974,7 +982,7 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   }
   if(struck)events.push([-1,struck.position.x,struck.position.z,false,false,false,struck.position.y,id,"prop",item,recoil.x,recoil.z])
   for(const [other,q] of players){
-   if(other===id||q.down>clock&&!(meter(other).broken>clock)||blocked(p,q))continue
+   if(other===id||q.down>clock&&!(meter(other).broken>clock)||other!==comboTarget&&blocked(p,q))continue
    // Sweep across the last 85 ms so sprinting through a target still connects.
    const point=new V(q.x,q.y+1,q.z)
    const vx=(p.vx||0)-(q.vx||0),vz=(p.vz||0)-(q.vz||0)
@@ -982,7 +990,7 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
    const prior=new V(q.x+vx*rewind,q.y+1,q.z+vz*rewind)
    const swept=!dive&&!near(point,2.85,q)
    // The slam hits everyone around the landing spot, any facing.
-   if(fistSlam?Math.hypot(q.x-x,q.z-z)>4.3*bodyScale(p.cfg)||Math.abs(q.y-y)>2.6*bodyScale(p.cfg):dive?q!==below:swept&&!near(prior,2.85,q))continue
+   if(fistSlam?Math.hypot(q.x-x,q.z-z)>4.3*bodyScale(p.cfg)||Math.abs(q.y-y)>2.6*bodyScale(p.cfg):dive?q!==below:swept&&other!==comboTarget&&!near(prior,2.85,q))continue
    const air=aerial||q.y-platform(q.x,q.z)>.45
    let power=(item?[0,6,6,3.8,7.5,8,15,8,7][item]:force)*boost*Math.sqrt(heavyFactor(p.m))/q.m
    let angle=swept?Math.atan2(prior.x-x,prior.z-z):Math.atan2(q.x-x,q.z-z),lift=0
@@ -1012,11 +1020,19 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
    const nx=Math.sin(angle),nz=Math.cos(angle)
    const closing=Math.max(0,((p.vx||0)-(q.vx||0))*nx+((p.vz||0)-(q.vz||0))*nz)
    const transfer=power>0?Math.min(23,closing*1.72*m/(m+q.m)):0
-   const launch=transfer>17.5||skill&&transfer>10.8
+   // A held player takes chain hits where they hang (small push, no launch); the headbutt and kick are the finishers.
+   const chain=other===comboTarget&&!ram&&!fistKick
+   const launch=!chain&&(transfer>17.5||skill&&transfer>10.8)
+   if(chain){power*=.22;lift=Math.min(lift,2.2)}
    if(launch)lift=Math.max(lift,Math.min(10,3+transfer*.32))
    power+=transfer
    const hit=knock(other,q,nx*power,nz*power,dive||!item&&ram||launch&&item!==6,item===2,(item?[0,27,23,16,25,24,38,25,18][item]*boost:ram?42:fistKick?34:fistSlam?30:20+strength*12),lift,id,dive?'dive':fistKick?'boot':fistSlam?'slam':launch&&item!==6?'rush':'')
    if(hit&&(item===1||item===3))mtr.power=Math.min(1,mtr.power+.38)
+   if(chain){
+    // knock() lets go of its victim: put the hold back, refresh the timer, and end the chain after comboHits.
+    grabs.set(id,other);struggle.set(other,0);freeUntil.delete(other);mtr.releaseAt=Math.max(mtr.releaseAt,clock+1.8)
+    if(((mtr.holdHits=(mtr.holdHits||0)+1))>=GRAB.comboHits)separate(id)
+   }
   }
  }
  const pressure=[20,25,34,20,25,25,34,34,20]
@@ -1099,7 +1115,7 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
    if(!p||!q){separate(a);continue}
    const s=Math.max(0,(struggle.get(b)||0)+(q.active?dt*(q.m||1)/(GRAB.struggleTime*(p.m||1)):-dt*GRAB.calm))
    struggle.set(b,s)
-   if(s>=1||clock>=meter(a).releaseAt||Math.hypot(q.x-p.x,q.z-p.z)>GRAB.breakLength||Math.abs(p.y-q.y)>GRAB.breakHeight||blocked(p,q))separate(a)
+   if(s>=1||clock>=meter(a).releaseAt||Math.hypot(q.x-p.x,q.z-p.z)>GRAB.breakLength||Math.abs(p.y-q.y)>(inAir(p)||inAir(q)?GRAB.airBreakHeight:GRAB.breakHeight)||blocked(p,q))separate(a)
   }
   for(const [id,p] of players){
    rest(id,dt)
@@ -3920,7 +3936,7 @@ function jiggle(core,h,style,dt,color=1,look=null){
  const tail=core.children[0],model=styles[min(earPick,2)],tailModel=styles[min(tailPick,2)]
  if(custom){const fur=pickedHex(look,CFG_FUR_RGB);applySpecies(core,h,STYLE_CUSTOM,color,fur,dummyStyle?null:bodyPaint(core,fur))}
  else applySpecies(core,h,shape,color)
- dummyFace(h,dummyStyle)
+ dummyFace(h,dummyStyle?'x':look?.face||null)
  dressShirt(core,look)
  dressHat(h,style,look)
  tail.visible=shape<STYLE_FIRST_FULL&&tailPick!==PICK_NONE
@@ -3970,20 +3986,33 @@ const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,.21,.52,1,3,3,1,.98,.94,0,.2,.24
 const DUMMY_LOOK=Object.assign(defaults.slice(),{[CFG_STYLE]:STYLE_CUSTOM,[CFG_EARS]:PICK_NONE,[CFG_TAIL]:PICK_NONE,[CFG_FUR_RGB]:.902,[CFG_FUR_RGB+1]:.824,[CFG_FUR_RGB+2]:.604})
 // Dummy face: a big red X painted in the face texture's space (512 px; eyes at y 233, mouth 263), so it follows the
 // head's curve like the normal face. The face mesh swaps materials and back.
-let xFaceMaterial=null
-function dummyFace(h,on){
- const face=h.children.find(o=>o.renderOrder===2);if(!face)return
- if(on&&!xFaceMaterial){
-  const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d')
-  g.strokeStyle='#c23a36';g.lineCap='round';g.lineWidth=34
-  g.beginPath();g.moveTo(150,140);g.quadraticCurveTo(258,248,362,360);g.stroke()
-  g.beginPath();g.moveTo(360,144);g.quadraticCurveTo(252,254,148,356);g.stroke()
-  xFaceMaterial=face.material.clone();xFaceMaterial.map=new T.CanvasTexture(c);xFaceMaterial.map.colorSpace=T.SRGBColorSpace
+// Painted faces for the faceless Custom body, drawn in the face texture's space (512 px; eyes at y 233, mouth 263) so
+// they follow the head's curve: 'x' = the Dummy's big red X, 'zombie' = one big blank eye, one X eye, stitched mouth.
+const paintedFaces={}
+function paintedFace(kind,base){
+ if(paintedFaces[kind])return paintedFaces[kind]
+ const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');g.lineCap='round'
+ const line=(pts,w,col)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(pts[0],pts[1]);for(let i=2;i<pts.length;i+=4)g.quadraticCurveTo(pts[i],pts[i+1],pts[i+2],pts[i+3]);g.stroke()}
+ if(kind==='x'){line([150,140,258,248,362,360],34,'#c23a36');line([360,144,252,254,148,356],34,'#c23a36')}
+ else{
+  const ink='#2c2430'
+  g.fillStyle='#f4f1e4';g.beginPath();g.ellipse(149,228,40,44,0,0,7);g.fill();g.lineWidth=8;g.strokeStyle=ink;g.stroke()
+  g.fillStyle=ink;g.beginPath();g.arc(156,236,9,0,7);g.fill()
+  line([340,206,363,229,386,252],12,ink);line([386,206,363,229,340,252],12,ink)
+  line([206,290,256,280,306,296],9,ink)
+  for(const x of [222,248,274,298])line([x,272,x,287,x,302],6,ink)
  }
- // Custom has no face plate; the Dummy turns it back on to carry the X.
- if(on)face.visible=true
- if(on&&face.material!==xFaceMaterial){face.userData.face=face.material;face.material=xFaceMaterial}
- if(!on&&face.material===xFaceMaterial)face.material=face.userData.face
+ const m=base.clone();m.map=new T.CanvasTexture(c);m.map.colorSpace=T.SRGBColorSpace
+ return paintedFaces[kind]=m
+}
+function dummyFace(h,kind){
+ const face=h.children.find(o=>o.renderOrder===2);if(!face)return
+ const mine=Object.values(paintedFaces).includes(face.material)
+ if(!kind){if(mine)face.material=face.userData.face;return}
+ // Custom has no face plate; a painted face turns it back on.
+ const m=paintedFace(kind,mine?face.userData.face:face.material)
+ face.visible=true
+ if(face.material!==m){if(!mine)face.userData.face=face.material;face.material=m}
 }
 let cfg=defaults.slice()
 function validCfg(c){
@@ -4540,7 +4569,7 @@ function ensureWalls(types){
 function physics(dt,impact,power){
  const p=player.position
  if(localMode){
-  train(dt)
+  train(dt);hordeFrame(dt)
   const prev=sim.players.get(myId)
   sim.players.set(myId,{active:escapeInput(),team:0,cfg,bones:avatarPose(),x:p.x,y:p.y+altitude,z:p.z,a:player.rotation.y,m:mass,vy,vx:vel.x,vz:vel.z,down:prev?.down||0})
   acc+=dt
@@ -4585,7 +4614,10 @@ function physics(dt,impact,power){
  const b=ball.position
  spot.visible=ground(b.x,b.z)>-.83&&camera.position.y> -1.03
  spot.position.set(b.x,ground(b.x,b.z)+.086,b.z);spot.material.opacity=.45/max(.7,b.y+.3)
- if(sim.bowl){
+ if(horde){
+  const msg=hordeStatus()
+  if($('#status').textContent!==msg)$('#status').textContent=msg
+ }else if(sim.bowl){
   const s=sim.scores
   if(!finish&&s.some(n=>n>=5))finish=(s[0]>=5?'You win!':'They win!')+'   ·   Esc for rematch'
   const msg=finish||'Bowl ball   ·   You '+s[0]+' / Them '+s[1]+'   ·   first to 5'
@@ -5896,6 +5928,7 @@ function updateFlags(scores){
  flagPips.forEach(([i,j,o])=>o.material.color.set(j<scores[i]?0xffef89:0x334773))
 }
 function resetArena(ids=[],mode=''){
+ horde=null;clearHorde()
 
  impacts.clear()
  if(rag)endRag()
@@ -6003,8 +6036,9 @@ function handleEvents(events){
   if(trainees.has(id)){
    const d=trainees.get(id);d.protectedUntil=t+hitProtection(hard,longFall,source)
    launchDummy(x,z,lift,hard,longFall,id)
+   if(horde&&isZombie(id)&&!isZombie(source))hordeHit(id,hard,broken)
   }
-  else if(id===myId)knock(x,z,hard,counter,longFall,lift,source)
+  else if(id===myId){knock(x,z,hard,counter,longFall,lift,source);hordeHurt(source,broken)}
   else if(remote.has(id))remote.get(id).guardUntil=t+hitProtection(hard,longFall,source)
  }
 }
@@ -7179,6 +7213,9 @@ function followGrab(p,dt){
  const anchor=g.pos.clone().add(new V(sin(g.angle)*S.hand,0,cos(g.angle)*S.hand))
  springToward(p,anchor,dt)
  keepGap(p,g.pos,dt)
+ // Mid-air hold: hang at the grabber's height (the grabber's own height is the world y of the pose they send).
+ const rise=g.pos.y-(p.y+altitude)
+ if(abs(rise)>.15&&(rise>0||p.y>.1))vy+=max(-40,min(40,rise*16-vy*3))*dt
 }
 // Held Toro: hangs from the grabber's hands like a limp doll. The body leans toward the hold point, swings like a pendulum when the
 // grabber moves, feet lift off the ground and arms and legs flop. Runs on the held player's own client, so everyone sees it (the pose is sent).
@@ -7258,6 +7295,57 @@ const AI_ID=96
 const lookWith=(o)=>Object.assign(defaults.slice(),{[CFG_STYLE]:STYLE_CUSTOM,[CFG_EARS]:PICK_NONE,[CFG_TAIL]:PICK_NONE},o)
 const attackerLook=lookWith({[CFG_EARS]:2,[CFG_TAIL]:2,[CFG_FUR_RGB]:.78,[CFG_FUR_RGB+1]:.3,[CFG_FUR_RGB+2]:.28})
 let attackerOn=false
+// Walk toward a heading. If a pillar or ledge is within 0.7 m that way, pick a detour (turning to one side first,
+// up to 143 deg) and commit to it for 0.7 s, so it walks out of pockets and along walls instead of dithering.
+// Returns whether it moved.
+// Flow field to the player (Emerson, Game AI Pro ch. 23): a 1 m grid of step counts, built by breadth-first search from
+// the player's cell. A move c->n is allowed when n is at most .6 higher (drops are fine) and inside the island.
+// Rebuilt when the player changes cell or every .4 s; cell heights are cached since the terrain is static.
+const FLOW_HALF=48,FLOW_N=FLOW_HALF*2+1,flowHeights=new Map()
+let flowMap=null
+function cellHeight(ix,iz){const k=ix*4096+iz;let h=flowHeights.get(k);if(h===undefined){h=ground(ix+.5,iz+.5);flowHeights.set(k,h)}return h}
+function flowField(){
+ const p=player.position,cx=Math.floor(p.x),cz=Math.floor(p.z)
+ if(flowMap&&flowMap.cx===cx&&flowMap.cz===cz&&t<flowMap.until)return flowMap
+ const dist=new Int16Array(FLOW_N*FLOW_N).fill(-1),ox=cx-FLOW_HALF,oz=cz-FLOW_HALF,queue=new Int32Array(FLOW_N*FLOW_N)
+ const inside=(ix,iz)=>Math.hypot(ix+.5,iz+.5)<sim.radius-1
+ let head=0,tail=0;dist[FLOW_HALF*FLOW_N+FLOW_HALF]=0;queue[tail++]=FLOW_HALF*FLOW_N+FLOW_HALF
+ while(head<tail){
+  const c=queue[head++],gx=c%FLOW_N,gz=(c-gx)/FLOW_N,hc=cellHeight(ox+gx,oz+gz)
+  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+   if(!dx&&!dz)continue
+   const nx=gx+dx,nz=gz+dz;if(nx<0||nz<0||nx>=FLOW_N||nz>=FLOW_N)continue
+   const n=nz*FLOW_N+nx;if(dist[n]>=0||!inside(ox+nx,oz+nz))continue
+   // n -> c must be walkable (the walker goes toward the player); diagonals need both straight cells walkable too.
+   const ok=(x,z)=>cellHeight(ox+x,oz+z)<=cellHeight(ox+nx,oz+nz)+.6
+   if(!ok(gx,gz)||dx&&dz&&(!ok(gx,nz)||!ok(nx,gz)))continue
+   dist[n]=dist[c]+1;queue[tail++]=n
+  }
+ }
+ return flowMap={cx,cz,ox,oz,dist,until:t+.4}
+}
+// Heading along the flow field from a position, or null when that cell cannot reach the player.
+function flowHeading(r){
+ const f=flowField(),gx=Math.floor(r.x)-f.ox,gz=Math.floor(r.z)-f.oz
+ if(gx<1||gz<1||gx>=FLOW_N-1||gz>=FLOW_N-1)return null
+ const here=f.dist[gz*FLOW_N+gx];if(here<0)return null
+ if(here<=1)return Math.atan2(player.position.x-r.x,player.position.z-r.z)
+ let best=here,bx=0,bz=0
+ for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){const v=f.dist[(gz+dz)*FLOW_N+gx+dx];if(v>=0&&v<best){best=v;bx=dx;bz=dz}}
+ return Math.atan2(f.ox+gx+bx+.5-r.x,f.oz+gz+bz+.5-r.z)
+}
+function steerWalk(d,r,base,step){
+ const along=flowHeading(r)
+ if(along!=null){r.x+=sin(along)*step;r.z+=cos(along)*step;return true}
+ const here=ground(r.x,r.z),open=a=>{const x=r.x+sin(a)*.7,z=r.z+cos(a)*.7;return ground(x,z)<=here+.6&&Math.hypot(x,z)<sim.radius-1}
+ const go=a=>{r.x+=sin(a)*step;r.z+=cos(a)*step;return true}
+ if(d.detour!=null&&t<d.detourUntil&&open(d.detour))return go(d.detour)
+ d.detour=null
+ if(open(base))return go(base)
+ const side=d.side||(Math.random()<.5?1:-1)
+ for(const s of [side,-side])for(const o of [.5,1,1.5,2,2.5])if(open(base+o*s)){d.side=s;d.detour=base+o*s;d.detourUntil=t+.7;return go(d.detour)}
+ d.side=-side;return false
+}
 // Same child-index path in a clone as an object has in the original.
 function twin(root,original,copy){
  const path=[];for(let o=original;o&&o!==root;o=o.parent)path.unshift(o.parent.children.indexOf(o))
@@ -7277,6 +7365,8 @@ function makeTrainee(id,start,look,face){
  return d
 }
 function practice(){
+ // In a running horde, resuming keeps the zombies; a finished one ends here.
+ if(horde){if(!horde.over)return;horde=null;clearHorde();$('#status').hidden=!playing}
  skillAt=-10;retreat=false;boostUntil=skillEnd=0
  for(const [id,d] of trainees){scene.remove(d.rig,d.guard);if(d.spear)scene.remove(d.spear);sim.players.delete(id);sim.gear.delete(id)}
  trainees.clear();dummy=null
@@ -7325,12 +7415,7 @@ function attackerStep(d,dt){
  if(!busy)d.rig.rotation.y+=turn*(1-exp(-dt*8))
  let walking=false
  if(!busy&&!d.thrust&&dist>reach){
-  // Straight at the player; if a pillar or ledge blocks it, angle around it (sticking to one side to avoid jitter).
-  const step=min(dist-reach,4.2*dt),base=Math.atan2(dx,dz),side=d.side||1
-  for(const off of [0,.6*side,1.2*side,-.6*side,-1.2*side]){
-   const nx=r.x+sin(base+off)*step,nz=r.z+cos(base+off)*step
-   if(ground(nx,nz)<=ground(r.x,r.z)+.6&&Math.hypot(nx,nz)<sim.radius-1){r.x=nx;r.z=nz;walking=true;if(off)d.side=Math.sign(off);break}
-  }
+  walking=steerWalk(d,r,Math.atan2(dx,dz),min(dist-reach,4.2*dt))
  }
  if(!busy&&level&&!d.thrust&&dist<3.4&&t>=d.nextAttack&&abs(turn)<.5){d.thrust=t;d.sent=false;swish(.2,1)}
  let ant=0,ext=0
@@ -7388,15 +7473,196 @@ function trainOne(d,dt){
    const fight=sim.struggle.get(d.id)||0
    const goal=player.localToWorld(new V(sin(t*13+d.id)*.45*fight,0,1.12+(.3+.3*sin(t*7))*fight))
    if(ground(goal.x,goal.z)<=rig.position.y+.35)rig.position.lerp(goal,1-exp(-dt*9))
+   // Mid-air hold: the dummy hangs at the player's height.
+   d.lifted=player.position.y>.3
+   if(d.lifted)rig.position.y+=(altitude+player.position.y-rig.position.y)*(1-exp(-dt*12))
    nodes.forEach((o,j)=>{o.position.copy(d.rest[j][0]);o.quaternion.copy(d.rest[j][1])})
    freakOut(nodes.slice(2),nodes[0],max(fight,q.active?.55:0),d.id)
    d.until=t
-  }else if(d.ai)attackerStep(d,dt)
+  }else if(d.ai==='zombie')zombieStep(d,dt)
+  else if(d.ai)attackerStep(d,dt)
   else if(t>d.until+1.5)rig.position.lerp(d.start,1-exp(-dt*2))
   if(holdingPlayer(myId)!==d.id){d.heldAt=null;q.active=false}
-  if(!d.ai)rig.position.y=ground(rig.position.x,rig.position.z)
+  if(!d.ai&&!(d.lifted&&holdingPlayer(myId)===d.id))rig.position.y=ground(rig.position.x,rig.position.z)
  }
  q.a=rig.rotation.y;q.x=rig.position.x;q.z=rig.position.z;q.y=d.world?parts[0].position.y-.79:rig.position.y
+}
+
+// Horde survival (offline, island): waves of zombie Toros walk in and claw. Hits cut them up: every hit spills a rainbow
+// blood pool that stays on the ground (bright rim, like a portal); pools now and then breathe out spectral rainbow motes.
+// A zombie falls apart after 4 hits (or a stance break): parts fly off, rainbow burst. Three hearts: every 4 claws
+// that land cost one, a stance break costs a whole one. Zombies hitting each other only shove. Status line: wave, zombies left, kills, hearts.
+const ZOMBIE_FIRST=60,ZOMBIE_HP=4,POOL_CAP=70,MOTE_CAP=140
+const ZOMBIE_LOOK=lookWith({[CFG_EARS]:0,[CFG_TAIL]:0,[CFG_FUR_RGB]:.55,[CFG_FUR_RGB+1]:.68,[CFG_FUR_RGB+2]:.45})
+ZOMBIE_LOOK.face='zombie'
+let horde=null
+const isZombie=id=>id>=ZOMBIE_FIRST&&id<ZOMBIE_FIRST+30
+function startHorde(){
+ localMode=true;myId=0;panel('');resetArena([],'')
+ attackerOn=false;despawnAttacker()
+ horde={wave:0,kills:0,hearts:3,scratches:0,next:t+1.5,queue:0,spawnAt:0,id:0,over:false}
+ for(const [id,d] of trainees){scene.remove(d.rig,d.guard);sim.players.delete(id)}
+ trainees.clear();dummy=null
+ $('#status').hidden=false;resumeMouse()
+}
+$('#mmHorde').onclick=startHorde
+function hordeStatus(){
+ if(horde.over)return 'Overrun at wave '+horde.wave+'   ·   '+horde.kills+' kills   ·   Esc for the menu'
+ const left=[...trainees.keys()].filter(isZombie).length+horde.queue
+ return 'Horde   ·   Wave '+max(1,horde.wave)+'   ·   '+left+' zombies left   ·   '+horde.kills+' kills   ·   '+'♥'.repeat(horde.hearts)+(horde.scratches?'  (scratched '+horde.scratches+'/4)':'')
+}
+// ---- Waves
+function hordeUpdate(dt){
+ const alive=[...trainees.keys()].filter(isZombie).length
+ if(!horde.over&&!alive&&!horde.queue&&horde.next==null)horde.next=t+2.5
+ if(horde.next!=null&&t>=horde.next){horde.next=null;horde.wave++;horde.queue=min(12,2+horde.wave);horde.spawnAt=t;hint('Wave '+horde.wave,1800)}
+ if(horde.queue&&t>=horde.spawnAt&&!horde.over){spawnZombie();horde.queue--;horde.spawnAt=t+.6}
+}
+function spawnZombie(){
+ // 16-26 m from the player, on open ground at the player's level, inside the island.
+ const p=player.position
+ let start=null
+ for(let k=0;k<40&&!start;k++){
+  const a=Math.random()*PI*2,r=16+10*Math.random(),x=p.x+sin(a)*r,z=p.z+cos(a)*r
+  if(Math.hypot(x,z)<sim.radius-3&&abs(ground(x,z)-altitude)<.3)start=new V(x,0,z)
+ }
+ if(!start)return
+ const id=ZOMBIE_FIRST+(horde.id++%30)
+ if(trainees.has(id))return
+ const d=makeTrainee(id,start,ZOMBIE_LOOK,{material:face.material,angle:Math.atan2(p.x-start.x,p.z-start.z)})
+ d.ai='zombie';d.hp=ZOMBIE_HP;d.nextAttack=t+1;d.thrust=null;d.phase=Math.random()*6
+ d.speed=min(3.8,2.3+.12*horde.wave)
+ d.hands=[twin(player,sides[0].hand,d.rig),twin(player,sides[1].hand,d.rig)];d.clawRest=d.hands.map(h=>h.position.clone())
+}
+// ---- Zombie: shamble at the player with arms out, claw when close.
+// Claw: anticipation (lean back, arms up, .25 s), release (lunge, the punch fires), recover.
+function zombieStep(d,dt){
+ const r=d.rig.position,p=player.position,dx=p.x-r.x,dz=p.z-r.z,dist=Math.hypot(dx,dz)||.001
+ const busy=horde.over||rag||editing||away(myId)
+ const want=Math.atan2(dx,dz),turn=Math.atan2(sin(want-d.rig.rotation.y),cos(want-d.rig.rotation.y))
+ if(!busy)d.rig.rotation.y+=turn*(1-exp(-dt*4))
+ let walking=false
+ if(!busy&&!d.thrust&&dist>1.5){
+  walking=steerWalk(d,r,Math.atan2(dx,dz),min(dist-1.5,d.speed*dt))
+ }
+ const level=abs(p.y+altitude-ground(r.x,r.z))<1.2
+ if(!busy&&level&&!d.thrust&&dist<2.1&&t>=d.nextAttack&&abs(turn)<.6){d.thrust=t;d.sent=false;tone(120,90,.16,.05)}
+ let ant=0,ext=0
+ if(d.thrust!=null){
+  const u=t-d.thrust
+  ant=ease(u/.25)*(1-ease((u-.25)/.06));ext=ease((u-.25)/.08)*(1-ease((u-.45)/.3))
+  if(!d.sent&&u>=.28){d.sent=true;sim.action(d.id,'punch',.35,d.rig.rotation.y,0,null)}
+  if(u>.8){d.thrust=null;d.nextAttack=t+1.2+Math.random()*.8}
+ }
+ const sway=walking?sin(t*7+d.phase):0
+ r.y=ground(r.x,r.z)+(walking?abs(sway)*.05:0)
+ d.rig.rotation.z=.09*sway
+ const [torso,head,...rest]=d.nodes
+ torso.rotation.x+=.18-.2*ant+.3*ext;head.rotation.z+=.2*sin(t*1.7+d.phase)
+ // Arms straight out in front (both hands), raised on the wind-up, thrown forward on the claw.
+ d.hands.forEach((hand,k)=>hand.position.copy(d.clawRest[k]).add(new V(0,.25+.3*ant,.45-.2*ant+.5*ext)))
+ d.start.copy(r)
+}
+// ---- Hits, death, hearts
+function hordeHit(id,hard,broken){
+ const d=trainees.get(id);if(!d||d.dead)return
+ const at=d.rig.position
+ bloodPool(at.x+(Math.random()-.5)*.8,at.z+(Math.random()-.5)*.8,.6+.4*Math.random()+(hard?.4:0))
+ motes(at.clone().setY(at.y+1.2),5)
+ d.hp-=broken?ZOMBIE_HP:hard?2:1
+ if(d.hp<=0)zombieDie(d)
+}
+function hordeHurt(source,broken){
+ if(!horde||horde.over||!isZombie(source))return
+ if(!broken&&++horde.scratches<4)return
+ horde.scratches=0;horde.hearts--;hint(horde.hearts?'Ouch: '+horde.hearts+' hearts left':'Overrun!',1800)
+ if(!horde.hearts)horde.over=true
+}
+const gibs=[]
+function zombieDie(d){
+ d.dead=true;horde.kills++
+ const at=d.rig.position.clone()
+ // Body parts fly off as loose pieces (copied out of the rig), the rig goes away.
+ d.rig.updateMatrixWorld(true)
+ for(const o of d.nodes){
+  o.traverse(m=>{
+   if(!m.isMesh||!m.visible)return
+   const piece=new T.Mesh(m.geometry,m.material);m.getWorldPosition(piece.position);m.getWorldQuaternion(piece.quaternion);m.getWorldScale(piece.scale)
+   scene.add(piece)
+   const out=piece.position.clone().sub(at).setY(0).normalize()
+   gibs.push({o:piece,v:out.multiplyScalar(3+3*Math.random()).add(new V(0,5+4*Math.random(),0)),w:new V(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(14),born:t})
+  })
+ }
+ bloodPool(at.x,at.z,1.5);motes(at.clone().setY(at.y+1),26)
+ scene.remove(d.rig,d.guard);sim.players.delete(d.id);trainees.delete(d.id)
+ tone(180,60,.25,.09)
+}
+function updateGibs(dt){
+ for(let i=gibs.length-1;i>=0;i--){
+  const g=gibs[i],o=g.o,floor=ground(o.position.x,o.position.z)+.15
+  if(o.position.y>floor||g.v.y>0){g.v.y-=22*dt;o.position.addScaledVector(g.v,dt);o.rotation.x+=g.w.x*dt;o.rotation.y+=g.w.y*dt;o.rotation.z+=g.w.z*dt}
+  if(o.position.y<floor){o.position.y=floor;g.v.multiplyScalar(.3);g.v.y=abs(g.v.y)<1?0:-g.v.y*.3;g.w.multiplyScalar(.6)}
+  const age=t-g.born
+  if(age>4)o.scale.multiplyScalar(1-min(1,dt*3))
+  if(age>5.5){scene.remove(o);gibs.splice(i,1)}
+ }
+}
+// ---- Rainbow blood pools: flat discs on the ground, hue swirling with angle and time, a bright rim like a portal.
+const poolMaterial=new T.ShaderMaterial({
+ transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,uniforms:{time:{value:0}},
+ vertexShader:'varying vec2 p;attribute float seed;varying float s;void main(){p=position.xy;s=seed;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`varying vec2 p;varying float s;uniform float time;
+ vec3 hue(float h){return clamp(abs(mod(h*6.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);}
+ void main(){
+  float r=length(p),a=atan(p.y,p.x);
+  float edge=1.+.08*sin(a*5.+s*7.)+.05*sin(a*9.-s*3.);
+  if(r>edge)discard;
+  // Deep swirl in the middle (darker toward the centre, like looking into it), a bright glowing rim.
+  vec3 c=hue(a/6.2832+r*.7-time*.12+s)*mix(.28,.85,r*r);
+  float rim=smoothstep(edge-.26,edge-.06,r)*(1.-smoothstep(edge-.04,edge,r));
+  c=mix(c,vec3(.55)+hue(a/6.2832*2.-time*.4+s)*.75,rim);
+  gl_FragColor=vec4(c*(1.+.6*rim),.9+.1*rim);
+ }`})
+const pools=[]
+function bloodPool(x,z,size){
+ const g=new T.CircleGeometry(1,40);g.setAttribute('seed',new T.Float32BufferAttribute(new Array(g.attributes.position.count).fill(Math.random()),1))
+ const m=new T.Mesh(g,poolMaterial);m.rotation.x=-PI/2;m.position.set(x,ground(x,z)+.025+Math.random()*.01,z);m.scale.setScalar(.01);m.renderOrder=1
+ scene.add(m);pools.push({m,size,born:t,nextMote:t+2+Math.random()*4})
+ while(pools.length>POOL_CAP){const old=pools.shift();scene.remove(old.m);old.m.geometry.dispose()}
+}
+function updatePools(){
+ poolMaterial.uniforms.time.value=t
+ for(const q of pools){
+  q.m.scale.setScalar(q.size*min(1,.15+ease((t-q.born)/.45)))
+  if(t>=q.nextMote){q.nextMote=t+3+Math.random()*6;motes(q.m.position.clone().setY(q.m.position.y+.1),2,q.size*.6)}
+ }
+}
+function clearHorde(){
+ for(const q of pools){scene.remove(q.m);q.m.geometry.dispose()}pools.length=0
+ for(const g of gibs)scene.remove(g.o);gibs.length=0
+ for(const s of moteList)scene.remove(s.o);moteList.length=0
+}
+// ---- Spectral rainbow motes: soft additive sprites that drift up, sway and fade.
+const moteTexture=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.35,'rgba(255,255,255,.55)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new T.CanvasTexture(c)})()
+const moteList=[]
+function motes(at,n,spread=.5){
+ for(let i=0;i<n&&moteList.length<MOTE_CAP;i++){
+  const mat=new T.SpriteMaterial({map:moteTexture,color:new T.Color().setHSL(Math.random(),.9,.65),transparent:true,depthWrite:false,blending:T.AdditiveBlending})
+  const o=new T.Sprite(mat);o.position.copy(at).add(new V((Math.random()-.5)*spread*2,Math.random()*.3,(Math.random()-.5)*spread*2));o.scale.setScalar(.35+.3*Math.random())
+  scene.add(o);moteList.push({o,born:t,life:1.6+Math.random()*1.4,v:new V((Math.random()-.5)*.6,1+Math.random()*1.4,(Math.random()-.5)*.6),ph:Math.random()*6})
+ }
+}
+function updateMotes(dt){
+ for(let i=moteList.length-1;i>=0;i--){
+  const s=moteList[i],u=(t-s.born)/s.life
+  if(u>=1){scene.remove(s.o);s.o.material.dispose();moteList.splice(i,1);continue}
+  s.o.position.addScaledVector(s.v,dt);s.o.position.x+=sin(t*3+s.ph)*dt*.3
+  s.o.material.opacity=sin(PI*u)*.85;s.o.material.color.offsetHSL(dt*.15,0,0)
+ }
+}
+function hordeFrame(dt){
+ if(horde)hordeUpdate(dt)
+ if(pools.length||gibs.length||moteList.length){updatePools();updateGibs(dt);updateMotes(dt)}
 }
 
 // Parts never sink into each other more than the base Toro does. Numbers are measured from the model: the base Toro's overlaps are
@@ -7994,7 +8260,14 @@ function control(k){
  if(k==='secondary'&&owner!==myId){if(equipped())beginAlt();else fistAlt()}
  if(k==='skill')skill()
  if(k==='wave'&&!attack)start('wave')
- if(k==='grab'){cancelAlt();holdBegan=t;claspSent=false;attack='';hover=false}
+ if(k==='grab'){
+  cancelAlt();holdBegan=t;claspSent=false;attack='';hover=false
+  // Mid-air (you or them): hold at once, no wait. One-handed gear only.
+  if(owner!==myId&&!grip&&!vault&&holdingPlayer(myId)==null){
+   if(![0,3,4].includes(equipped()))hint('Two-handed weapon: you cannot hold with it',1600)
+   else if(player.position.y>.35||fighters().some(q=>q.y-sim.platform(q.x,q.z)>.4&&Math.hypot(q.x-player.position.x,q.z-player.position.z)<4.2)){claspSent=true;grabLunge();action('clasp')}
+  }
+ }
  if(playing&&(k==='KeyB'||k==='KeyV')){
   if(!validBuild())hint('Build near home on open ground, outside the fruit pad')
   else{action('wall');lastBuild=t}
