@@ -179,7 +179,7 @@ body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #he
 <label class="row">Motion blur <input id="motionBlur" type="range" min="0" max="100" value="12"></label>
 
 <div id="reefTrips" class="row"><button data-reef="fish">Fish shoals</button><button data-reef="coral">Coral fans</button><button data-reef="kelp">Kelp forest</button></div>
-<div class="row"><button id="reset">Reset island</button><button id="quality">Light · Ray bounce</button><button id="timeOfDay">Sky · Day</button><button id="frameCap">Frame cap · 60</button></div>
+<div class="row"><button id="reset">Reset island</button><button id="quality">Light · Ray bounce</button><button id="timeOfDay">Sky · Day</button><button id="frameCap">Frame cap · 60</button><button id="attacker">Attacker · Off</button></div>
 </section>
 <section id="editor" hidden><small>Drag Toro to orbit · Scroll to zoom</small><div id="settings"></div><strong id="weight"></strong>
 <div class="row"><button id="resetShape">Reset proportions</button><button id="resetModel">Reset model</button><button id="done">Done</button></div></section>
@@ -3454,8 +3454,8 @@ function p2pRoom(code,tickWorker){
   if(msg.type==='pose'){
    if(Number.isFinite(msg.n)){if(msg.n<=c.poseN)return;c.poseN=msg.n} // the fast channel can reorder: drop stale poses
    const {p,cfg,bones,face}=msg
-   if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,39,7)||cfg[8]>6||cfg[14]!==0||cfg[29]!==1||cfg[30]!==1||cfg[31]!==1||cfg[32]!==1||cfg.slice(33).some(v=>v!==0)||!arena.bodyOk(cfg)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
-   if(cfg.slice(0,6).some(x=>x<.6||x>1.85)||cfg.slice(6).some((x,i)=>x<0||x>(i===22?7:i===2?6:i===7||i===13||i===14?4:2)))return
+   if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,39,7)||cfg[8]>7||cfg[14]!==0||cfg[29]!==1||cfg[30]!==1||cfg[31]!==1||cfg[32]!==1||cfg.slice(33).some(v=>v!==0)||!arena.bodyOk(cfg)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
+   if(cfg.slice(0,6).some(x=>x<.6||x>1.85)||cfg.slice(6).some((x,i)=>x<0||x>(i===22?7:i===2?7:i===7||i===13||i===14?4:2)))return
    const [x,y,z,a]=p,old=c.last,team=sim.teams[room.order.indexOf(c.id)]
    if(!old&&Math.hypot(x-team[0],z-team[1])>5.5)return
    const dt=old?Math.max(.025,(now-old.time)/1000):.05
@@ -3752,7 +3752,7 @@ const speciesPrefix=['','','','frog-','capi-','','doro-']
 const roleAnchor={head:[0,1.68,0],torso:[0,.789,0],ears:[.30,2.15,0],hand:[.62,.73,-.036],feet:[.28,.2,.07],face:[0,1.68,0],snout:[0,1.68,0],'hair-0':[0,1.68,0],'hair-2':[0,1.68,0],ribbon:[0,1.68,0],mouth:[0,1.68,0],pupils:[.30,2.15,0]}
 const speciesCache=new Map(),inkMaterial=new T.MeshBasicMaterial({color:0x352632,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
 // Avatar settings are indexed by position in `settings` (below); these are the ones the rest of the client reads.
-const STYLE_BUNNY=0,STYLE_CAT=1,STYLE_DEVIL=2,STYLE_FROG=3,STYLE_CAPI=4,STYLE_CUSTOM=5,STYLE_DORO=6,STYLE_FIRST_FULL=STYLE_FROG // Frog, Capi and Doro replace the whole body
+const STYLE_BUNNY=0,STYLE_CAT=1,STYLE_DEVIL=2,STYLE_FROG=3,STYLE_CAPI=4,STYLE_CUSTOM=5,STYLE_DORO=6,STYLE_DUMMY=7,STYLE_FIRST_FULL=STYLE_FROG // Frog, Capi and Doro replace the whole body
 // Custom is the Bunny body with a picked fur colour, ears (Bunny/Cat/Devil/none) and tail (Ball/Cat/Devil/none).
 // Free proportions (14) skips the body ratio rule; shirt kind (15) and its sRGB colour (16-18);
 // Custom ears (19), tail (20), fur colour (21-23); pants kind (24) and colour (25-27).
@@ -3777,7 +3777,7 @@ doroTexture.colorSpace=T.SRGBColorSpace
 const doroFace=new T.MeshBasicMaterial({map:doroTexture,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
 const doroHair=Object.fromEntries(Object.entries(doroColors).map(([k,hex])=>[k,Object.assign(lit(hex),{side:T.DoubleSide})]))
 // Secret characters: a code typed in the Studio unlocks one on this device (stored as a hash, so the word is not in the page).
-const secretCodes={doro:8981336183252071}
+const secretCodes={doro:8981336183252071,dummy:1281139972533289}
 function secretHash(text){
  let a=0xdeadbeef,b=0x41c6ce57
  for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}
@@ -3884,12 +3884,16 @@ function applySpecies(core,h,style,color,custom,painted){
 }
 const springs=new WeakMap()
 function jiggle(core,h,style,dt,color=1,look=null){
+ // Dummy (secret style, also the practice dummies): the blank Custom body in straw, no ears/tail/paint, red X for a face.
+ const dummyStyle=style===STYLE_DUMMY
+ if(dummyStyle){style=STYLE_CUSTOM;look=DUMMY_LOOK}
  // Custom: the Bunny's ears/tail rules with the owner's paintable body (shape stays below the full-body styles).
  const custom=style===STYLE_CUSTOM&&look,shape=custom?STYLE_BUNNY:style
  const earPick=custom?look[CFG_EARS]|0:min(style,2),tailPick=custom?look[CFG_TAIL]|0:min(style,2)
  const tail=core.children[0],model=styles[min(earPick,2)],tailModel=styles[min(tailPick,2)]
- if(custom){const fur=pickedHex(look,CFG_FUR_RGB);applySpecies(core,h,STYLE_CUSTOM,color,fur,bodyPaint(core,fur))}
+ if(custom){const fur=pickedHex(look,CFG_FUR_RGB);applySpecies(core,h,STYLE_CUSTOM,color,fur,dummyStyle?null:bodyPaint(core,fur))}
  else applySpecies(core,h,shape,color)
+ dummyFace(h,dummyStyle)
  dressShirt(core,look)
  dressHat(h,style,look)
  tail.visible=shape<STYLE_FIRST_FULL&&tailPick!==PICK_NONE
@@ -3918,7 +3922,7 @@ const settings=[
  // Minimums raised ~10% (the smallest Tora read as too small).
  ['Body width',.86,1.8],['Body height',.88,1.55],['Body depth',.83,1.62],
  ['Head width',.7,1.34],['Head height',.72,1.34],['Head depth',.73,1.3],
- ['Eyes',['Dots','Bright','Happy']],['Mouth',['Kitten','Smile','Tiny O']],['Style',['Bunny','Cat','Devil','Frog','Capi','Custom','Doro']],
+ ['Eyes',['Dots','Bright','Happy']],['Mouth',['Kitten','Smile','Tiny O']],['Style',['Bunny','Cat','Devil','Frog','Capi','Custom','Doro','Dummy']],
  ['Eye spacing',0,2],['Eye height',0,2],['Mouth height',0,2],['Ear spacing',0,2],['Cat colour',['Gray','White','Black','Orange','Brown']],
  ['Free proportions',['Off','On']],['Shirt',['None','Shirt','Crop top']],['Shirt red',0,1],['Shirt green',0,1],['Shirt blue',0,1],
  ['Ears',['Bunny','Cat','Devil','None']],['Tail',['Ball','Cat','Devil','None']],['Fur red',0,1],['Fur green',0,1],['Fur blue',0,1],
@@ -3926,6 +3930,24 @@ const settings=[
  ['Hand size',.3,3],['Foot size',.3,3],['Ear size',.3,3],['Overall size',.75,3],
  ['Torso up / down',-.8,1.5],['Head left / right',-1,1],['Head up / down',-1,1.5],['Head forward / back',-1,1],['Arm spacing',-.3,1.5],['Leg spacing',-.3,1.5]]
 const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,.21,.52,1,3,3,1,.98,.94,0,.2,.24,.36,0,1,1,1,1,0,0,0,0,0,0]
+const DUMMY_LOOK=Object.assign(defaults.slice(),{[CFG_STYLE]:STYLE_CUSTOM,[CFG_EARS]:PICK_NONE,[CFG_TAIL]:PICK_NONE,[CFG_FUR_RGB]:.902,[CFG_FUR_RGB+1]:.824,[CFG_FUR_RGB+2]:.604})
+// Dummy face: a big red X painted in the face texture's space (512 px; eyes at y 233, mouth 263), so it follows the
+// head's curve like the normal face. The face mesh swaps materials and back.
+let xFaceMaterial=null
+function dummyFace(h,on){
+ const face=h.children.find(o=>o.renderOrder===2);if(!face)return
+ if(on&&!xFaceMaterial){
+  const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d')
+  g.strokeStyle='#c23a36';g.lineCap='round';g.lineWidth=34
+  g.beginPath();g.moveTo(150,140);g.quadraticCurveTo(258,248,362,360);g.stroke()
+  g.beginPath();g.moveTo(360,144);g.quadraticCurveTo(252,254,148,356);g.stroke()
+  xFaceMaterial=face.material.clone();xFaceMaterial.map=new T.CanvasTexture(c);xFaceMaterial.map.colorSpace=T.SRGBColorSpace
+ }
+ // Custom has no face plate; the Dummy turns it back on to carry the X.
+ if(on)face.visible=true
+ if(on&&face.material!==xFaceMaterial){face.userData.face=face.material;face.material=xFaceMaterial}
+ if(!on&&face.material===xFaceMaterial)face.material=face.userData.face
+}
 let cfg=defaults.slice()
 function validCfg(c){
  const free=c?.[CFG_FREE]===1
@@ -3939,6 +3961,7 @@ function validCfg(c){
 }
 try{cfg=validCfg(JSON.parse(localStorage.toraAvatar))}catch{}
 if(cfg[CFG_STYLE]===STYLE_DORO&&!secretsUnlocked().includes('doro'))cfg[CFG_STYLE]=STYLE_BUNNY
+if(cfg[CFG_STYLE]===STYLE_DUMMY&&!secretsUnlocked().includes('dummy'))cfg[CFG_STYLE]=STYLE_BUNNY
 const actors=[body,torso,head,...sides.flatMap(l=>[l.hand,l.foot]),sides[0].ear]
 const faces=['idle','happy','blink','air','jab','hit','fury']
 
@@ -7188,44 +7211,102 @@ function grabPose(dt){
 const trainees=new Map()
 let dummy=null,selection=0,skillAt=-10,retreat=false,skillEnd=0,rapierStep=-10
 let practiceTemplate
-const strawMaterial=lit(0xe6d29a)
-let markMaterial=null
-// A hand-painted red X: two slightly uneven strokes on a small plane hugging the forehead.
-function dummyMark(){
- if(!markMaterial){
-  const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d')
-  g.strokeStyle='#c23a36';g.lineCap='round';g.lineWidth=15
-  g.beginPath();g.moveTo(30,28);g.quadraticCurveTo(66,62,100,98);g.stroke()
-  g.beginPath();g.moveTo(98,30);g.quadraticCurveTo(62,66,28,96);g.stroke()
-  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace
-  markMaterial=new T.MeshStandardMaterial({map,transparent:true,depthWrite:false,roughness:.9,polygonOffset:true,polygonOffsetFactor:-4})
- }
- const m=new T.Mesh(new T.PlaneGeometry(.34,.34),markMaterial)
- m.position.set(0,.4,.6);m.rotation.x=-.5;m.renderOrder=3
- return m
+// Practice dummies: a blank Custom Toro in straw, no ears or tail, with a big red X across the face.
+// The attacker: a red devil-eared Toro with a spear that walks up and jabs (very simple AI), toggled in Settings.
+const AI_ID=96
+const lookWith=(o)=>Object.assign(defaults.slice(),{[CFG_STYLE]:STYLE_CUSTOM,[CFG_EARS]:PICK_NONE,[CFG_TAIL]:PICK_NONE},o)
+const attackerLook=lookWith({[CFG_EARS]:2,[CFG_TAIL]:2,[CFG_FUR_RGB]:.78,[CFG_FUR_RGB+1]:.3,[CFG_FUR_RGB+2]:.28})
+let attackerOn=false
+// Same child-index path in a clone as an object has in the original.
+function twin(root,original,copy){
+ const path=[];for(let o=original;o&&o!==root;o=o.parent)path.unshift(o.parent.children.indexOf(o))
+ return path.reduce((o,j)=>o?.children[j],copy)
 }
-function practice(){
- skillAt=-10;retreat=false;boostUntil=skillEnd=0
- for(const [id,d] of trainees){scene.remove(d.rig,d.guard);sim.players.delete(id)}
- trainees.clear();dummy=null
- if(socket||editing)return
- for(const id of (sim.bowl?[99]:playing?[99]:[99,98,97])){
+function makeTrainee(id,start,look,face){
  practiceTemplate??=player.clone(true)
  const rig=practiceTemplate.clone(true)
  const nodes=[rig.children[0].children[1],rig.children[0].children[0],...rig.children[0].children.slice(2),...rig.children.slice(1)]
- // Straw training dummy with a painted red X on the forehead.
- rig.traverse(o=>{if(o.isMesh&&o.renderOrder!==2&&o.material?.isMeshStandardMaterial)o.material=strawMaterial})
+ corePaint.set(nodes[0],null)
  nodes[1].children.find(o=>o.renderOrder===2).material=face.material
- nodes[1].add(dummyMark())
- const start=sim.bowl?new V(0,0,15):id===99?new V(2.3,0,3.65):new V(id===98?-3.2:2.7,0,-3.45)
- if(playing)start.z=sim.baseRadius-7
- rig.position.copy(start);rig.rotation.y=playing?0:PI;scene.add(rig)
+ rig.position.copy(start);rig.rotation.y=face.angle;scene.add(rig)
  const q={team:-1,x:start.x,y:0,z:start.z,a:rig.rotation.y,m:1,down:0}
  sim.players.set(id,q)
- trainees.set(id,{id,guard:guard.clone(),rig,nodes,start,q,rest:nodes.map(o=>[o.position.clone(),o.quaternion.clone()]),until:0})
- const shield=trainees.get(id).guard;shield.visible=false;scene.add(shield)
+ const d={id,guard:guard.clone(),rig,nodes,start,q,look,rest:nodes.map(o=>[o.position.clone(),o.quaternion.clone()]),until:0}
+ trainees.set(id,d);d.guard.visible=false;scene.add(d.guard)
+ return d
+}
+function practice(){
+ skillAt=-10;retreat=false;boostUntil=skillEnd=0
+ for(const [id,d] of trainees){scene.remove(d.rig,d.guard);if(d.spear)scene.remove(d.spear);sim.players.delete(id);sim.gear.delete(id)}
+ trainees.clear();dummy=null
+ if(socket||editing)return
+ for(const id of (sim.bowl?[99]:playing?[99]:[99,98,97])){
+  const start=sim.bowl?new V(0,0,15):id===99?new V(2.3,0,3.65):new V(id===98?-3.2:2.7,0,-3.45)
+  if(playing)start.z=sim.baseRadius-7
+  makeTrainee(id,start,DUMMY_LOOK,{material:face.material,angle:playing?0:PI})
  }
  dummy=trainees.get(99)
+ if(attackerOn)spawnAttacker()
+}
+function spawnAttacker(){
+ if(socket||trainees.has(AI_ID))return
+ // Spawn ~9 m away on the player's ground level (not on a pillar top), trying 12 directions from the facing one.
+ const p=player.position,a0=player.rotation.y,start=new V(p.x*.6,0,p.z*.6)
+ for(let k=0;k<12;k++){
+  const a=a0+k*PI/6,x=p.x+sin(a)*9,z=p.z+cos(a)*9
+  if(Math.hypot(x,z)<sim.radius-3&&abs(ground(x,z)-altitude)<.3){start.set(x,0,z);break}
+ }
+ const a=Math.atan2(p.x-start.x,p.z-start.z)-PI
+ const d=makeTrainee(AI_ID,start,attackerLook,{material:face.material,angle:a+PI})
+ d.ai=true;d.nextAttack=t+1.2;d.thrust=null
+ d.hand=twin(player,sides[0].hand,d.rig);d.handRest=[d.hand.position.clone(),d.hand.quaternion.clone()]
+ d.spear=toyList[1].obj.clone(true);d.spear.visible=true;scene.add(d.spear)
+ sim.gear.set(AI_ID,2)
+}
+function despawnAttacker(){
+ const d=trainees.get(AI_ID);if(!d)return
+ scene.remove(d.rig,d.guard,d.spear);sim.players.delete(AI_ID);sim.gear.delete(AI_ID);trainees.delete(AI_ID)
+}
+function showAttacker(){$('#attacker').textContent='Attacker · '+(attackerOn?'On':'Off')}
+$('#attacker').onclick=()=>{
+ if(socket){hint('The attacker is for offline practice',2500);return}
+ attackerOn=!attackerOn;if(attackerOn)spawnAttacker();else despawnAttacker();showAttacker()
+}
+showAttacker()
+// Very simple attacker: turn to the player, walk in to spear range, jab every 1.1-1.8 s.
+// Jab: anticipation (spear drawn back, .22 s), release (thrust, .08 s; the real spear hit fires), hold, recover.
+function attackerStep(d,dt){
+ const r=d.rig.position,p=player.position,dx=p.x-r.x,dz=p.z-r.z,dist=Math.hypot(dx,dz)||.001
+ // Different level (ledge, pillar): keep walking (stepping off ledges) and only jab at about the same height.
+ const level=abs(p.y+altitude-ground(r.x,r.z))<1.2,reach=level?2.9:.8
+ const busy=rag||editing||away(myId)
+ const want=Math.atan2(dx,dz),turn=Math.atan2(sin(want-d.rig.rotation.y),cos(want-d.rig.rotation.y))
+ if(!busy)d.rig.rotation.y+=turn*(1-exp(-dt*8))
+ let walking=false
+ if(!busy&&!d.thrust&&dist>reach){
+  // Straight at the player; if a pillar or ledge blocks it, angle around it (sticking to one side to avoid jitter).
+  const step=min(dist-reach,4.2*dt),base=Math.atan2(dx,dz),side=d.side||1
+  for(const off of [0,.6*side,1.2*side,-.6*side,-1.2*side]){
+   const nx=r.x+sin(base+off)*step,nz=r.z+cos(base+off)*step
+   if(ground(nx,nz)<=ground(r.x,r.z)+.6&&Math.hypot(nx,nz)<sim.radius-1){r.x=nx;r.z=nz;walking=true;if(off)d.side=Math.sign(off);break}
+  }
+ }
+ if(!busy&&level&&!d.thrust&&dist<3.4&&t>=d.nextAttack&&abs(turn)<.5){d.thrust=t;d.sent=false;swish(.2,1)}
+ let ant=0,ext=0
+ if(d.thrust!=null){
+  const u=t-d.thrust
+  ant=ease(u/.22)*(1-ease((u-.22)/.06));ext=ease((u-.22)/.08)*(1-ease((u-.42)/.25))
+  if(!d.sent&&u>=.25){d.sent=true;sim.action(AI_ID,'use',0,d.rig.rotation.y,0,null);tone(330,140,.1,.05)}
+  if(u>.7){d.thrust=null;d.nextAttack=t+1.1+Math.random()*.7}
+ }
+ r.y=ground(r.x,r.z)+(walking?abs(sin(t*12))*.07:0)
+ d.nodes[0].rotation.x+=-.12*ant+.18*ext
+ // Spear held level and pointing forward; drawn back, then thrust.
+ d.hand.position.copy(d.handRest[0]).add(new V(0,.05*ant,-.4*ant+.8*ext))
+ d.hand.quaternion.copy(d.handRest[1]).multiply(new T.Quaternion().setFromEuler(new T.Euler(PI/2,0,0)))
+ d.spear.scale.setScalar(1);d.spear.visible=!editing
+ d.spear.position.copy(d.hand.getWorldPosition(new V()));d.spear.quaternion.copy(d.hand.getWorldQuaternion(new T.Quaternion()))
+ d.start.copy(r)
 }
 function train(dt){
  for(const d of trainees.values())trainOne(d,dt)
@@ -7233,7 +7314,7 @@ function train(dt){
 function trainOne(d,dt){
  const {rig,q,parts,nodes}=d
  d.guard.visible=t<d.protectedUntil&&!d.world;d.guard.position.copy(rig.position);d.guard.position.y+=.32
- jiggle(nodes[0],nodes[1],cfg[CFG_STYLE],dt,cfg[CFG_CAT_COLOUR],cfg)
+ jiggle(nodes[0],nodes[1],d.ai?STYLE_CUSTOM:STYLE_DUMMY,dt,1,d.look)
  if(d.world){
   d.world.step(dt)
   for(const part of parts){
@@ -7269,11 +7350,12 @@ function trainOne(d,dt){
    nodes.forEach((o,j)=>{o.position.copy(d.rest[j][0]);o.quaternion.copy(d.rest[j][1])})
    freakOut(nodes.slice(2),nodes[0],max(fight,q.active?.55:0),d.id)
    d.until=t
-  }else if(t>d.until+1.5)rig.position.lerp(d.start,1-exp(-dt*2))
+  }else if(d.ai)attackerStep(d,dt)
+  else if(t>d.until+1.5)rig.position.lerp(d.start,1-exp(-dt*2))
   if(holdingPlayer(myId)!==d.id){d.heldAt=null;q.active=false}
-  rig.position.y=ground(rig.position.x,rig.position.z)
+  if(!d.ai)rig.position.y=ground(rig.position.x,rig.position.z)
  }
- q.x=rig.position.x;q.z=rig.position.z;q.y=d.world?parts[0].position.y-.79:rig.position.y
+ q.a=rig.rotation.y;q.x=rig.position.x;q.z=rig.position.z;q.y=d.world?parts[0].position.y-.79:rig.position.y
 }
 
 // Parts never sink into each other more than the base Toro does. Numbers are measured from the model: the base Toro's overlaps are
@@ -7351,7 +7433,7 @@ function editor(){
   }else{
    el=document.createElement(b?'input':'select');label.textContent=name
    if(b){const [lo,hi]=sliderRange(i,cfg[CFG_FREE]===1);el.type='range';el.min=lo;el.max=hi;el.step=.01}
-   else a.forEach((x,j)=>{if(i===CFG_STYLE&&j===STYLE_DORO&&!secretsUnlocked().includes('doro'))return;el.add(new Option(x,j))})
+   else a.forEach((x,j)=>{if(i===CFG_STYLE&&(j===STYLE_DORO&&!secretsUnlocked().includes('doro')||j===STYLE_DUMMY&&!secretsUnlocked().includes('dummy')))return;el.add(new Option(x,j))})
    el.value=cfg[i]
    el.oninput=()=>{
     studioCheckpoint()
@@ -7410,6 +7492,7 @@ $('#codeBox').onkeydown=e=>{
  if(e.key!=='Enter')return
  const box=$('#codeBox'),name=unlockSecret(box.value)
  if(name==='doro'){cfg[CFG_STYLE]=STYLE_DORO;mass=sim.mass(cfg);last='';box.value='';editor();hint('Secret unlocked: Doro',4000)}
+ else if(name==='dummy'){cfg[CFG_STYLE]=STYLE_DUMMY;mass=sim.mass(cfg);last='';box.value='';editor();hint('Secret unlocked: Dummy',4000)}
  else{box.value='';hint('Nothing happens',2000)}
 }
 function weight(){$('#weight').textContent='Mass × '+mass.toFixed(2)}
@@ -7988,6 +8071,8 @@ function showCap(){$('#frameCap').textContent='Frame cap · '+(capFps||'Monitor'
 $('#frameCap').onclick=()=>{capFps=FRAME_CAPS[(FRAME_CAPS.indexOf(capFps)+1)%FRAME_CAPS.length];try{localStorage.toraFrameCap=capFps}catch{}showCap()}
 showCap()
 let stillSig=null
+// Read-only look at the game state for browser testing (toroDebug() in the console).
+window.toroDebug=()=>({player:player.position.toArray().map(n=>+n.toFixed(2)),ball:sim.ball.position.toArray().map(n=>+n.toFixed(2)),ballScale:ball.scale.x,camera:camera.position.toArray().map(n=>+n.toFixed(2)),yaw,scores:sim.scores,bowl:!!sim.bowl,status:$('#status').textContent})
 function frame(now){
  if(capFps){
   const interval=1000/capFps
