@@ -8309,12 +8309,15 @@ function pkMakeSeg(){
   const q=pkWorld(p)
   if(p.kind==='island'){
    const h=Math.max(p.y,2),led=pkLedge(p,h);seg.ledges.push(led);sim.ledges.push(led)
-   const thick=Math.min(h+2,p.beam?1.2:6),g=new T.Mesh(new T.BoxGeometry(p.w,thick,p.l),mat);g.position.set(q.x,h-thick/2,q.z);g.rotation.y=p.heading;seg.root.add(g)
-   const s=new T.Mesh(new T.BoxGeometry(p.w-.3,.12,p.l-.3),top);s.position.set(q.x,h+.01,q.z);s.rotation.y=p.heading;seg.root.add(s)
-   if(p.walls){for(const sd of [-1,1]){const wl=new T.Mesh(new T.BoxGeometry(.3,1.1,p.l),mat);wl.position.set(q.x+Math.cos(p.heading)*sd*(p.w/2-.15),h+.55,q.z-Math.sin(p.heading)*sd*(p.w/2-.15));wl.rotation.y=p.heading;seg.root.add(wl)}}
+   const grp=new T.Group();seg.root.add(grp);led.mesh=grp   // the camera (camera.js followBoom) fades slab.mesh children when a slab is in the way; own materials so only this island fades
+   const m1=mat.clone(),m2=top.clone()
+   const thick=Math.min(h+2,p.beam?1.2:6),g=new T.Mesh(new T.BoxGeometry(p.w,thick,p.l),m1);g.position.set(q.x,h-thick/2,q.z);g.rotation.y=p.heading;grp.add(g)
+   const s=new T.Mesh(new T.BoxGeometry(p.w-.3,.12,p.l-.3),m2);s.position.set(q.x,h+.01,q.z);s.rotation.y=p.heading;grp.add(s)
+   if(p.walls){for(const sd of [-1,1]){const wl=new T.Mesh(new T.BoxGeometry(.3,1.1,p.l),m1);wl.position.set(q.x+Math.cos(p.heading)*sd*(p.w/2-.15),h+.55,q.z-Math.sin(p.heading)*sd*(p.w/2-.15));wl.rotation.y=p.heading;grp.add(wl)}}
   }else if(p.kind==='wall'){
    const top2=p.y+p.h/2,led=pkLedge({x:p.x,y:0,z:p.z,w:.5,l:p.w,heading:p.heading},top2);seg.ledges.push(led);sim.ledges.push(led)
-   const g=new T.Mesh(new T.BoxGeometry(.5,p.h,p.w),new T.MeshStandardMaterial({color:0x9a6b3f,roughness:.9}));g.position.set(q.x,p.y,q.z);g.rotation.y=p.heading;seg.root.add(g)
+   const grp=new T.Group();seg.root.add(grp);led.mesh=grp
+   const g=new T.Mesh(new T.BoxGeometry(.5,p.h,p.w),new T.MeshStandardMaterial({color:0x9a6b3f,roughness:.9}));g.position.set(q.x,p.y,q.z);g.rotation.y=p.heading;grp.add(g)
   }else if(p.kind==='balloon'||p.kind==='anchor'){
    const g=new T.Mesh(new T.SphereGeometry(p.radius||.9,16,12),new T.MeshStandardMaterial({color:p.kind==='balloon'?0xe56b6f:0xffd166,roughness:.5}));g.position.set(q.x,p.y,q.z);seg.root.add(g)
   }
