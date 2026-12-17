@@ -9391,6 +9391,7 @@ const tvGlitchFragment=`varying vec2 vUv;uniform sampler2D world,shore;uniform f
 float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
 float hash1(float x){return fract(sin(x*91.3458)*47453.5453);}
 float vnoise(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}
+vec3 hsv(float h,float s,float v){vec3 k=clamp(abs(fract(h+vec3(0.,.6667,.3333))*6.-3.)-1.,0.,1.);return v*mix(vec3(1.),k,s);}
 vec3 rgb2yiq(vec3 c){return vec3(dot(c,vec3(.299,.587,.114)),dot(c,vec3(.596,-.274,-.322)),dot(c,vec3(.211,-.523,.312)));}
 vec3 yiq2rgb(vec3 c){return vec3(c.x+.956*c.y+.621*c.z,c.x-.272*c.y-.647*c.z,c.x-1.106*c.y+1.703*c.z);}
 // One picture as a tape plays it: sharp luma, chroma smeared to the right of where it belongs and rotated by hue (the colour-lock slip).
@@ -9402,7 +9403,7 @@ vec3 tape(sampler2D tex,vec2 uv,float smear,float hue,float gain){
 }
 void main(){
  vec2 uv=vUv;
- float dark=pow(smoothstep(0.,.55,p),1.3);                                              // slow and dark
+ float dark=pow(smoothstep(0.,.5,p),1.3)*(1.-.88*smoothstep(.5,.68,p));                // slow and dark, deepest just before the signal goes, then the glitch bursts out of it in colour
  float vhs=smoothstep(.12,.45,p)*(1.-smoothstep(.9,1.,p));                              // light analog wobble, from early on
  float g=pow(smoothstep(.3,.8,p),2.2)*(1.-smoothstep(.86,1.,p));                        // the signal going, crescendo then clearing
  float hold=smoothstep(.55,.82,p)*(1.-smoothstep(.86,.95,p));                           // vertical hold
@@ -9432,12 +9433,12 @@ void main(){
  // The colour lock: smear grows with the glitch, and the chroma phase slips line by line (rainbow streaks), rising and falling with g.
  float smear=.8+5.*g+2.*hold;
  float hue=g*6.2832*(hash(vec2(floor(vUv.y*res.y/3.),flick))*1.6-.8)+g*uv.x*5.+time*g*2.;
- float gain=1.+.9*g;
+ float gain=1.+2.2*g;
  float cs=(.002+.012*g)*vhs;                                                            // plus a small whole-picture colour split
  vec3 wc=tape(world,uv+vec2(cs,0.),smear,hue,gain),sc=tape(shore,uv-vec2(cs,0.),smear,hue,gain);
  // The world dims and drains.
  float wl=dot(wc,vec3(.299,.587,.114));
- wc=mix(vec3(wl),wc,1.-.7*dark)*(1.-.8*dark);
+ wc=mix(vec3(wl),wc,1.-.75*dark)*(1.-.82*dark);
  // The shore arrives in long torn strips (about 40 x 3 px), random strips first.
  float reveal=smoothstep(.74,.93,p);
  float strip=hash(floor(vUv*res/vec2(40.,3.))+floor(flick/2.));
@@ -9446,7 +9447,12 @@ void main(){
  // Snow: grain streaked sideways by a random run length per line (not square pixels), brighter inside creases.
  float run=1.+3.*hash(vec2(line,flick));
  float snow=hash(vec2(floor(vUv.x*res.x/run),line+flick*131.));
- col=mix(col,vec3(snow*.85+.08),clamp(g*g*.8,0.,.8)*(1.-use*.35));
+ vec3 snowCol=yiq2rgb(vec3(snow*.9+.04,(hash(vec2(line,flick+2.))-.5)*1.1,(hash(vec2(line,flick+5.))-.5)*1.1));
+ col=mix(col,snowCol,clamp(g*g*.5,0.,.5)*(1.-use*.5));
+ // Rainbow: wide bands of hue slide up the picture (the colour burst going haywire) and tint it where the signal is worst.
+ float rb=smoothstep(.45,.72,p)*(1.-smoothstep(.82,.95,p));
+ float lum=dot(col,vec3(.299,.587,.114));
+ col=mix(col,hsv(uv.y*1.7-time*.7+hash(vec2(floor(uv.y*14.),flick))*.4,.95,.25+.85*lum),rb*.6*(.3+.7*hash(vec2(floor(vUv.y*30.),flick+1.))));
  col+=vec3(pow(snow,10.))*crease*1.4;
  // The no-signal colour bars: a few hard flashes at the peak, torn like everything else.
  float bars=smoothstep(.6,.68,p)*(1.-smoothstep(.8,.86,p))*step(.38,hash1(flick+5.));
