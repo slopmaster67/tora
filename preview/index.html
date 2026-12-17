@@ -7646,7 +7646,7 @@ const CARS={
 const cart={on:false,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
 const cartAt=new V(3000,6,3000)   // the test field sits far from the island and 6 m up, clear of the sea
 function cartBuildCar(C,def){
- const world=cart.world,body=new C.Body({mass:def.mass,position:new C.Vec3(cartAt.x,cartAt.y+1.4,cartAt.z-12),allowSleep:false})
+ const world=cart.world,body=new C.Body({mass:def.mass,position:new C.Vec3(cartAt.x,cartAt.y+1.4,cartAt.z-82),allowSleep:false})
  body.addShape(new C.Box(new C.Vec3(def.size[0]/2,def.size[1]/2,def.size[2]/2)),new C.Vec3(0,-def.comY,0))
  body.angularDamping=.35;body.linearDamping=.03
  const vehicle=new C.RaycastVehicle({chassisBody:body,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2})
@@ -7671,21 +7671,80 @@ function cartBuildCar(C,def){
  for(const o of [root])o.traverse(n=>{if(n.isMesh)n.castShadow=n.receiveShadow=true})
  return {def,body,vehicle,root,wheels,vis,roll:0}
 }
+// ---- The arena: "Toro Cart Stunt Park", a walled concrete platform floating over the sea (190 x 190 m, walls on every side) ----
+// Every piece is a box in both worlds (physics and look). pieceAt() takes arena coordinates (x, y, z from the centre of the platform) and a yaw/pitch.
+function cartTexture(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t}
 function cartField(C){
- const world=cart.world,ground=new C.Body({mass:0,shape:new C.Plane(),position:new C.Vec3(0,cartAt.y,cartAt.z)})
- ground.quaternion.setFromEuler(-PI/2,0,0);world.addBody(ground)
- const root=group(scene,cartAt.x,cartAt.y,cartAt.z)
- const floor=mesh(new T.PlaneGeometry(400,400),lit(0x8fc46a),root,0,0,0);floor.rotation.x=-PI/2;floor.receiveShadow=true
- // Jumps: a ramp, a long ramp and a bump row, each a rotated box in both worlds.
- for(const [x,z,len,ang,wid] of [[0,10,9,.32,8],[-14,26,14,.22,7],[14,6,5,.45,6]]){
-  const h=len*Math.sin(ang)/2,box=new C.Body({mass:0,shape:new C.Box(new C.Vec3(wid/2,.3,len/2)),position:new C.Vec3(cartAt.x+x,cartAt.y+h,cartAt.z+z)})
-  box.quaternion.setFromEuler(-ang,0,0);world.addBody(box)
-  const m=shape(root,cube,lit(0xe6a04c),x,h,z,wid,.6,len);m.rotation.x=-ang;m.castShadow=m.receiveShadow=true
+ const world=cart.world,Y='YXZ',root=group(scene,cartAt.x,cartAt.y,cartAt.z),mat=c=>lit(c)
+ const ground=new C.Body({mass:0,shape:new C.Plane(),position:new C.Vec3(0,cartAt.y,cartAt.z)});ground.quaternion.setFromEuler(-PI/2,0,0);world.addBody(ground)
+ // A box that exists in physics and on screen. (x,y,z) is its centre in the arena; size is (width, height, depth) before it is turned by yaw, pitch.
+ function piece(x,y,z,sx,sy,sz,yaw,pitch,color,{solid=true,shadow=true}={}){
+  if(solid){const b=new C.Body({mass:0,shape:new C.Box(new C.Vec3(sx/2,sy/2,sz/2)),position:new C.Vec3(cartAt.x+x,cartAt.y+y,cartAt.z+z)});b.quaternion.setFromEuler(pitch,yaw,0,Y);world.addBody(b)}
+  const m=shape(root,cube,color.isMaterial?color:mat(color),x,y,z,sx,sy,sz);m.rotation.set(pitch,yaw,0,Y);m.castShadow=shadow;m.receiveShadow=true;return m
  }
- for(let i=0;i<6;i++){
-  const z=-30+i*3.2,bump=new C.Body({mass:0,shape:new C.Cylinder(.45,.45,10,10),position:new C.Vec3(cartAt.x+22,cartAt.y,cartAt.z+z)})
-  bump.quaternion.setFromEuler(0,0,PI/2);world.addBody(bump)
-  const m=mesh(new T.CylinderGeometry(.45,.45,10,10),lit(0xd8d2c2),root,22,0,z);m.rotation.z=PI/2
+ // Platform: a concrete slab with a painted top (lanes, circles, start grid) and a darker skirt.
+ const top=cartTexture(1024,1024,(g,w,h)=>{
+  g.fillStyle='#5c5f68';g.fillRect(0,0,w,h)
+  for(let i=0;i<4000;i++){g.fillStyle='rgba('+(i%2?'255,255,255':'0,0,0')+',.035)';g.fillRect(Math.random()*w,Math.random()*h,2+Math.random()*3,2+Math.random()*3)}
+  g.strokeStyle='#f2c230';g.lineWidth=10;g.strokeRect(24,24,w-48,h-48)
+  g.strokeStyle='rgba(255,255,255,.75)';g.lineWidth=6;g.setLineDash([34,26]);g.beginPath();g.moveTo(w/2,60);g.lineTo(w/2,h-60);g.stroke();g.setLineDash([])
+  g.beginPath();g.arc(w/2,h/2,120,0,7);g.stroke();g.beginPath();g.arc(w/2,h/2,18,0,7);g.fillStyle='#fff';g.fill()
+  for(let i=0;i<10;i++)for(let j=0;j<2;j++){g.fillStyle=(i+j)%2?'#ffffff':'#1d1e24';g.fillRect(w/2-100+i*20,h-150+j*20,20,20)}
+ })
+ const slab=mesh(new T.PlaneGeometry(190,190),new T.MeshStandardMaterial({map:top,roughness:.9}),root,0,.01,0);slab.rotation.x=-PI/2;slab.receiveShadow=true
+ shape(root,cube,mat(0x8d8f98),0,-3.1,0,194,6.2,194)
+ shape(root,cube,mat(0xf2c230),0,-.35,0,194.6,.7,194.6)
+ // Perimeter wall (solid) with colour blocks along its top, and a grandstand outside it.
+ for(const [x,z,sx,sz] of [[0,-96,196,2],[0,96,196,2],[-96,0,2,196],[96,0,2,196]]){
+  piece(x,2.4,z,sx,4.8,sz,0,0,0xdad6cc)
+  const along=sx>sz,n=24
+  for(let i=0;i<n;i++){const f=(i+.5)/n*190-95;shape(root,cube,mat(i%2?0xd9483b:0x2f9e93),along?f:x,4.95,along?z:f,along?190/n:2.4,.3,along?2.4:190/n)}
+ }
+ for(let r=0;r<4;r++)for(const [x,z,sx,sz] of [[0,-101-r*2,160,2],[0,101+r*2,160,2],[-101-r*2,0,2,160],[101+r*2,0,2,160]]){shape(root,cube,mat(r%2?0xe9e2d0:0xb6b0a0),x,1.2+r*1.2,z,sx,2.4+r*2.4,sz)}
+ // Ramps: base is where the low edge meets the ground, yaw turns them (0 = rising toward +z), length is along the ground.
+ function ramp(bx,bz,yaw,len,wid,h,color){
+  const ang=Math.atan2(h,len),L=Math.hypot(len,h),t=.5,dx=Math.sin(yaw),dz=Math.cos(yaw)
+  const cx=bx+dx*len/2,cz=bz+dz*len/2,cy=h/2-t/2*Math.cos(ang)
+  piece(cx,cy,cz,wid,t,L,yaw,-ang,color)
+  // solid wedge under it (looks like a ramp, and nothing drives into the hollow side)
+  piece(bx+dx*(len-.5),h/2-.1,bz+dz*(len-.5),wid,h-.2,1,yaw,0,0x8d8f98)
+  piece(bx-dz*(wid/2+.15),.2,bz+dx*(wid/2+.15),.3,.4,len*.98,yaw,0,0xf2c230,{solid:false}); piece(bx+dz*(wid/2+.15),.2,bz-dx*(wid/2+.15),.3,.4,len*.98,yaw,0,0xf2c230,{solid:false})
+ }
+ // A curved quarter pipe: 14 slanted slabs along a circle of radius R, turning from flat to vertical. Rises toward the yaw direction.
+ function quarter(bx,bz,yaw,R,wid,color){
+  const N=14,dx=Math.sin(yaw),dz=Math.cos(yaw)
+  let prev=[0,0]
+  for(let i=1;i<=N;i++){
+   const f=i/N*PI/2,p=[R*Math.sin(f),R*(1-Math.cos(f))],mid=[(p[0]+prev[0])/2,(p[1]+prev[1])/2],ang=Math.atan2(p[1]-prev[1],p[0]-prev[0]),L=Math.hypot(p[0]-prev[0],p[1]-prev[1])+.12
+   piece(bx+dx*mid[0],mid[1]-.25*Math.cos(ang),bz+dz*mid[0],wid,.5,L,yaw,-ang,color)
+   prev=p
+  }
+  piece(bx+dx*(R+.6),R/2,bz+dz*(R+.6),wid,R,1.2,yaw,0,0x8d8f98)   // back wall
+  piece(bx+dx*(R-.5),R+.15,bz+dz*(R-.5),wid+.4,.3,1.1,yaw,0,0xf2c230,{solid:false})   // coping on the lip
+ }
+ // 1. Mega gap: a kicker and a landing ramp across a 26 m gap, straight ahead of the start.
+ ramp(0,-66,0,16,12,4.6,0xe6a04c)
+ ramp(0,-66+16+26+16,PI,16,16,4.2,0x2f9e93)
+ // 2. Half pipe on the east side: two quarter pipes facing each other with a flat bottom.
+ quarter(48,36,-PI/2,5.5,18,0xd9483b)
+ quarter(70,36,PI/2,5.5,18,0xd9483b)
+ // 3. A tall quarter pipe on the west side to launch from.
+ quarter(-44,20,-PI/2,7,16,0x5b7be3)
+ // 4. Funbox in the south: up, a flat deck, down.
+ ramp(-18,52,0,11,9,2.6,0xe6a04c);piece(-18,2.3,52+11+3,9,.5,6,0,0,0xe6a04c);ramp(-18,52+11+6+11,PI,11,9,2.6,0xe6a04c)
+ // 5. Whoops: a row of round bumps on the east, near the start.
+ for(let i=0;i<8;i++){const z=-80+i*3.4,b=new C.Body({mass:0,shape:new C.Cylinder(.55,.55,12,10),position:new C.Vec3(cartAt.x+40,cartAt.y-.08,cartAt.z+z)});b.quaternion.setFromEuler(0,0,PI/2);world.addBody(b)
+  const m=mesh(new T.CylinderGeometry(.55,.55,12,12),mat(0xd8d2c2),root,40,-.08,z);m.rotation.z=PI/2;m.castShadow=m.receiveShadow=true}
+ // Start gantry over the grid: two posts, a beam and a banner.
+ const banner=cartTexture(1024,160,(g,w,h)=>{g.fillStyle='#d9483b';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.fillRect(0,0,w,12);g.fillRect(0,h-12,w,12);g.font='bold 96px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('TORO CART',w/2,h/2+4)})
+ piece(-9,3.5,-84,1,7,1,0,0,0x30323a,{solid:false});piece(9,3.5,-84,1,7,1,0,0,0x30323a,{solid:false})
+ const sign=shape(root,cube,new T.MeshStandardMaterial({map:banner,roughness:.8}),0,6.6,-84,19,3,.5);sign.castShadow=true
+ // Cones and flags, for colour and for scale.
+ for(const [x,z] of [[-8,-70],[8,-70],[-8,-60],[8,-60],[-30,-40],[-34,-30],[30,-10],[24,-14],[-60,60],[-52,66],[20,80],[28,84],[-76,-20],[-70,-26]]){
+  const c=mesh(new T.ConeGeometry(.45,1.1,10),mat(0xf27b2f),root,x,.55,z);c.castShadow=true;shape(root,cube,mat(0xffffff),x,.6,z,.5,.14,.5,.5).scale.set(.62,.14,.62)
+ }
+ for(const [x,z,c] of [[-92,-92,0xd9483b],[92,-92,0x2f9e93],[-92,92,0x5b7be3],[92,92,0xf2c230]]){
+  shape(root,cube,mat(0xe9e2d0),x,8.5,z,.4,7.5,.4);const f=shape(root,cube,mat(c),x+(x<0?1.8:-1.8),11.2,z,3.4,2,.12);f.castShadow=true
  }
  return root
 }
@@ -7701,7 +7760,7 @@ function cartStop(){
 }
 addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
 addEventListener('keyup',e=>{cart.keys[e.code]=false;if(!cart.on)return;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft'].includes(e.code)){e.stopImmediatePropagation()}},true)
-function cartFrame(dt){
+function cartFrame(dt,headless=false){
  if(!cart.on)return
  const c=cart.car,d=c.def,v=c.vehicle,k=cart.keys,body=c.body
  const fwd=new V(0,0,1).applyQuaternion(new T.Quaternion(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w))
@@ -7721,6 +7780,7 @@ function cartFrame(dt){
  v.setSteeringValue(cart.steer,0);v.setSteeringValue(cart.steer,1)
  if(k.KeyR){const p=body.position;body.position.set(p.x,p.y+1.2,p.z);body.quaternion.setFromEuler(0,Math.atan2(fwd.x,fwd.z),0);body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);k.KeyR=false}
  cart.world.step(1/60,dt,4)
+ if(headless){cart.speed=speed;return}
  // Copy the physics onto the look.
  c.root.position.set(body.position.x,body.position.y,body.position.z);c.root.quaternion.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w)
  v.wheelInfos.forEach((w,i)=>{
@@ -7733,12 +7793,27 @@ function cartFrame(dt){
 // Chase camera, called by render() after the game's own camera is placed: behind and above the direction the truck is travelling, eased.
 function cartCamera(){
  if(!cart.on||!cart.heading)return
+ if(cart.look){camera.position.copy(cart.look.p);camera.lookAt(cart.look.t);return}
  const p=cart.car.root.position,want=p.clone().addScaledVector(cart.heading,-8.5);want.y=p.y+3.4
  // render() puts the camera back on the island every frame, so the eased position is kept here and copied in.
  if(cart.snap||!cart.cam){cart.cam=want.clone();cart.snap=false}
  cart.cam.lerp(want,1-exp(-(cart.dt||.016)*4.5));camera.position.copy(cart.cam);camera.lookAt(p.x,p.y+1,p.z)
 }
-window.toroCart={start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
+// Test aids: simulate() runs the physics for some seconds without drawing and reports where the truck was; tp() puts it somewhere; look() fixes the camera (look(null) gives it back).
+function cartSimulate(seconds,keys){
+ if(!cart.on)return null
+ const old=cart.keys;cart.keys={...keys};const out=[],b=cart.car.body;let air=0,maxAir=0,maxY=0
+ for(let i=0;i<seconds*60;i++){
+  cartFrame(1/60,true)
+  const grounded=cart.car.vehicle.wheelInfos.some(w=>w.isInContact);air=grounded?0:air+1/60;maxAir=Math.max(maxAir,air);maxY=Math.max(maxY,b.position.y-cartAt.y)
+  if(i%30===0)out.push([+(i/60).toFixed(1),+(b.position.x-cartAt.x).toFixed(1),+(b.position.y-cartAt.y).toFixed(2),+(b.position.z-cartAt.z).toFixed(1),+cart.speed.toFixed(1)])
+ }
+ cart.keys=old;return {samples:out,maxAirSeconds:+maxAir.toFixed(2),maxHeight:+maxY.toFixed(2)}
+}
+function cartTp(x,z,yaw=0,speed=0){
+ const b=cart.car.body;b.position.set(cartAt.x+x,cartAt.y+1.2,cartAt.z+z);b.quaternion.setFromEuler(0,yaw,0);b.velocity.set(Math.sin(yaw)*speed,0,Math.cos(yaw)*speed);b.angularVelocity.set(0,0,0);cart.cam=null;cart.snap=true
+}
+window.toroCart={simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
  press:(code,on=true)=>{cart.keys[code]=on},cars:CARS}
 
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
