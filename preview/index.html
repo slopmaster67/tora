@@ -7624,6 +7624,114 @@ window.toroGearDebug={show(rotY=0,tilt=0,only=-1){
  window.toroGearDebug.list=shown;return shown.length
 },hide(){for(const o of window.toroGearDebug.list||[])scene.remove(o);window.toroGearDebug.list=[]}}
 
+// Toro Cart, layer 1 (PLAN_toro_cart.md): one drivable pickup on a flat test field with its own small cannon world, far from the island (nothing here touches the
+// island's simulation). toroCart.start() drops the truck and takes over the camera and the keys, toroCart.stop() gives them back.
+// Drive: W/S throttle and reverse, A/D steer, Space handbrake, R put the truck back on its wheels.
+// Every number that decides how a car feels sits in CARS below, so a car is tuned by editing one row.
+const CARS={
+ pickup:{
+  mass:520,size:[1.9,.5,4.3],comY:-.12,      // chassis box (width, height, length) and where its centre of mass sits (low = hard to roll)
+  wheelRadius:.46,wheelWidth:.3,front:1.35,rear:-1.3,track:.98,   // wheel size, axle positions along the truck, half the distance between left and right wheels
+  rest:.42,travel:.38,stiffness:30,compress:4.4,relax:2.4,       // suspension: rest length, how far it may move, spring stiffness, damping in and out
+  roll:.12,grip:2.6,                                              // body roll (0 = none, higher = leans more in turns), tyre grip
+  engine:3200,reverse:1600,brake:60,handbrake:36,steerMax:.52,steerAtSpeed:.2,top:30,   // engine push, reverse push, brakes, steering angle (full at rest, less when fast), top speed m/s
+  body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a
+ }
+}
+const cart={on:false,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
+const cartAt=new V(3000,0,3000)   // the test field sits far from the island
+function cartBuildCar(C,def){
+ const world=cart.world,body=new C.Body({mass:def.mass,position:new C.Vec3(cartAt.x,1.4,cartAt.z-12),allowSleep:false})
+ body.addShape(new C.Box(new C.Vec3(def.size[0]/2,def.size[1]/2,def.size[2]/2)),new C.Vec3(0,-def.comY,0))
+ body.angularDamping=.35;body.linearDamping=.03
+ const vehicle=new C.RaycastVehicle({chassisBody:body,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2})
+ const opt={radius:def.wheelRadius,directionLocal:new C.Vec3(0,-1,0),axleLocal:new C.Vec3(-1,0,0),suspensionStiffness:def.stiffness,suspensionRestLength:def.rest,
+  maxSuspensionTravel:def.travel,dampingCompression:def.compress,dampingRelaxation:def.relax,frictionSlip:def.grip,rollInfluence:def.roll,maxSuspensionForce:1e5,
+  customSlidingRotationalSpeed:-30,useCustomSlidingRotationalSpeed:true}
+ for(const [x,z] of [[-def.track,def.front],[def.track,def.front],[-def.track,def.rear],[def.track,def.rear]])vehicle.addWheel({...opt,chassisConnectionPointLocal:new C.Vec3(x,0,z)})
+ vehicle.addToWorld(world)
+ // Look: low body, cab, bed with side walls, fenders, bumpers, round headlights; wheels are cylinders turned onto their side.
+ const root=group(scene),vis=group(root)
+ const mBody=lit(def.body),mCab=lit(def.cab),mTrim=lit(def.trim),mLamp=flat(0xfff2b0),mWheel=lit(0x23242b),mHub=lit(0xd9dde4)
+ for(const m of [mBody,mCab,mTrim,mWheel,mHub])m.side=T.DoubleSide
+ const parts=[[mBody,0,.02,.15,1.9,.46,4.3],[mCab,0,.52,.55,1.7,.62,1.55],[mTrim,0,.86,.55,1.62,.06,1.45],[mBody,-.88,.34,-1.2,.12,.34,1.7],[mBody,.88,.34,-1.2,.12,.34,1.7],
+  [mBody,0,.34,-2.05,1.9,.34,.12],[mTrim,0,-.1,2.28,2.0,.16,.2],[mTrim,0,-.1,-2.28,2.0,.16,.2],[mBody,0,.15,2.1,1.6,.3,.1]]
+ for(const [m,x,y,z,a,b,c] of parts)shape(vis,cube,m,x,y,z,a,b,c)
+ for(const x of [-.68,.68])shape(vis,sphere,mLamp,x,.12,2.17,.17,.17,.08)
+ const wheels=vehicle.wheelInfos.map((w,i)=>{
+  const g=group(root),tyre=mesh(new T.CylinderGeometry(def.wheelRadius,def.wheelRadius,def.wheelWidth,18),mWheel,g),hub=mesh(new T.CylinderGeometry(def.wheelRadius*.55,def.wheelRadius*.55,def.wheelWidth+.02,12),mHub,g)
+  tyre.rotation.z=hub.rotation.z=PI/2
+  return g
+ })
+ for(const o of [root])o.traverse(n=>{if(n.isMesh)n.castShadow=n.receiveShadow=true})
+ return {def,body,vehicle,root,wheels,vis,roll:0}
+}
+function cartField(C){
+ const world=cart.world,ground=new C.Body({mass:0,shape:new C.Plane(),position:new C.Vec3(0,0,cartAt.z)})
+ ground.quaternion.setFromEuler(-PI/2,0,0);world.addBody(ground)
+ const root=group(scene,cartAt.x,0,cartAt.z)
+ const floor=mesh(new T.PlaneGeometry(400,400),lit(0x8fc46a),root,0,0,0);floor.rotation.x=-PI/2;floor.receiveShadow=true
+ // Jumps: a ramp, a long ramp and a bump row, each a rotated box in both worlds.
+ for(const [x,z,len,ang,wid] of [[0,10,9,.32,8],[-14,26,14,.22,7],[14,6,5,.45,6]]){
+  const h=len*Math.sin(ang)/2,box=new C.Body({mass:0,shape:new C.Box(new C.Vec3(wid/2,.3,len/2)),position:new C.Vec3(cartAt.x+x,h,cartAt.z+z)})
+  box.quaternion.setFromEuler(-ang,0,0);world.addBody(box)
+  const m=shape(root,cube,lit(0xe6a04c),x,h,z,wid,.6,len);m.rotation.x=-ang;m.castShadow=m.receiveShadow=true
+ }
+ for(let i=0;i<6;i++){
+  const z=-30+i*3.2,bump=new C.Body({mass:0,shape:new C.Cylinder(.45,.45,10,10),position:new C.Vec3(cartAt.x+22,0,cartAt.z+z)})
+  bump.quaternion.setFromEuler(0,0,PI/2);world.addBody(bump)
+  const m=mesh(new T.CylinderGeometry(.45,.45,10,10),lit(0xd8d2c2),root,22,0,z);m.rotation.z=PI/2
+ }
+ return root
+}
+function cartStart(){
+ if(cart.on)return
+ cart.world=new C.World({gravity:new C.Vec3(0,-19,0)});cart.world.defaultContactMaterial.friction=.4
+ cart.field=cartField(C);cart.car=cartBuildCar(C,CARS.pickup);cart.on=true
+ camera.position.set(cartAt.x,5,cartAt.z-20)
+}
+function cartStop(){
+ if(!cart.on)return
+ cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.car=null;cart.world=null
+}
+addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
+addEventListener('keyup',e=>{cart.keys[e.code]=false;if(!cart.on)return;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft'].includes(e.code)){e.stopImmediatePropagation()}},true)
+function cartFrame(dt){
+ if(!cart.on)return
+ const c=cart.car,d=c.def,v=c.vehicle,k=cart.keys,body=c.body
+ const fwd=new V(0,0,1).applyQuaternion(new T.Quaternion(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w))
+ const speed=body.velocity.x*fwd.x+body.velocity.z*fwd.z
+ const gas=(k.KeyW?1:0)-(k.KeyS?1:0),steerIn=(k.KeyA?1:0)-(k.KeyD?1:0)
+ // Steering eases toward the key and is narrower the faster the truck goes.
+ const lim=d.steerMax*(1-(1-d.steerAtSpeed/d.steerMax)*Math.min(1,Math.abs(speed)/d.top))
+ cart.steer+=(steerIn*lim-cart.steer)*(1-exp(-dt*9))
+ let engine=0,brake=0
+ if(gas>0){engine=speed<d.top?d.engine:0;if(speed<-1)brake=d.brake}
+ else if(gas<0){if(speed>1)brake=d.brake;else engine=-d.reverse}
+ else brake=4
+ for(let i=0;i<4;i++){
+  v.setBrake(k.Space&&i>1?d.handbrake:brake,i)
+  v.applyEngineForce(i>1?-engine:0,i)   // rear wheel drive; cannon's wheel axis runs the other way round
+ }
+ v.setSteeringValue(cart.steer,0);v.setSteeringValue(cart.steer,1)
+ if(k.KeyR){const p=body.position;body.position.set(p.x,p.y+1.2,p.z);body.quaternion.setFromEuler(0,Math.atan2(fwd.x,fwd.z),0);body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);k.KeyR=false}
+ cart.world.step(1/60,dt,4)
+ // Copy the physics onto the look.
+ c.root.position.set(body.position.x,body.position.y,body.position.z);c.root.quaternion.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w)
+ v.wheelInfos.forEach((w,i)=>{
+  v.updateWheelTransform(i);const t=w.worldTransform
+  const wm=c.wheels[i];wm.position.copy(c.root.worldToLocal(new V(t.position.x,t.position.y,t.position.z)))
+  wm.quaternion.copy(c.root.quaternion).invert().multiply(new T.Quaternion(t.quaternion.x,t.quaternion.y,t.quaternion.z,t.quaternion.w))
+ })
+ // Chase camera: behind and above the direction the truck is travelling, eased.
+ const p=c.root.position,heading=new V(fwd.x,0,fwd.z).normalize()
+ const want=p.clone().addScaledVector(heading,-8.5);want.y=p.y+3.4
+ camera.position.lerp(want,1-exp(-dt*4.5));camera.lookAt(p.x,p.y+1,p.z)
+ cart.speed=speed
+}
+window.toroCart={start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
+ press:(code,on=true)=>{cart.keys[code]=on},cars:CARS}
+
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
 // Spring grab. The grabber's hands and the held Tora are joined by a damped spring; each client moves its own end.
 // hand: spring anchor distance in front of the grabber (m). stiffness: pull per metre of stretch (per unit mass).
@@ -10773,7 +10881,7 @@ function frame(now){
   if(now-shownAt<interval-2){requestAnimationFrame(frame);return}
   shownAt=now-shownAt<interval*2?shownAt+interval:now
  }
- let stepMs=0,renderMs=0,dt=max(0,min(.065,(now-prev)/1000));prev=now;impacts.tick(dt);mixIsland();pad(dt)
+ let stepMs=0,renderMs=0,dt=max(0,min(.065,(now-prev)/1000)),dt0=dt;prev=now;impacts.tick(dt);mixIsland();pad(dt)
  if(previousDevice!==gamepad){
   $('#guide').innerHTML=gamepad?'Left stick move · Right stick camera<br>LT sprint · A jump · X attack · Y special<br>B tap item / hold player · LB / RB build · Back throw · ↑ wave':guide+'<br>E skill / throw · B wall · V spikes'
   previousDevice=gamepad
@@ -10788,6 +10896,7 @@ function frame(now){
   else if(freeze>0)freeze-=dt
   else{const a=perf.on?performance.now():0;while(dt>.000001){let h=min(dt,.005);step(h);dt-=h;perf.steps++}if(perf.on)stepMs=performance.now()-a}
  }
+ cartFrame(dt0)
  if(!paused||editing||!localMode){const a=perf.on?performance.now():0;impacts.paint(render);if(perf.on)renderMs=performance.now()-a}
  if(limbo.live)liveMenuFrame()   // online Esc menu: drawn over the running game (limbo.js)
  if(perf.on)perfFrame(now,stepMs,renderMs)
