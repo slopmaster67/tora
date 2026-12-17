@@ -7710,7 +7710,8 @@ function cartField(C){
   for(const [run,ang] of segs){
    const rise=run*Math.tan(ang),L=Math.hypot(run,rise),mx=px+run/2,my=py+rise/2
    piece(bx+dx*mx,my-t/2*Math.cos(ang),bz+dz*mx,wid,t,L+.1,yaw,-ang,color)
-   if(py+rise>.4){const bh=Math.max(.2,my-.2);piece(bx+dx*mx,bh/2,bz+dz*mx,wid-.2,bh,run,yaw,0,0x8d8f98)}   // solid concrete under each slab
+   // Solid concrete under each slab, as four steps: each is only as tall as the slab is at its own low end, so none can poke through the surface.
+   for(let k=0;k<4;k++){const bh=py+k*rise/4-.3;if(bh>.15)piece(bx+dx*(px+(k+.5)*run/4),bh/2,bz+dz*(px+(k+.5)*run/4),wid-.2,bh,run/4,yaw,0,0x8d8f98)}
    px+=run;py+=rise
   }
   piece(bx+dx*(len-.5),py/2,bz+dz*(len-.5),wid,py,1,yaw,0,0x8d8f98)
