@@ -12696,7 +12696,7 @@ const focusPause={on:false,t:0,mosh:null,world:null,params:{},centre:null,enable
 function focusPauseOk(){return focusPause.enabled&&!focusPause.on&&localMode&&!socket&&gameOn&&!paused&&!editing&&!limbo.state&&!limbo.studio&&!limbo.live}
 function focusPauseStart(){
  if(!focusPauseOk())return
- focusPause.on=true;focusPause.t=0;paused=true;active=false;clearKeys()
+ focusPause.on=true;focusPause.done=false;focusPause.n=0;focusPause.t=0;paused=true;active=false;clearKeys()
  focusPause.mosh=focusPause.mosh||moshBuild(renderer);focusPause.centre=focusPause.centre||new T.Vector2(.5,.45);focusPause.mosh.reseed()
 }
 function focusPauseEnd(){
@@ -12705,14 +12705,16 @@ function focusPauseEnd(){
 }
 // Called by the main loop instead of the normal frame while the focus pause is on.
 function focusPauseFrame(dt,dt0){
- const f=focusPause;f.t+=dt0
+ const f=focusPause;f.t+=dt0;f.n++
+ if(f.done)return   // settled: stop drawing, the last picture stays on screen (an unfocused window draws at an uneven rate, so redrawing looked jittery)
  const scale=tvTimeScale(f.t/1.2)
  if(scale>.002){seatedIn?.drive?.(keys);limboStep(dt*scale)}
  soundSlow(scale)
  f.world=limboTex(f.world)
  impacts.paint(render);renderer.copyFramebufferToTexture(f.world)
  const p=Math.min(.55,f.t/1.8*.55)
- f.mosh.render(f.world,f.world,moshParams(p,f.params),f.t,f.centre)
+ f.mosh.render(f.world,f.world,moshParams(p,f.params),f.n/60,f.centre)   // fixed 60 Hz clock: the smear does not depend on the uneven frame times
+ if(f.n>=150&&f.t>2.4)f.done=true
 }
 addEventListener('blur',focusPauseStart)
 addEventListener('focus',focusPauseEnd)
