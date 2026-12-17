@@ -5455,7 +5455,7 @@ function render(){
  const submerged=ease(depthBelow/1.6)
  const distance=(editing?max(6.2,5/camera.aspect):dist+wideView+submerged*(max(8.6,dist*.76)-dist))*max(1,bodySize()**.6)
  camera.position.set(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)).multiplyScalar(distance).add(cameraTarget)
- studioFade()
+ studioFade();gizmoFrame()
  if(editing)orbitEditor()
  else{
   const bed=terrainHeight(camera.position.x,camera.position.z,sim.radius)
@@ -7064,6 +7064,7 @@ function editor(){
  }
  secret.append(code);$('#settings').append(secret)
  $('#settings').append(paintRows(),fadeRow())
+ gizmo.studioInputs=inputs
  refresh();weight()
 }
 function weight(){$('#weight').textContent='Mass × '+mass.toFixed(2)}
@@ -7214,6 +7215,114 @@ $('#toMenu').onclick=()=>panel('menu')
 const guide=$('#guide').innerHTML
 let previousDevice
 
+// Toro Studio stretch gizmo: click a part (Head, Body, Hands, Feet, Ears), then drag its coloured handles to stretch it.
+// Works like the scale mode of three.js TransformControls: the stretch is the pointer movement along the axis on screen.
+// Red X = width, green Y = height, blue Z = depth, white centre cube = whole part. Writes straight to the Studio's cfg slots.
+const gizmoParts=['Head','Body','Hands','Feet','Ears']
+const gizmoSlots={Body:[0,1,2],Head:[3,4,5]} // Hands/Feet/Ears are one value each (below)
+const gizmoSingle={Hands:CFG_HAND_SIZE,Feet:CFG_FOOT_SIZE,Ears:CFG_EAR_SIZE}
+const gizmo={part:null,group:null,handles:[],drag:null,deselect:null,ray:new T.Raycaster,studioInputs:null,studioRefresh:null}
+function gizmoBuild(){
+ const g=gizmo.group=new T.Group;g.renderOrder=999;g.visible=false
+ const mat=c=>new T.MeshBasicMaterial({color:c,depthTest:false,depthWrite:false,transparent:true})
+ const tag=(o,axis,c)=>{o.userData={axis,base:c};o.renderOrder=999;gizmo.handles.push(o);g.add(o);return o}
+ for(const [axis,c,dir] of [['x',0xff3b3b,[1,0,0]],['y',0x38d65c,[0,1,0]],['z',0x3d7bff,[0,0,1]]]){
+  const line=new T.Mesh(new T.CylinderGeometry(.045,.045,1,8),mat(c)),tip=new T.Mesh(new T.BoxGeometry(.2,.2,.2),mat(c))
+  const v=new V(...dir)
+  line.position.copy(v).multiplyScalar(.5);tip.position.copy(v)
+  if(axis==='x')line.rotation.z=PI/2;if(axis==='z')line.rotation.x=PI/2
+  tag(line,axis,c);tag(tip,axis,c)
+ }
+ tag(new T.Mesh(new T.BoxGeometry(.24,.24,.24),mat(0xffffff)),'u',0xffffff)
+ scene.add(g)
+}
+function gizmoSelect(part){
+ gizmo.part=part
+ if(!gizmo.group)gizmoBuild()
+}
+function gizmoCentre(){
+ const box=new T.Box3()
+ for(const o of partMeshes(gizmo.part))if(o.visible)box.expandByObject(o)
+ return box.isEmpty()?null:box.getCenter(new V)
+}
+// Runs every frame (render.js): follows the selected part, keeps a readable size, hides outside the Studio.
+function gizmoFrame(){
+ const g=gizmo.group;if(!g)return
+ const on=editing&&!inMenu&&gizmo.part&&!fadedParts.has(gizmo.part)
+ const c=on?gizmoCentre():null
+ g.visible=!!c
+ if(!c){if(!on)gizmo.part=null;return}
+ g.position.copy(c);g.quaternion.copy(player.getWorldQuaternion(new T.Quaternion))
+ g.scale.setScalar(camera.position.distanceTo(c)*.115)
+}
+function gizmoNdc(e){const r=canvas.getBoundingClientRect();return new T.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1)}
+// Pointer down in the Studio. Returns true when the gizmo or a part took the click (so the camera does not orbit on a handle).
+function gizmoDown(e){
+ if(!editing||inMenu)return false
+ gizmo.ray.setFromCamera(gizmoNdc(e),camera)
+ if(gizmo.group?.visible){
+  const hit=gizmo.ray.intersectObjects(gizmo.handles,false)[0]
+  if(hit)return gizmoStart(e,hit.object.userData.axis)
+ }
+ return false
+}
+// After the brush had its turn: clicking a part selects it (the camera still orbits if you drag).
+function gizmoPick(e){
+ if(!editing||inMenu)return
+ gizmo.ray.setFromCamera(gizmoNdc(e),camera)
+ const map=new Map(),all=[]
+ for(const part of gizmoParts){if(fadedParts.has(part))continue;for(const o of partMeshes(part))if(o.visible){map.set(o,part);all.push(o)}}
+ const hit=gizmo.ray.intersectObjects(all,false)[0]
+ if(hit){gizmoSelect(map.get(hit.object));gizmo.deselect=null}
+ else gizmo.deselect={x:e.clientX,y:e.clientY}
+}
+function gizmoStart(e,axis){
+ const part=gizmo.part,single=gizmoSingle[part]
+ if(single!==undefined&&cfg[CFG_FREE]!==1){hint('Turn on Free proportions to stretch this part',3000);return true}
+ const slots=single!==undefined?[single]:gizmoSlots[part]
+ const centre=gizmo.group.position,quat=gizmo.group.quaternion
+ const project=v=>{const p=v.clone().project(camera);const r=canvas.getBoundingClientRect();return new T.Vector2((p.x+1)/2*r.width,(1-p.y)/2*r.height)}
+ const dirs={x:new V(1,0,0),y:new V(0,1,0),z:new V(0,0,1)}
+ const o=project(centre)
+ let dir,len
+ if(axis==='u'){dir=new T.Vector2(1,-1).normalize();len=90}
+ else{
+  const tip=project(centre.clone().add(dirs[axis].clone().applyQuaternion(quat).multiplyScalar(gizmo.group.scale.x)))
+  dir=tip.clone().sub(o);len=Math.max(40,dir.length());dir.normalize()
+ }
+ for(const h of gizmo.handles)h.material.color.setHex(h.userData.axis===axis?0xffe14d:h.userData.base)
+ gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,axis,slots,single:single!==undefined,start:slots.map(i=>cfg[i]),dir,len}
+ try{canvas.setPointerCapture(e.pointerId)}catch{}
+ return true
+}
+function gizmoMove(e){
+ const d=gizmo.drag
+ if(gizmo.deselect&&Math.hypot(e.clientX-gizmo.deselect.x,e.clientY-gizmo.deselect.y)>5)gizmo.deselect=null
+ if(!d||d.id!==e.pointerId)return false
+ const move=new T.Vector2(e.clientX-d.x,e.clientY-d.y)
+ const factor=Math.max(.2,1+move.dot(d.dir)/d.len)
+ const free=cfg[CFG_FREE]===1
+ // One axis changes one slot; a single-value part (or the centre cube) scales everything it owns.
+ const which=d.single||d.axis==='u'?d.slots.map((_,k)=>k):[{x:0,y:1,z:2}[d.axis]]
+ let moved=d.slots[which[0]]
+ for(const k of which){
+  const i=d.slots[k],[lo,hi]=sliderRange(i,free)
+  cfg[i]=Math.max(lo,Math.min(hi,d.start[k]*factor));moved=i
+ }
+ if(!free&&moved<3)arena.fitBody(cfg,moved)
+ mass=sim.mass(cfg);last='';weight()
+ if(gizmo.studioInputs)for(const i of d.slots.concat(moved<3?[0,1,2]:[]))if(gizmo.studioInputs[i])gizmo.studioInputs[i].value=cfg[i]
+ return true
+}
+function gizmoUp(e){
+ if(gizmo.deselect&&e.type==='pointerup'){gizmo.part=null;if(gizmo.group)gizmo.group.visible=false}
+ gizmo.deselect=null
+ if(!gizmo.drag||gizmo.drag.id!==e.pointerId)return false
+ gizmo.drag=null
+ for(const h of gizmo.handles)h.material.color.setHex(h.userData.base)
+ return true
+}
+
 // Weapon picker for the Esc menu: a little copy of your own Toro (same look, hat, colours) holding the weapon.
 // It has its own small renderer, so the game scene and its lights are not touched. Hover a button to preview, click to equip.
 const gearNames=['Paws','Waraxe','Polearm','Rapier','Sword','Katana','Greatsword','Scythe','Twin blades']
@@ -7279,13 +7388,13 @@ function gearPrevFrame(){
 }
 
 canvas.addEventListener('pointermove',e=>{
- if(paintMove(e))return
+ if(gizmoMove(e)||paintMove(e))return
  if(!editing||editorDrag?.id!==e.pointerId)return
  editorYaw-=(e.clientX-editorDrag.x)*.009;editorPitch=max(-.21,min(1.14,editorPitch+(e.clientY-editorDrag.y)*.007))
  editorDrag.x=e.clientX;editorDrag.y=e.clientY
 })
-canvas.onlostpointercapture=e=>{editorDrag=null;paintUp(e)}
-canvas.addEventListener('pointerup',paintUp)
+canvas.onlostpointercapture=e=>{editorDrag=null;gizmoUp(e);paintUp(e)}
+canvas.addEventListener('pointerup',e=>{gizmoUp(e);paintUp(e)})
 const captured=()=>document.pointerLockElement===canvas
 let pendingLock=false
 let lockLostAt=-1e9
@@ -7404,7 +7513,7 @@ document.addEventListener('mousemove',e=>{
  if(!paused&&captured())look(e.movementX,e.movementY)
 })
 canvas.onpointerdown=e=>{
- if(editing){if(e.button===0&&paintDown(e))return;canvas.setPointerCapture(e.pointerId);editorDrag={id:e.pointerId,x:e.clientX,y:e.clientY};return}
+ if(editing){if(e.button===0&&(gizmoDown(e)||paintDown(e)))return;if(e.button===0)gizmoPick(e);canvas.setPointerCapture(e.pointerId);editorDrag={id:e.pointerId,x:e.clientX,y:e.clientY};return}
  if(paused)return
  unlockAudio();gamepad=false
  if(!captured()){capture();return}
