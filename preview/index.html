@@ -11440,7 +11440,7 @@ function moshParams(p,out={}){
  out.dark=.8*ss(0,.42,p)*(1-ss(.78,.95,p))                        // properly dark, with the white outlines and ring for contrast
  out.edge=ss(.03,.2,p)*(1-.4*ss(.82,.97,p))
  out.ring=0
- out.stretch=.05*ss(.5,.72,p)*(1-ss(.84,.96,p))
+ out.stretch=.02*ss(.5,.72,p)*(1-ss(.84,.96,p))
  out.lost=ss(.46,.56,p)                                      // from here the decoder has lost the keyframe
  out.push=0
  out.reveal=ss(.58,.97,p)                                         // the shore arrives through the smear, everywhere by p .97
@@ -11501,7 +11501,7 @@ function moshBuild(renderer){
   const ss=(a,c,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(c-a)));return t*t*(3-2*t)}
   const p=m.params
   p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=4.2
-  p.stretch=.05*ss(.1,.4,u)*(1-ss(.6,.9,u));p.lost=ss(.04,.2,u);p.push=0;p.useKey=1;p.reveal=ss(.45,.95,u)
+  p.stretch=.02*ss(.1,.4,u)*(1-ss(.6,.9,u));p.lost=ss(.04,.2,u);p.push=0;p.useKey=1;p.reveal=ss(.45,.95,u)
   return p
  }
  m.burstNow=()=>{m.burst.t=-1;m.burst.wait=0}
