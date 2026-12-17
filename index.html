@@ -47,8 +47,8 @@ input,select{max-width:60%;font:inherit;accent-color:#4265df;border:2px solid #2
 </style>
 <style>
  #meters,#prompt{position:fixed;pointer-events:none;transform:translate(-50%,-100%);z-index:2}
- #meters{width:43px;height:43px;fill:none;stroke-width:4;stroke-linecap:round;filter:drop-shadow(0 1px 1px #22334c88);transition:opacity .2s}
- #meters circle{transition:stroke-dashoffset .12s linear}
+ #meters{width:43px;height:43px;fill:none;stroke-width:2.6;stroke-linecap:round;filter:drop-shadow(0 1px 1px #22334c88);transition:opacity .2s}
+ #meters circle{transition:stroke-dashoffset .12s linear,stroke .2s}
  #prompt{background:#fffff5;text-align:center;font-size:15px;border-radius:9px;padding:4px 8px}
  body.live header,body.live nav,body.live #status:not(.finished){display:none}
  </style>
@@ -83,15 +83,18 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 #meters{filter:drop-shadow(1px 1px 0 #121027)}
 @media(max-width:600px){#panel h2{font-size:17px}#panel h2:after{width:32px}#panel .row button{font-size:12px}#help{white-space:normal;width:80%}}
 </style>
- <svg id="meters" viewBox="0 0 48 48" style="opacity:0"><g transform="rotate(-90 24 24)" stroke="#162c5480"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="14"/><circle id="energy" cx="24" cy="24" r="20" pathLength="100" stroke-dasharray="100"/><circle id="balance" cx="24" cy="24" r="14" pathLength="100" stroke-dasharray="100" stroke="#57baff"/></g></svg>
+ <svg id="meters" viewBox="0 0 48 48" style="opacity:0"><g transform="rotate(-90 24 24)" stroke="#ffffff2e"><circle cx="24" cy="24" r="19"/><circle cx="24" cy="24" r="13.5"/><circle id="energy" cx="24" cy="24" r="19" pathLength="100" stroke-dasharray="100" stroke="#fff4dc"/><circle id="balance" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="100" stroke="#7cc8ff"/><circle id="notch" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="1.6 98.4" stroke-dashoffset="-49.2" stroke="#121027" stroke-linecap="butt"/></g></svg>
  <kbd id="prompt" hidden>E</kbd>
  <div id="status" hidden></div><div id="help">Click island to play &nbsp; · &nbsp; Esc for controls and rooms</div>
 <div id="panel" hidden><h2 id="title">Tora.exe</h2>
 <label id="gearMenu">Equip at base <select id="loadout"><option value="0">Paws</option><option value="1">Waraxe</option><option value="2">Polearm</option><option value="3">Rapier</option><option value="4">Sword</option><option value="5">Katana</option><option value="6">Greatsword</option><option value="7">Scythe</option><option value="8">Twin blades</option></select></label>
 <section id="home">
+<label id="nameRow">Your name<input id="nick" maxlength="16" value="Tora" autocomplete="off"></label>
 <div class="row"><button id="resume">Play solo</button><button id="custom">Edit Tora</button></div>
-<div class="row"><button id="practice">Fruit practice</button><button id="online">Private room</button></div>
-<p id="guide">WASD move · Shift sprint · Space jump<br>Mouse look · Left attack · Right special / headbutt<br>E pick up / throw · Hold E to grab a player<br>Tap again to shove, or press Q while holding<br>Move, jump or attack to escape · Q skill or throw<br>F wave · C center camera · Esc menu</p>
+<div class="row"><button id="hostMatch">Host match</button><button id="joinMatch">Join match</button></div>
+<div id="joinRow" hidden><label>Invite link<input id="code" placeholder="Paste your friend's invite link"></label><div class="row"><button id="joinGo">Join</button></div></div>
+<div class="row"><button id="practice">Fruit practice</button><button id="online" hidden>Private room</button></div>
+<p id="guide">WASD move · Shift sprint · Space jump<br>Mouse look · Left attack · Right special / headbutt<br>F pick up / throw · Hold F to grab a player<br>Tap again to shove, or press E while holding<br>Move, jump or attack to escape · E skill or throw<br>Q wave · C center camera · Esc menu</p>
 <p>Hold an action to build power. Steal fruit and return it home. First to 3 wins. B builds a wall, V builds spikes.</p>
 <label>Anti-aliasing <select id="aa"><option value="0">Off</option><option value="1">AA1</option><option value="2" selected>TAA</option></select></label>
 <label class="row">Motion blur <input id="motionBlur" type="range" min="0" max="100" value="12"></label>
@@ -102,8 +105,8 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 <section id="editor" hidden><small>Drag Tora to orbit · Scroll to zoom</small><div id="settings"></div><strong id="weight"></strong>
 <div class="row"><button id="defaults">Default</button><button id="done">Done</button></div></section>
 <section id="rooms" hidden>
-<div id="login"><label>Guest name<input id="nick" maxlength="16" value="Tora"></label>
-<label>Invite link<input id="code" placeholder="Paste a friend's link to join, or leave empty to host"></label>
+<div id="login">
+
 <div class="row"><button id="join">Join / Create</button><button id="back">Back</button></div></div>
 <p id="message"></p>
 <div id="lobby" hidden><input id="invite" readonly aria-label="Invitation"><div class="row"><button id="copy">Copy invite</button><button id="lock">Lock</button></div>
@@ -504,6 +507,7 @@ function arena(C,count=0){
   if(clock-m.lastWork>.61)m.power=Math.max(0,m.power-dt*1.7)
   if(m.energy>=38)m.fatigue=false
   if(clock-m.lastHit>1.65)m.balance=Math.max(0,m.balance-dt*10)
+  if(m.balance<BALANCE.crack)m.cracked=false
   if(m.broken&&clock>=m.broken){m.balance=0;m.broken=0}
  }
  const gear=new Map(),protection=new Map(),drops=[],shots=new Map(),pending=new Map()
@@ -674,11 +678,13 @@ function arena(C,count=0){
   const b=holding.get(id);if(!b)return
   holding.delete(id);b.carrier=null;b.type=C.Body.DYNAMIC;b.collisionResponse=true;b.updateMassProperties();b.wakeUp()
  }
- // One brief hold per press. Anyone involved can cancel without spending stamina.
- const grabs=new Map(),freeUntil=new Map()
+ // A hold is a spring with a break rule: the held player escapes by struggling (meter 0..1), by stretching it past
+ // the break length, behind a wall, or when the time cap runs out. Heavier held players break free faster.
+ const grabs=new Map(),freeUntil=new Map(),struggle=new Map()
+ const GRAB={reach:3.2,height:1.3,hold:4,breakLength:3.4,breakHeight:2,struggleTime:1.2,calm:.5}
  function separate(id){
   for(const [a,b] of grabs)if(a===id||b===id){
-   grabs.delete(a);freeUntil.set(b,clock+1.45)
+   grabs.delete(a);struggle.delete(b);freeUntil.set(b,clock+1.45)
   }
  }
  function blocked(p,q){
@@ -691,14 +697,15 @@ function arena(C,count=0){
  function clasp(id,p){
   const busy=k=>grabs.has(k)||[...grabs.values()].includes(k)
   if(busy(id)||holding.has(id)||shots.has(id))return
-  let best=2.25,who
+  let best=GRAB.reach,who
   for(const [k,q] of players){
-   if(k===id||busy(k)||q.down>clock||q.active||freeUntil.get(k)>clock||protection.get(k)>clock||Math.abs(p.y-q.y)>.96)continue
+   if(k===id||busy(k)||q.down>clock||freeUntil.get(k)>clock||protection.get(k)>clock||Math.abs(p.y-q.y)>GRAB.height)continue
    const dx=q.x-p.x,dz=q.z-p.z,d=Math.hypot(dx,dz)
-   if(d>=best||dx*Math.sin(p.a)+dz*Math.cos(p.a)<-.12||blocked(p,q))continue
+   // Front cone of about 110 degrees each side; very close players count from any side.
+   if(d>=best||d>1.2&&dx*Math.sin(p.a)+dz*Math.cos(p.a)<-.35*d||blocked(p,q))continue
    who=k;best=d
   }
-  if(who!=null){grabs.set(id,who);meter(id).releaseAt=clock+1.35}
+  if(who!=null){grabs.set(id,who);struggle.set(who,0);meter(id).releaseAt=clock+GRAB.hold}
  }
  function leave(id){separate(id);freeUntil.delete(id);pending.delete(id);stats.delete(id);drop(id);release(id);protection.delete(id);players.delete(id);last.delete(id)}
  function build(p,spikes){
@@ -729,7 +736,7 @@ function arena(C,count=0){
   if(kind==='shove'){
    const other=grabs.get(id)??(clock<mtr.shoveUntil?mtr.released:null),q=players.get(other)
    mtr.shoveUntil=0;separate(id)
-   if(!q||q.active||q.down>clock||Math.hypot(q.x-x,q.z-z)>2.55||Math.abs(q.y-y)>1.4||blocked(p,q))return
+   if(!q||q.down>clock||Math.hypot(q.x-x,q.z-z)>2.55||Math.abs(q.y-y)>1.4||blocked(p,q))return
    const angle=Math.atan2(q.x-x,q.z-z),f=12/Math.sqrt(q.m)
    knock(other,q,Math.sin(angle)*f,Math.cos(angle)*f,false,false,14,4.2,id,'shove')
    return
@@ -857,7 +864,7 @@ function arena(C,count=0){
     const side=motion.x*Math.cos(angle)-motion.z*Math.sin(angle)
     const impulse=35*load*loadMass[item]/(loadMass[item]+q.m)
     // Keep alternating strikes inside the next beat reach until the finisher.
-    const finishing=meter(other).balance+pressure[item]>=100
+    const finishing=meter(other).balance+pressure[item]>=BALANCE.max
     if(finishing||special||skill)angle+=Math.atan2(side*impulse*.38,power)
     power+=impulse*(.18+.54*Math.max(0,forward))
     if(lift>0)lift+=Math.max(0,motion.y)*impulse*.24
@@ -874,6 +881,8 @@ function arena(C,count=0){
   }
  }
  const pressure=[20,25,34,20,25,25,34,34,20]
+ // Balance bar: the first break (crack) pops the target up and keeps the juggle going; pressure on to max is the full break.
+ const BALANCE={max:200,crack:100,crackLift:11}
  function knock(id,q,x,z,hard,counter=false,stress=33,lift=0,source=-1,type=''){
   if(clock<(protection.get(id)||0))return
   const m=meter(id)
@@ -894,8 +903,10 @@ function arena(C,count=0){
   const chaining=type!=='grind'&&!hard&&!block&&!armored&&source>=0&&type!=='shove'&&type!=='bonk'
   m.chainHits=chaining?(clock-m.lastHit<1.04?(m.chainHits||0)+1:1):0
   if(chaining)stress=pressure[index]+Math.min(2,Math.max(0,Math.hypot(x,z)-10)*.1)
-  m.lastHit=clock;m.balance=Math.min(100,m.balance+stress/Math.sqrt(q.m))
-  const broken=m.balance>=100
+  m.lastHit=clock;m.balance=Math.min(BALANCE.max,m.balance+stress/Math.sqrt(q.m))
+  const broken=m.balance>=BALANCE.max
+  const crack=!broken&&!m.cracked&&m.balance>=BALANCE.crack&&!block&&!armored
+  if(crack){m.cracked=true;if(!hard)type="crack"}
   if(chaining&&!broken){
    if(index===6)lift=Math.min(lift,8.2)
    const force=Math.hypot(x,z)
@@ -917,6 +928,7 @@ function arena(C,count=0){
    }
 
   }
+  if(crack)lift=Math.max(lift,BALANCE.crackLift)
   if(chaining&&broken){
    const attacker=players.get(source)
    const a=index===7&&attacker?Math.atan2(q.x-attacker.x,q.z-attacker.z):Math.atan2(x,z)
@@ -931,11 +943,21 @@ function arena(C,count=0){
   q.down=broken?m.broken:clock+(hard?1.08:0);if(hard)release(id)
   events.push([id,x*k,z*k,hard,counter,broken,lift,source,block?'block':type,gear.get(source)||0,m.chainHits]);return true
  }
+ // Hosts call advance with the real time since their last call. The sim steps in fixed 1/60 s ticks, so a late
+ // timer (Windows rounds 50 ms up to about 62.5 ms) no longer slows the game. A long stall catches up at most 0.1 s.
+ let backlog=0
+ function advance(seconds){
+  backlog=Math.min(backlog+Math.max(0,seconds),.1)
+  while(backlog>=1/60){tick(1/60);backlog-=1/60}
+ }
  function tick(dt){
   clock+=dt;fly(dt)
   for(const [a,b] of grabs){
    const p=players.get(a),q=players.get(b)
-   if(!p||!q||q.active||clock>=meter(a).releaseAt||Math.hypot(q.x-p.x,q.z-p.z)>2.85||Math.abs(p.y-q.y)>1.35||blocked(p,q))separate(a)
+   if(!p||!q){separate(a);continue}
+   const s=Math.max(0,(struggle.get(b)||0)+(q.active?dt*(q.m||1)/(GRAB.struggleTime*(p.m||1)):-dt*GRAB.calm))
+   struggle.set(b,s)
+   if(s>=1||clock>=meter(a).releaseAt||Math.hypot(q.x-p.x,q.z-p.z)>GRAB.breakLength||Math.abs(p.y-q.y)>GRAB.breakHeight||blocked(p,q))separate(a)
   }
   for(const [id,p] of players){
    rest(id,dt)
@@ -1005,13 +1027,14 @@ function arena(C,count=0){
   }
  }
  const pack=b=>[...b.position.toArray(),...b.quaternion.toArray()].map(n=>Math.round(n*1000)/1000)
- return {blocked,grabs,equip,bombs,shots,ledges,platform,extra,radius,baseRadius,meter,world,ball,blocks,teams,fruit,items,scores,stock,players,mass,tick,leave,action,events,holding,gear,drops,
- snapshot:()=>({grabs:[...grabs],bombs,shots:[...shots.values()],stats:Object.fromEntries(stats),carriers:fruit.map(b=>b.carrier??-1),drops,items:[...items,...blocks].map(pack),types:blocks.map(b=>[b.team,b.spikes]),scores,stock,holding:[...holding.keys()],events:events.splice(0)})}
+ return {advance,blocked,grabs,struggle,equip,bombs,shots,ledges,platform,extra,radius,baseRadius,meter,world,ball,blocks,teams,fruit,items,scores,stock,players,mass,tick,leave,action,events,holding,gear,drops,
+ snapshot:()=>({grabs:[...grabs].map(([a,b])=>[a,b,Math.round((struggle.get(b)||0)*100)/100]),bombs,shots:[...shots.values()],stats:Object.fromEntries(stats),carriers:fruit.map(b=>b.carrier??-1),drops,items:[...items,...blocks].map(pack),types:blocks.map(b=>[b.team,b.spikes]),scores,stock,holding:[...holding.keys()],events:events.splice(0)})}
 }
 // Body proportions: width, height and depth (cfg[0..2]) may differ by at most BODY_RATIO (largest / smallest),
 // so no Tora is a thin pole or a wide flat plate. fitBody keeps the slider just moved and pulls the others in.
 const BODY_RATIO=1.45
-const bodyOk=c=>Math.max(c[0],c[1],c[2])<=Math.min(c[0],c[1],c[2])*BODY_RATIO+1e-6
+// cfg[14] = free proportions: the player chose to skip the ratio (the sliders still have their own limits).
+const bodyOk=c=>c[14]===1||Math.max(c[0],c[1],c[2])<=Math.min(c[0],c[1],c[2])*BODY_RATIO+1e-6
 function fitBody(c,moved){
  const v=c[moved],others=[0,1,2].filter(j=>j!==moved)
  for(const j of others)c[j]=Math.min(v*BODY_RATIO,Math.max(v/BODY_RATIO,c[j]))
@@ -2101,7 +2124,7 @@ function meadow(blade){
  float track=(1.-smoothstep(.15,1.,length(world.xz-trail.xy)))*trail.z;
  world.xz+=tip*(1.-smoothstep(7.,22.,distance(cameraPosition,world)))*(vec2(.165*gust+.048,.082*gust)+normalize(d+vec2(.0001))*(.16*nearby+.24*impulse)-.008*motion.xy*(nearby+track));
  world.y=rootY+position.y*max(.085,1.-.91*nearby-.43*track-.4*impulse);
- world.y=mix(world.y,rootY+.002, .96*smoothstep(9.,27.,distance(cameraPosition,world)));light=tip*(.074+.157*abs(normalize(cameraPosition-world).y))*(1.-smoothstep(5.,19.,distance(cameraPosition,world)));`:''}
+ world.y=mix(world.y,rootY+.002, .96*smoothstep(40.,90.,distance(cameraPosition,world)));light=tip*(.074+.157*abs(normalize(cameraPosition-world).y))*(1.-smoothstep(25.,70.,distance(cameraPosition,world)));`:''}
  float edgeDist=min(length((world.xz-vec2(26.,0.))/vec2(8.8,6.7))*7.-7.,24.9+shoreSize-length(world.xz));
  if(world.y>0.&&world.y<.6)world.y*=smoothstep(.025,1.42,edgeDist+.19*sin(3.5*world.x+world.z));
  vec4 worldPosition=vec4(world,1.);
@@ -2153,6 +2176,8 @@ function meadow(blade){
 }
 
 const lawn=mesh(grass,meadow(true),scene);field.receiveShadow=lawn.receiveShadow=true
+// One material each for every pillar top (cap soil and its blades), shared instead of one per pillar.
+const topSoil=meadow(false),tuftGrass=meadow(true)
 function expandIsland(sim){
   coastRadius.value=sim.radius;shoreSize.value=sim.extra
   const scale=sim.radius/24.9
@@ -2202,6 +2227,10 @@ function cliff(root,slab,neighbors){
   normal.normalize().applyAxisAngle(up,-slab.a);norm.setXYZ(i,normal.x,normal.y,normal.z)
  }
  const stone=mesh(g,lit(0xffffff),root);stone.layers.enable(5);stone.material.vertexColors=true;stone.material.defines.TORA_CLIFF=1;stone.castShadow=stone.receiveShadow=true
+ // The flat top wears the same meadow surface as the island ground, so pillar and ground grass read as one field.
+ const top=[]
+ for(let j=0;j<count;j++){const n=(j+1)%count;top.push(0,h,0,...vertex(n,6),...vertex(j,6))}
+ const cap=mesh(geometry(top),topSoil,root,0,.008,0);cap.receiveShadow=true
 
 }
 let brush
@@ -2213,15 +2242,16 @@ function makeTerrain(sim,ruins){
   const {x,z,h,a,w:halfX,d:halfZ}=slab
   const root=group(ruins,x,0,z);root.rotation.y=a;slab.mesh=root
   cliff(root,slab,sim.ledges)
-  const pts=[]
-  for(let i=0;i<175*halfX*halfZ;i++){
-   let u=rand()*3.92-1.96,v=rand()*4.32-2.16
-   
-   u*=halfX/1.96;v*=halfZ/2.18
+  // Same blades and density as the ground lawn: the lawn is built at radius 24.9 and stretched by `scale`,
+  // so blades are made in that unstretched frame and the mesh gets the same stretch.
+  const scale=sim.radius/24.9,pts=[],tips=[]
+  for(let i=0;i<4*halfX*halfZ*137/(scale*scale);i++){
+   const u=(rand()*2-1)*halfX,v=(rand()*2-1)*halfZ
    if(!slab.edges.every(([x,z,dx,dz,m])=>dx*(v-z)-dz*(u-x)>.09*Math.sqrt(m)))continue
-   pts.push(u-.041,h,v,u+.041,h,v,u+.034,h+.075+.165*rand(),v+.044)
+   addBlade(pts,tips,u/scale,v/scale,rand)
   }
-  const g=geometry(pts);g.translate(0,-h,0);g.setAttribute("tip",new T.Float32BufferAttribute(Array.from({length:pts.length/3},(_,j)=>+(j%3===2)),1));mesh(g,meadow(true),root,0,h,0).receiveShadow=true
+  const g=geometry(pts);g.setAttribute("tip",new T.Float32BufferAttribute(tips,1))
+  const tuft=mesh(g,tuftGrass,root,0,h,0);tuft.scale.set(scale,1,scale);tuft.receiveShadow=true
  }
 }
 
@@ -3206,8 +3236,8 @@ function p2pRoom(code,tickWorker){
   if(msg.type==='pose'){
    if(Number.isFinite(msg.n)){if(msg.n<=c.poseN)return;c.poseN=msg.n} // the fast channel can reorder: drop stale poses
    const {p,cfg,bones,face}=msg
-   if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,14,4)||cfg[8]>4||!arena.bodyOk(cfg)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
-   if(cfg.slice(0,6).some(x=>x<.6||x>1.85)||cfg.slice(6).some((x,i)=>x<0||x>(i===2||i===7?4:2)))return
+   if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,29,7)||cfg[8]>5||!arena.bodyOk(cfg)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
+   if(cfg.slice(0,6).some(x=>x<.6||x>1.85)||cfg.slice(6).some((x,i)=>x<0||x>(i===22?7:i===2?5:i===7||i===13||i===14?4:2)))return
    const [x,y,z,a]=p,old=c.last,team=sim.teams[room.order.indexOf(c.id)]
    if(!old&&Math.hypot(x-team[0],z-team[1])>5.5)return
    const dt=old?Math.max(.025,(now-old.time)/1000):.05
@@ -3250,7 +3280,8 @@ function p2pRoom(code,tickWorker){
  // The worker keeps ticking when the host tab is in the background (page timers get throttled to 1 Hz).
  tickWorker.onmessage=()=>{
   if(!room.playing||room.dead)return
-  for(let i=0;i<3;i++)room.sim.tick(1/60)
+  const now=performance.now()
+  room.sim.advance((now-(room.lastTick??now-50))/1000);room.lastTick=now
   broadcast({type:'state',...room.sim.snapshot(),actors:[...room.sim.players].map(([id,q])=>[id,[q.x,q.y,q.z,q.a],q.cfg,q.bones,q.face,q.cap])},true)
  }
  return room
@@ -3500,20 +3531,66 @@ const speciesPrefix=['','','','frog-','capi-']
 const roleAnchor={head:[0,1.68,0],torso:[0,.789,0],ears:[.30,2.15,0],hand:[.62,.73,-.036],feet:[.28,.2,.07],face:[0,1.68,0],snout:[0,1.68,0],mouth:[0,1.68,0],pupils:[.30,2.15,0]}
 const speciesCache=new Map(),inkMaterial=new T.MeshBasicMaterial({color:0x352632,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
 // Avatar settings are indexed by position in `settings` (below); these are the ones the rest of the client reads.
-const STYLE_BUNNY=0,STYLE_CAT=1,STYLE_DEVIL=2,STYLE_FROG=3,STYLE_CAPI=4,STYLE_FIRST_FULL=STYLE_FROG // Frog and Capi replace the whole body
-const CFG_STYLE=8,CFG_CAT_COLOUR=13
+const STYLE_BUNNY=0,STYLE_CAT=1,STYLE_DEVIL=2,STYLE_FROG=3,STYLE_CAPI=4,STYLE_CUSTOM=5,STYLE_FIRST_FULL=STYLE_FROG // Frog and Capi replace the whole body
+// Custom is the Bunny body with a picked fur colour, ears (Bunny/Cat/Devil/none) and tail (Ball/Cat/Devil/none).
+// Free proportions (14) skips the body ratio rule; shirt kind (15) and its sRGB colour (16-18);
+// Custom ears (19), tail (20), fur colour (21-23); pants kind (24) and colour (25-27).
+const CFG_STYLE=8,CFG_CAT_COLOUR=13,CFG_FREE=14,CFG_SHIRT=15,CFG_SHIRT_RGB=16,CFG_EARS=19,CFG_TAIL=20,CFG_FUR_RGB=21,CFG_PANTS=24,CFG_PANTS_RGB=25,PICK_NONE=3,CFG_HAT=28
+const hatNames=['None','Crown','Bonnet','Flat cap','Beach hat','Fedora','Top hat','Beanie']
 // Hand height when carrying the fruit overhead, per style (the top of the ears / eyes).
-const carryHeight=[0,-.04,.31,-.23,-.15]
+const carryHeight=[0,-.04,.31,-.23,-.15,0]
 // Fur colours: Cat has five (cat colour setting: Gray, White, Black, Orange, Brown), Devil a vivid-but-calm red, Frog a calm green, Capi a calm brown with a darker muzzle.
 const catColors=[0x9a9ea6,0xfffaf0,0x3b3b44,0xe8943a,0x8a5a3c],devilColor=0xdc4f45,capiColor=0x9a6b4a,frogColor=0x78a864
 const skinCache=new Map(),skinSet=new Set([white]),snoutMaterial=lit(0x7e5638)
-function skinMaterial(style,color){
- const hex=style===STYLE_CAT?catColors[color]??catColors[1]:style===STYLE_DEVIL?devilColor:style===STYLE_FROG?frogColor:style===STYLE_CAPI?capiColor:0xfffaf0
+function skinMaterial(style,color,custom){
+ const hex=custom??(style===STYLE_CAT?catColors[color]??catColors[1]:style===STYLE_DEVIL?devilColor:style===STYLE_FROG?frogColor:style===STYLE_CAPI?capiColor:0xfffaf0)
  if(hex===0xfffaf0)return white
  let m=skinCache.get(hex)
  if(!m){m=lit(hex);skinCache.set(hex,m);skinSet.add(m)}
  return m
 }
+// Shirt: the torso surface cut at a straight hem and worn slightly larger, in any colour (cfg[CFG_SHIRT_RGB..+2]).
+// The cut is real geometry (triangles clipped at the hem), so the game's cel lighting still styles it like the body.
+const shirtHems=[0,-.2,0],pantsHems=[0,-.3,-.06],shirtCache=new Map(),shirtMaterials=new WeakMap()
+// Clothing is the torso cut at a straight line: a shirt keeps what is above its hem (up=1), pants what is below their waist (up=-1).
+function clothGeometry(source,hem,up){
+ const key=source.uuid+hem+up
+ let g=shirtCache.get(key)
+ if(g)return g
+ const src=source.index?source.toNonIndexed():source,P=src.attributes.position,N=src.attributes.normal,pos=[],nor=[]
+ const at=i=>[P.getX(i),P.getY(i),P.getZ(i),N.getX(i),N.getY(i),N.getZ(i)]
+ for(let t=0;t<P.count;t+=3){
+  // Keep the part of each triangle above the hem (polygon clip against the plane y = hem).
+  const poly=[at(t),at(t+1),at(t+2)],kept=[]
+  for(let j=0;j<3;j++){
+   const a=poly[j],b=poly[(j+1)%3],ina=(a[1]-hem)*up>=0,inb=(b[1]-hem)*up>=0
+   if(ina)kept.push(a)
+   if(ina!==inb){const f=(hem-a[1])/(b[1]-a[1]);kept.push(a.map((v,k)=>v+(b[k]-v)*f))}
+  }
+  for(let j=1;j+1<kept.length;j++)for(const v of [kept[0],kept[j],kept[j+1]]){pos.push(v[0],v[1],v[2]);nor.push(v[3],v[4],v[5])}
+ }
+ g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(nor,3))
+ shirtCache.set(key,g);return g
+}
+function dressShirt(core,c){
+ dressCloth(core,c,'shirt',CFG_SHIRT,CFG_SHIRT_RGB,shirtHems,1,[1.045,1.03,1.055])
+ // Pants sit just inside the shirt, so a shirt hangs over the waistband.
+ dressCloth(core,c,'pants',CFG_PANTS,CFG_PANTS_RGB,pantsHems,-1,[1.035,1.02,1.045])
+}
+function dressCloth(core,c,role,slot,rgb,hems,up,size){
+ let s=core.children.find(k=>k.userData.role===role)
+ const kind=c?.[slot]|0
+ if(!kind){if(s)s.visible=false;return}
+ // One material per shirt (clones made for guests get their own), recoloured in place as the picker moves.
+ if(!s){s=mesh(clothGeometry(core.geometry,hems[kind],up),white,core);s.userData={role};s.scale.set(...size)}
+ let m=shirtMaterials.get(s)
+ if(!m){m=lit(0xffffff);shirtMaterials.set(s,m)}
+ const hex=pickedHex(c,rgb)
+ if(m.color.getHex()!==hex){m.color.setHex(hex);m.userData.bounce=undefined}
+ s.geometry=clothGeometry(core.geometry,hems[kind],up);s.material=m;s.visible=true
+}
+function pickedHex(c,at){return new T.Color().setRGB(c[at],c[at+1],c[at+2],T.SRGBColorSpace).getHex()}
 function speciesGeometry(style,role,s=0){
  const key=style+role+s
  let g=speciesCache.get(key)
@@ -3523,11 +3600,11 @@ function speciesGeometry(style,role,s=0){
  }
  return g
 }
-function applySpecies(core,h,style,color){
- const skin=skinMaterial(style,color)
+function applySpecies(core,h,style,color,custom){
+ const skin=skinMaterial(style,color,custom)
  // A torso that is white or fur-coloured follows the style; a team-coloured one (in a round) is left alone.
  if(core.material===white||skinSet.has(core.material))core.material=skin
- const key=style*10+color
+ const key=style*10+color+'/'+skin.id
  if(h.userData.sp===key)return
  h.userData.sp=key
  const body=core.parent,root=body?.parent,flat=style>=STYLE_FIRST_FULL
@@ -3555,13 +3632,18 @@ function applySpecies(core,h,style,color){
  }
 }
 const springs=new WeakMap()
-function jiggle(core,h,style,dt,color=1){
- const tail=core.children[0],model=styles[min(style,2)]
- applySpecies(core,h,style,color)
- tail.visible=style<STYLE_FIRST_FULL
- if(style>=STYLE_FIRST_FULL)return
+function jiggle(core,h,style,dt,color=1,look=null){
+ const custom=style===STYLE_CUSTOM&&look,shape=custom?STYLE_BUNNY:style
+ const earPick=custom?look[CFG_EARS]|0:min(style,2),tailPick=custom?look[CFG_TAIL]|0:min(style,2)
+ const tail=core.children[0],model=styles[min(earPick,2)],tailModel=styles[min(tailPick,2)]
+ applySpecies(core,h,shape,color,custom?pickedHex(look,CFG_FUR_RGB):undefined)
+ dressShirt(core,look)
+ dressHat(h,style,look)
+ tail.visible=shape<STYLE_FIRST_FULL&&tailPick!==PICK_NONE
+ h.children[1].visible=h.children[2].visible=shape>=STYLE_FIRST_FULL||earPick!==PICK_NONE
+ if(shape>=STYLE_FIRST_FULL)return
  h.children[1].geometry=model.ears[0];h.children[2].geometry=model.ears[1]
- tail.geometry=model.tail;tail.position.copy(model.pivot)
+ tail.geometry=tailModel.tail;tail.position.copy(tailModel.pivot)
  const at=tail.getWorldPosition(new V()),rotation=core.getWorldQuaternion(new T.Quaternion())
  let state=springs.get(tail)
  if(!state){
@@ -3573,7 +3655,7 @@ function jiggle(core,h,style,dt,color=1){
  const clamp=v=>max(-1,min(1,v))
  const bounce=clamp(-delta.y/max(dt,.001)*.15)
  const lag=clamp(turn.y/max(.001,dt)*.25+delta.x/max(.001,dt)*.12)
- const size=[.25,.46,.37][style]
+ const size=[.25,.46,.37][min(tailPick,2)]
  tail.rotation.x=state.pitch(size*(bounce+.12*sin(3.8*t)),dt)
  tail.rotation.y=state.yaw(size*(lag+.29*sin(3*t)),dt)
  state.at.copy(at);state.prev.copy(rotation)
@@ -3582,18 +3664,94 @@ const palette=[0xff563d,0x3684ff,0x22c98b,0xffad25],labels=['Coral','Blue','Mint
 const settings=[
  ['Body width',.78,1.8],['Body height',.8,1.55],['Body depth',.75,1.62],
  ['Head width',.63,1.34],['Head height',.65,1.34],['Head depth',.66,1.3],
- ['Eyes',['Dots','Bright','Happy']],['Mouth',['Kitten','Smile','Tiny O']],['Style',['Bunny','Cat','Devil','Frog','Capi']],
- ['Eye spacing',0,2],['Eye height',0,2],['Mouth height',0,2],['Ear spacing',0,2],['Cat colour',['Gray','White','Black','Orange','Brown']]]
-const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1]
+ ['Eyes',['Dots','Bright','Happy']],['Mouth',['Kitten','Smile','Tiny O']],['Style',['Bunny','Cat','Devil','Frog','Capi','Custom']],
+ ['Eye spacing',0,2],['Eye height',0,2],['Mouth height',0,2],['Ear spacing',0,2],['Cat colour',['Gray','White','Black','Orange','Brown']],
+ ['Free proportions',['Off','On']],['Shirt',['None','Shirt','Crop top']],['Shirt red',0,1],['Shirt green',0,1],['Shirt blue',0,1],
+ ['Ears',['Bunny','Cat','Devil','None']],['Tail',['Ball','Cat','Devil','None']],['Fur red',0,1],['Fur green',0,1],['Fur blue',0,1],
+ ['Pants',['None','Shorts','Pants']],['Pants red',0,1],['Pants green',0,1],['Pants blue',0,1],['Hat',hatNames]]
+const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,.21,.52,1,0,0,1,.98,.94,0,.2,.24,.36,0]
 let cfg=defaults.slice()
 function validCfg(c){
  const r=settings.map(([,a,b],i)=>[6,7,9,10,11].includes(i)||!Number.isFinite(c?.[i])?defaults[i]:Array.isArray(a)?max(0,min(a.length-1,Math.round(c[i]))):max(a,min(b,c[i])))
- if(!arena.bodyOk(r))arena.fitBody(r,[0,1,2].sort((x,y)=>r[x]-r[y])[1])
+ if(!r[CFG_FREE]&&!arena.bodyOk(r))arena.fitBody(r,[0,1,2].sort((x,y)=>r[x]-r[y])[1])
  return r
 }
 try{cfg=validCfg(JSON.parse(localStorage.toraAvatar))}catch{}
 const actors=[body,torso,head,...sides.flatMap(l=>[l.hand,l.foot]),sides[0].ear]
 const faces=['idle','happy','blink','air','jab','hit','fury']
+
+// Hats (setting CFG_HAT): built from lathes and spheres, one mesh per colour, worn on the head group.
+// Units are head-local: the skull is about .73 wide and its top is at y=.68; front is +z.
+// Each design gives the height of the hat's base above the head centre (y) and how far it tips back (tilt, radians).
+// Ears and frog eyes simply poke through the hat.
+const hatLift=[0,0,0,-.11,0] // per style: the Frog's head sits lower
+const hatMaterials=new Map(),hatParts=new Map()
+function hatMaterial(hex){
+ let m=hatMaterials.get(hex)
+ if(!m){m=lit(hex);m.side=T.DoubleSide;hatMaterials.set(hex,m)}
+ return m
+}
+const hatLathe=(pts,seg=32)=>new T.LatheGeometry(pts.map(([r,y])=>new T.Vector2(r,y)),seg)
+function hatPut(g,[x,y,z]=[0,0,0],[rx,ry,rz]=[0,0,0],[sx,sy,sz]=[1,1,1]){
+ g.applyMatrix4(new T.Matrix4().compose(new V(x,y,z),new T.Quaternion().setFromEuler(new T.Euler(rx,ry,rz)),new V(sx,sy,sz)))
+ return g
+}
+function hatJoin(list){
+ const pos=[],nor=[]
+ for(const g of list){const s=g.index?g.toNonIndexed():g;for(const v of s.attributes.position.array)pos.push(v);for(const v of s.attributes.normal.array)nor.push(v)}
+ const out=new T.BufferGeometry()
+ out.setAttribute('position',new T.Float32BufferAttribute(pos,3));out.setAttribute('normal',new T.Float32BufferAttribute(nor,3))
+ return out
+}
+const hatDome=(sx,sy,sz,reach)=>hatPut(new T.SphereGeometry(1,28,18,0,2*PI,0,reach),[0,0,0],[0,0,0],[sx,sy,sz])
+const hatRing=(y,sx,sz,tube)=>hatPut(new T.TorusGeometry(1,tube,10,36),[0,y,0],[PI/2,0,0],[sx,sz,1])
+const hatDesigns=[null,
+ // 1 Crown: gold band, five points with ball tips, a red jewel at the front
+ {y:.40,tilt:0,parts:()=>{
+  const gold=[hatLathe([[.60,0],[.64,0],[.64,.2],[.60,.2],[.60,0]])]
+  for(let k=0;k<5;k++){
+   const a=PI/5+k*2*PI/5,x=.6*sin(a),z=.6*cos(a)
+   gold.push(hatPut(new T.ConeGeometry(.11,.3,10),[x,.32,z]),hatPut(new T.SphereGeometry(.05,10,8),[x,.49,z]))
+  }
+  return [[0xf0bf45,hatJoin(gold)],[0xd8343f,hatPut(new T.SphereGeometry(.065,12,10),[0,.1,.645])]]
+ }},
+ // 2 Bonnet: cream dome tipped back off the face, pink ruffled rim
+ {y:0,tilt:-.3,parts:()=>[[0xf3e1cc,hatDome(.77,.74,.756,1.4)],[0xf2a0be,hatRing(.126,.76,.745,.09)]]},
+ // 3 Flat cap: wide flat wool dome, small stiff peak at the front
+ {y:.40,tilt:-.08,parts:()=>[
+  [0x8b8f98,hatJoin([hatDome(.71,.36,.75,PI/2),hatPut(new T.SphereGeometry(.055,10,8),[0,.36,0])])],
+  [0x4e525a,hatPut(new T.CylinderGeometry(.5,.5,.07,28,1,false,-PI/2,PI),[0,-.03,.5],[.3,0,0],[.9,1,1])]]},
+ // 4 Beach hat: straw crown with a wide drooping brim and a red band
+ {y:.36,tilt:-.06,parts:()=>[
+  [0xe9c978,hatLathe([[0,.4],[.3,.4],[.5,.37],[.62,.3],[.64,.02],[.64,0],[.95,-.03],[1.18,-.1],[1.22,-.13]],36)],
+  [0xd5534a,hatLathe([[.645,.03],[.655,.03],[.655,.15],[.645,.15],[.645,.03]],36)]]},
+ // 5 Fedora: pinched felt crown, dark band, brim curled up at the edge
+ {y:.36,tilt:-.05,parts:()=>[
+  [0x8a6a4a,hatLathe([[0,.36],[.16,.37],[.34,.33],[.48,.3],[.58,.22],[.66,0],[.95,-.02],[1.05,.04]],36)],
+  [0x3a2b24,hatLathe([[.665,.02],[.63,.12]],36)]]},
+ // 6 Top hat: tall black cylinder, red band, flat brim
+ {y:.36,tilt:-.03,parts:()=>[
+  [0x2c2b33,hatLathe([[0,.55],[.58,.55],[.64,.52],[.64,0],[.88,-.01],[.9,.03]],36)],
+  [0xb83242,hatLathe([[.645,.04],[.645,.16]],36)]]},
+ // 7 Beanie: blue knit dome with a folded cuff and a white pompom
+ {y:0,tilt:-.1,parts:()=>[
+  [0x4a8ad8,hatDome(.78,.75,.77,1.25)],[0x356cb0,hatRing(.236,.745,.74,.1)],
+  [0xfffaf0,hatPut(new T.SphereGeometry(.13,14,12),[0,.82,0])]]}
+]
+function dressHat(h,style,look){
+ const kind=look?.[CFG_HAT]|0,design=hatDesigns[kind]
+ let g=h.children.find(k=>k.userData.role==='hat')
+ if(!design){if(g)g.visible=false;return}
+ if(!g){g=group(h);g.userData={role:'hat'}}
+ g.visible=true
+ if(g.userData.kind!==kind){
+  g.clear();g.userData.kind=kind
+  let parts=hatParts.get(kind)
+  if(!parts)hatParts.set(kind,parts=design.parts())
+  for(const [hex,geo] of parts)mesh(geo,hatMaterial(hex),g)
+ }
+ g.position.y=design.y+(hatLift[style]||0);g.rotation.x=design.tilt
+}
 
 function tone(f,end,d,g=.06){
  if(!enabled||!audio)return
@@ -3930,7 +4088,7 @@ function physics(dt,impact,power){
     g.objs[2].children[2].rotation.set(g.objs[7].rotation.x,0,-g.objs[7].rotation.z)
     g.objs[2].children[2].position.set(-g.objs[7].position.x,g.objs[7].position.y,g.objs[7].position.z)
    }
-   jiggle(g.objs[1],g.objs[2],g.style,dt,g.color)
+   jiggle(g.objs[1],g.objs[2],g.style,dt,g.color,g.look)
    g.protection.visible=t<g.guardUntil;g.protection.position.copy(g.root.position);g.protection.position.y+=.32
    const d=dropList().find(d=>d.holder===g.id)
    g.trail(g.objs[3],!!d&&!hasFruit(g.id)||g.f===4||g.f===6,new V(0,d?toyList[d.i-1].obj.userData.len:0,.17),.87)
@@ -4097,7 +4255,7 @@ function step(dt){
  }else{diveRate=depthBelow=swimBank=0}
  if(!p.y||wallRide||grip)airDash=false
  fastRun+=((sprinting&&moving&&t-sprintPressed>.82&&!p.y&&!swimming?1:0)-fastRun)*(1-exp(-dt*5))
- const base=holdingPlayer(myId)!=null?3.35:((sprinting?16.8+4.4*fastRun:keys.KeyZ?3.35:8.25)*(1-paddle)+(sprinting?10.2:5.4)*paddle)/(mass**.12)
+ const base=holdingPlayer(myId)!=null?3.35:((sprinting?16.8+4.4*fastRun:keys.KeyZ?3.35:8.25)*(1-paddle)+(sprinting?10.2:5.4)*paddle)/(mass**.12)*(heldBy(myId)!=null?GRAB_SPRING.heldMove:1)
  if(gliding){
   const angle=Math.atan2(vel.x,vel.z),a=Math.atan2(dir.x,dir.z)-angle
   const steer=moving?max(-2.9*dt,min(2.9*dt,Math.atan2(sin(a),cos(a)))):0
@@ -4443,13 +4601,13 @@ function step(dt){
   if(held===request.id)action(request.kind,request.strength,request.assist,true)
  }
  heelDust(dt,braking)
- draw(butt?'hit':heat>.53||weaponPower>.7?'fury':jab?'jab':wave?'happy':air?'air':t%3.71<.125?'blink':zoom>.48?'happy':'idle')
+ draw(panic>.25?'fury':butt?'hit':heat>.53||weaponPower>.7?'fury':jab?'jab':wave?'happy':air?'air':t%3.71<.125?'blink':zoom>.48?'happy':'idle')
 
  updateWorld(dt,impact,butt?charge:heat)
 }
 function updateWorld(dt,impact,power){
  const p=player.position
- jiggle(torso,head,cfg[CFG_STYLE],dt,cfg[CFG_CAT_COLOUR])
+ jiggle(torso,head,cfg[CFG_STYLE],dt,cfg[CFG_CAT_COLOUR],cfg)
  shadow.visible=altitude>-.83&&camera.position.y> -1.03
  shadow.position.set(p.x+.05,altitude+.093,p.z-.05);shadow.material.opacity=max(.04,.37-.14*p.y)
  for(let i=fx.length-1;i>=0;i--){let f=fx[i];f.life-=dt*5;f.o.position.addScaledVector(f.v,dt);f.o.scale.set(.05,.05,.34).multiplyScalar(max(0,f.life));if(f.life<=0){scene.remove(f.o);f.o.material.dispose();fx.splice(i,1)}}
@@ -5197,7 +5355,7 @@ function createGuest(id){
 function guestPose([id,p,profile,pose,f,cap=-1]){
  if(id===myId)return
  const g=remote.get(id)||createGuest(id)
- g.cap=cap;{const c=validCfg(profile);g.style=c[CFG_STYLE];g.color=c[CFG_CAT_COLOUR]}g.pos=new V(...p.slice(0,3));g.angle=p[3];g.pose=pose
+ g.cap=cap;{const c=validCfg(profile);g.style=c[CFG_STYLE];g.color=c[CFG_CAT_COLOUR];g.look=c}g.pos=new V(...p.slice(0,3));g.angle=p[3];g.pose=pose
  if(!g.ready){g.root.position.copy(g.pos);g.ready=true}
  if(g.f!==f){
   const save=[cfg,ctx,map,last]
@@ -5273,7 +5431,14 @@ function handleEvents(events){
    continue
   }
   if(source===myId&&id!==myId&&type!=='pull')rigDrive.collide(-x*.35,-z*.35,weight*.56)
-  if(type==='link'&&source===myId){
+  // A balance crack pops the target up without ending the combo: everyone sees a burst at the target.
+  if(type==='crack'){
+   const at=id===myId?player.position.clone().setY(player.position.y+altitude):(trainees.get(id)?.rig||remote.get(id)?.root)?.position.clone()
+   if(at){at.y+=1.1;ringAt(at,1.7,0x8ceaff,false);ringAt(at,1.1,0xffffff,false)}
+   if(involved){tone(520,1240,.16,.06);swish(.5,0,true)}
+  }
+  // The attacker follows through a link or a crack, which keeps mid-air juggles going.
+  if((type==='link'||type==='crack')&&source===myId){
    const step=2**(min(5,extra)/12)
    tone(275*step,580*step,.073,.041)
    if(lift>0&&!(item===7&&lift>=15)&&!grip&&!pullUp&&!rag){
@@ -5338,6 +5503,14 @@ async function refreshRooms(){
 }
 $('#online').onclick=()=>{panel('rooms');if(location.protocol==='file:')$('#message').textContent='To host, open Tora.exe. To join, paste the invite link above.'}
 $('#back').onclick=()=>panel('home')
+// Main menu: the name is kept between visits; Host opens a room at once, Join asks for the invite link first.
+try{if(localStorage.toraName)$('#nick').value=localStorage.toraName}catch{}
+$('#nick').oninput=()=>{try{localStorage.toraName=$('#nick').value.trim()}catch{}}
+function startOnline(code){if(socket)return panel('rooms');$('#code').value=code;selectedRoom=null;$('#message').textContent='';panel('rooms');$('#join').click()}
+$('#hostMatch').onclick=()=>startOnline('')
+$('#joinMatch').onclick=()=>{const row=$('#joinRow');row.hidden=!row.hidden;if(!row.hidden)$('#code').focus()}
+$('#joinGo').onclick=()=>{const code=$('#code').value.trim();if(code)startOnline(code);else{$('#code').placeholder='Paste the invite link first';$('#code').focus()}}
+$('#code').onkeydown=e=>{if(e.code==='Enter')$('#joinGo').click()}
 $('#return').onclick=resumeMouse
 $('#start').onclick=()=>send({type:'start'})
 $('#leave').onclick=()=>socket?.close()
@@ -5348,7 +5521,7 @@ $('#join').onclick=()=>{
  if(socket)return
  const ws=socket=useP2P?($('#code').value.trim().split('#').pop()?p2pGuest($('#code').value.trim().split('#').pop()):p2pHost()):new WebSocket(selectedRoom?selectedRoom.endpoint+'/play/'+selectedRoom.code:location.origin.replace(/^http/,'ws')+'/play')
  $('#message').textContent='Connecting…'
- ws.onopen=()=>send({type:'join',hostKey:internetHost?.[2],code:selectedRoom?.code||$('#code').value.trim().split('#').pop(),nick:$('#nick').value})
+ ws.onopen=()=>send({type:'join',hostKey:internetHost?.[2],code:selectedRoom?.code||$('#code').value.trim().split('#').pop(),nick:$('#nick').value.trim()||'Tora'})
  ws.onclose=e=>{
   socket=null;netPing=0;showPing();localMode=true;myId=0;resetArena()
   $('#lobby').hidden=true;$('#login').hidden=false;panel('rooms')
@@ -5379,7 +5552,7 @@ $('#join').onclick=()=>{
   }
   if(msg.type==='ping'){send({type:'pong',t:msg.t});netPing=msg.rtt||0;showPing()}
   if(msg.type==='events'&&playing)handleEvents(msg.events)
-  if(msg.type==='start'){stateSeq=-1;resetArena(msg.order);panel('');step(.001);chooseGear();render();hint('Click to lock mouse · E to steal fruit · First to 3 wins',6500)}
+  if(msg.type==='start'){stateSeq=-1;resetArena(msg.order);panel('');step(.001);chooseGear();render();hint('Click to lock mouse · F to steal fruit · First to 3 wins',6500)}
   if(msg.type==='state'&&playing){
    if(msg.n<=stateSeq)return // an older state that arrived late on the fast channel
    stateSeq=msg.n
@@ -5398,7 +5571,7 @@ queueMicrotask(()=>{if(internetHost){
  panel('rooms')
  if(lanSession[1]==='host')$('#join').click()
  else{$('#join').hidden=true;refreshRooms()}
-}else if(location.hash==='#host'){panel('rooms');$('#join').click()}else if(location.hash.length===33||useP2P&&/^#tora-[a-z0-9]{8}$/.test(location.hash)){$('#code').value=location.hash.slice(1);panel('rooms');$('#join').click()}})
+}else if(location.hash==='#host'){panel('rooms');$('#join').click()}else if(location.hash.length===33||useP2P&&/^#tora-[a-z0-9]{8}$/.test(location.hash)){$('#code').value=location.hash.slice(1);panel('rooms');$('#join').click()}else panel('home')})
 
 let katanaBurst=-10,overhead=false,readyAt=-1,drawForce=0,rotor=0,rotorAngle=0,shakeAt=-9,soaked=false
 let reaperWind=-10,scytheBurst=-10,bladeBeat=0,axeAirSpent=false
@@ -5750,7 +5923,7 @@ function weaponPose(dt,dir){
    if(hit)swish(.79,-1)
   }
  }
- if(i===3&&retreat&&(!keys.KeyQ&&t-rapierStep>.115||t-rapierStep>.52))finishDodge()
+ if(i===3&&retreat&&(!keys.skill&&t-rapierStep>.115||t-rapierStep>.52))finishDodge()
  if(i===3&&retreat){
   const wind=ease((t-rapierStep)/.135)
   rx=.38+.99*wind;Z=-.47+.55*wind;Y=1.28;lean=-.36+.63*wind;twist=-.52*wind
@@ -6311,11 +6484,19 @@ function showBuild(){
  updatePrompt()
 }
 
-let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1
+let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
+// Spring grab. The grabber's hands and the held Tora are joined by a damped spring; each client moves its own end.
+// hand: spring anchor distance in front of the grabber (m). stiffness: pull per metre of stretch (per unit mass).
+// damping: resistance to moving along the spring. maxPull: acceleration cap. gap: closest the two bodies may get.
+// lunge: how far the grab reaches out toward the tracked target (m). lungeSpeed: top speed of that lunge.
+// heldMove: share of normal move speed a held Tora keeps, so struggling is a tug of war.
+const GRAB_SPRING={hand:1.05,stiffness:60,damping:9,maxPull:70,gap:.95,lunge:3.6,lungeSpeed:14,heldMove:.45}
 function holdingPlayer(id){return packet?packet.grabs?.find(([a])=>a===id)?.[1]:sim.grabs.get(id)}
 function heldBy(id){return (packet?.grabs||[...sim.grabs]).find(([,b])=>b===id)?.[0]}
+// Struggle meter of a held player, 0..1 (the sim owns it).
+function grabStruggle(id){return packet?packet.grabs?.find(([,b])=>b===id)?.[2]||0:sim.struggle.get(id)||0}
 function escapeInput(){
- return !!(keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight||Math.hypot(dx,dz)>.12||keys.Space||keys.primary||keys.secondary||keys.KeyQ)
+ return !!(keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight||Math.hypot(dx,dz)>.12||keys.Space||keys.primary||keys.secondary||keys.skill)
 }
 function toss(kind){
  tossTime=t;shoveUntil=-1;holdBegan=-1;claspSent=false;action(kind)
@@ -6324,44 +6505,86 @@ function toss(kind){
 function releaseHold(tap){
  if(tap&&holdingPlayer(myId)!=null)shoveUntil=t+.35
  if(holdBegan>=0&&!claspSent&&tap)action('grab')
- if(claspSent||holdingPlayer(myId)!=null||heldBy(myId)!=null)action('free')
+ if(claspSent||holdingPlayer(myId)!=null)action('free')
  holdBegan=-1;claspSent=false
 }
+// The held player escapes by struggling (the sim's meter), not by a single key press.
 function updateHold(){
- if(heldBy(myId)!=null&&escapeInput()&&t>=ignoreGrabUntil){
-  ignoreGrabUntil=t+.32;action('free')
- }
- if(holdBegan>=0&&keys.KeyE&&!claspSent&&t-holdBegan>.18){
+ if(holdBegan>=0&&keys.grab&&!claspSent&&t-holdBegan>.18){
   claspSent=true
-  if(owner!==myId&&!grip&&!vault)action('clasp')
+  if(owner!==myId&&!grip&&!vault){grabLunge();action('clasp')}
  }
 }
+// Reach toward the same target attacks track, then the sim grabs the nearest player in reach.
+function grabLunge(){
+ const S=GRAB_SPRING,q=pickOpponent(S.lunge)
+ if(!q)return
+ const x=q.x-player.position.x,z=q.z-player.position.z,d=Math.hypot(x,z)
+ player.rotation.y=Math.atan2(x,z)
+ if(d<=S.hand+.15)return
+ const speed=min(S.lungeSpeed,(d-S.hand)*9)
+ vel.set(x/d*speed,0,z/d*speed);surgeUntil=t+(d-S.hand)/speed
+}
+// Spring pull toward a point, damped along the spring, capped. Returns nothing; changes vel.
+function springToward(p,goal,dt){
+ const S=GRAB_SPRING,delta=goal.clone().sub(p);delta.y=0
+ const d=delta.length()
+ if(d<.01)return
+ delta.divideScalar(d)
+ const accel=max(-S.maxPull,min(S.maxPull,d*S.stiffness/mass-S.damping*vel.dot(delta)))
+ vel.addScaledVector(delta,accel*dt)
+}
+// Keep two bodies at least the gap apart so a grab never merges two Toras.
+function keepGap(p,other,dt){
+ const away=p.clone().sub(other);away.y=0
+ const d=away.length()
+ if(d>=GRAB_SPRING.gap)return
+ if(d<.001)away.set(sin(player.rotation.y),0,cos(player.rotation.y)).negate();else away.divideScalar(d)
+ p.addScaledVector(away,(GRAB_SPRING.gap-d)*min(1,dt*20))
+ const closing=vel.dot(away);if(closing<0)vel.addScaledVector(away,-closing)
+}
 function followGrab(p,dt){
- const target=holdingPlayer(myId)
+ const S=GRAB_SPRING,target=holdingPlayer(myId)
  if(target!=null){
   const other=trainees.get(target)?.rig||remote.get(target)?.root
   if(other){
-   const delta=other.position.clone().sub(p);delta.y=0
-   const reach=delta.length()
-   if(reach>.1){
-    const turn=Math.atan2(delta.x,delta.z)-player.rotation.y
+   const look=other.position.clone().sub(p)
+   if(look.lengthSq()>.0001){
+    const turn=Math.atan2(look.x,look.z)-player.rotation.y
     player.rotation.y+=Math.atan2(sin(turn),cos(turn))*(1-exp(-dt*9))
-    vel.addScaledVector(delta,max(-9,min(16,(reach-1.12)*29))*dt/reach)
    }
+   // The grabber is the other end of the spring: a struggling Tora tugs back.
+   const reach=look.clone().setY(0)
+   if(reach.length()>S.hand)springToward(p,other.position.clone().addScaledVector(reach.normalize(),-S.hand),dt)
+   keepGap(p,other.position,dt)
   }
  }
  const id=heldBy(myId)
- if(id==null||escapeInput()||t<ignoreGrabUntil)return
- const rig=remote.get(id)?.root
- if(!rig)return
- const goal=rig.localToWorld(new V(0,0,1.12)).sub(p)
- goal.y=0
- const tow=remote.get(id).pos.clone().sub(rig.position).multiplyScalar(12).clampLength(0,6)
- const force=goal.multiplyScalar(155).addScaledVector(vel,-21)
- force.x+=16*tow.x;force.z+=16*tow.z
- vel.addScaledVector(force.clampLength(0,94),dt)
+ if(id==null)return
+ const g=remote.get(id)
+ if(!g)return
+ // Use the newest received pose (not the smoothed one) so the spring does not lag behind.
+ const anchor=g.pos.clone().add(new V(sin(g.angle)*S.hand,0,cos(g.angle)*S.hand))
+ springToward(p,anchor,dt)
+ keepGap(p,g.pos,dt)
+}
+// Freak-out: limbs and body thrash; amount 0..1. Adds to the pose already set this frame.
+function freakOut(limbs,core,amount,phase0=0){
+ limbs.forEach((o,i)=>{
+  const k=phase0+i*1.7
+  o.position.x+=sin(t*19+k)*.32*amount
+  o.position.y+=abs(sin(t*23+k*1.3))*.38*amount
+  o.position.z+=cos(t*17+k)*.26*amount
+ })
+ core.rotation.z+=sin(t*14+phase0)*.38*amount
+ core.rotation.x+=sin(t*9.5+phase0)*.18*amount
+ core.rotation.y+=sin(t*11+phase0)*.25*amount
 }
 function grabPose(dt){
+ const held=heldBy(myId)!=null
+ const want=held?max(grabStruggle(myId),escapeInput()?.55:0):0
+ panic+=(want-panic)*(1-exp(-dt*12))
+ if(panic>.01)freakOut(sides.flatMap(l=>[l.hand,l.foot]),body,panic)
  const target=holdingPlayer(myId)
  const rig=trainees.has(target)?trainees.get(target).rig:remote.get(target)?.root
  const reaching=rig||claspSent&&t-holdBegan<.36
@@ -6374,14 +6597,16 @@ function grabPose(dt){
   return
  }
  if(hug<.001)return
- const strain=rig?min(1,max(0,(rig.position.distanceTo(player.position)-1.08)*2)+vel.length()*.084):0
+ // A struggling Tora jerks the grabber's arms around.
+ const fight=target!=null?grabStruggle(target):0
+ const strain=rig?min(1,max(0,(rig.position.distanceTo(player.position)-1.08)*2)+vel.length()*.084+fight*.6):0
  body.rotation.x+=(.22-.51*strain)*hug
  body.position.y-=hug*(.1+.042*sin(phase*2))
- body.rotation.z+=hug*.085*sin(phase+strain)
+ body.rotation.z+=hug*(.085*sin(phase+strain)+.12*fight*sin(t*16))
  const goal=rig?player.worldToLocal(rig.getWorldPosition(new V())):new V(0,0,1)
  goal.y=0;goal.clampLength(0,1.32)
  for(const {hand,s} of sides){
-  hand.position.lerp(new V(goal.x*.81+s*(.58-.1*strain),1.06+.05*sin(t*12+s),goal.z*.94),hug)
+  hand.position.lerp(new V(goal.x*.81+s*(.58-.1*strain),1.06+.05*sin(t*12+s)+.12*fight*sin(t*21+s),goal.z*.94),hug)
  }
 }
 
@@ -6415,7 +6640,7 @@ function train(dt){
 function trainOne(d,dt){
  const {rig,q,parts,nodes}=d
  d.guard.visible=t<d.protectedUntil&&!d.world;d.guard.position.copy(rig.position);d.guard.position.y+=.32
- jiggle(nodes[0],nodes[1],cfg[CFG_STYLE],dt,cfg[CFG_CAT_COLOUR])
+ jiggle(nodes[0],nodes[1],cfg[CFG_STYLE],dt,cfg[CFG_CAT_COLOUR],cfg)
  if(d.world){
   d.world.step(dt)
   for(const part of parts){
@@ -6442,10 +6667,17 @@ function trainOne(d,dt){
    const pull=player.position.clone().sub(rig.position);pull.y=0
    rig.position.addScaledVector(pull,Math.min(.1,dt*3.4));d.until=t
   }else if(holdingPlayer(myId)===d.id){
-   const goal=player.localToWorld(new V(0,0,1.12))
-   if(ground(goal.x,goal.z)<=rig.position.y+.35)rig.position.lerp(goal,1-exp(-dt*15))
+   // A held dummy struggles in bursts like a player would, so the spring grab can be tried solo.
+   d.heldAt??=t
+   q.active=t-d.heldAt>.35&&(t*1.6+d.id*.37)%1<.75
+   const fight=sim.struggle.get(d.id)||0
+   const goal=player.localToWorld(new V(sin(t*13+d.id)*.45*fight,0,1.12+(.3+.3*sin(t*7))*fight))
+   if(ground(goal.x,goal.z)<=rig.position.y+.35)rig.position.lerp(goal,1-exp(-dt*9))
+   nodes.forEach((o,j)=>{o.position.copy(d.rest[j][0]);o.quaternion.copy(d.rest[j][1])})
+   freakOut(nodes.slice(2),nodes[0],max(fight,q.active?.55:0),d.id)
    d.until=t
   }else if(t>d.until+1.5)rig.position.lerp(d.start,1-exp(-dt*2))
+  if(holdingPlayer(myId)!==d.id){d.heldAt=null;q.active=false}
   rig.position.y=ground(rig.position.x,rig.position.z)
  }
  q.x=rig.position.x;q.z=rig.position.z;q.y=d.world?parts[0].position.y-.79:rig.position.y
@@ -6467,26 +6699,43 @@ function fit(){
   }
  }
 }
+// Tora Studio. Rows are listed in this order; colour slots (three numbers each) become one colour picker.
+const editorOrder=[0,1,2,3,4,5,CFG_STYLE,CFG_EARS,CFG_TAIL,CFG_FUR_RGB,CFG_CAT_COLOUR,12,CFG_FREE,CFG_SHIRT,CFG_SHIRT_RGB,CFG_PANTS,CFG_PANTS_RGB]
+const pickers={[CFG_SHIRT_RGB]:'Shirt colour',[CFG_FUR_RGB]:'Fur colour',[CFG_PANTS_RGB]:'Pants colour'}
+// Which rows show for the current choices.
+function rowShown(i){
+ if(i===CFG_CAT_COLOUR)return cfg[CFG_STYLE]===STYLE_CAT
+ if(i===CFG_EARS||i===CFG_TAIL||i===CFG_FUR_RGB)return cfg[CFG_STYLE]===STYLE_CUSTOM
+ if(i===12)return cfg[CFG_STYLE]!==STYLE_FROG&&!(cfg[CFG_STYLE]===STYLE_CUSTOM&&cfg[CFG_EARS]===PICK_NONE)
+ if(i===CFG_SHIRT_RGB)return !!cfg[CFG_SHIRT]
+ if(i===CFG_PANTS_RGB)return !!cfg[CFG_PANTS]
+ return true
+}
 function editor(){
  $('#settings').replaceChildren()
- const inputs=[]
- settings.forEach(([name,a,b],i)=>{
-  if([6,7,9,10,11].includes(i))return
-  const label=document.createElement('label'),el=document.createElement(b?'input':'select')
-  label.textContent=name
-  if(b){el.type='range';el.min=a;el.max=b;el.step=.01}
-  else a.forEach((x,j)=>el.add(new Option(x,j)))
-  el.value=cfg[i];label.append(el);$('#settings').append(label)
-  inputs[i]=el
-  if(i===CFG_CAT_COLOUR)label.hidden=cfg[CFG_STYLE]!==STYLE_CAT
-  el.oninput=()=>{
-   cfg[i]=+el.value
-   if(i===CFG_STYLE)inputs[CFG_CAT_COLOUR].parentElement.hidden=cfg[CFG_STYLE]!==STYLE_CAT
-   if(i<3){arena.fitBody(cfg,i);for(let j=0;j<3;j++)inputs[j].value=cfg[j]}
-   mass=sim.mass(cfg);last='';weight()
+ const inputs=[],refresh=()=>{for(const i of editorOrder)inputs[i].parentElement.hidden=!rowShown(i)}
+ for(const i of editorOrder){
+  const [name,a,b]=settings[i],label=document.createElement('label')
+  let el
+  if(pickers[i]){
+   el=document.createElement('input');el.type='color';label.textContent=pickers[i]
+   el.value='#'+new T.Color().setRGB(cfg[i],cfg[i+1],cfg[i+2],T.SRGBColorSpace).getHexString()
+   el.oninput=()=>{const c=new T.Color(el.value).getRGB(new T.Color(),T.SRGBColorSpace);cfg[i]=c.r;cfg[i+1]=c.g;cfg[i+2]=c.b}
+  }else{
+   el=document.createElement(b?'input':'select');label.textContent=name
+   if(b){el.type='range';el.min=a;el.max=b;el.step=.01}
+   else a.forEach((x,j)=>el.add(new Option(x,j)))
+   el.value=cfg[i]
+   el.oninput=()=>{
+    cfg[i]=+el.value
+    // Free proportions off again: pull the body back into the balanced ratio at once.
+    if(i<3&&!cfg[CFG_FREE]||i===CFG_FREE&&!cfg[CFG_FREE]){arena.fitBody(cfg,i<3?i:1);for(let j=0;j<3;j++)inputs[j].value=cfg[j]}
+    mass=sim.mass(cfg);last='';weight();refresh()
+   }
   }
- })
- weight()
+  label.append(el);$('#settings').append(label);inputs[i]=el
+ }
+ refresh();weight()
 }
 function weight(){$('#weight').textContent='Mass × '+mass.toFixed(2)}
 function avatarPose(){
@@ -6503,9 +6752,12 @@ function displayMeters(){
  if(editing||paused)return
  const m=meterNow(),f=m.energy/125
  ui.style.opacity=f>=.999&&!m.balance?0:.91
- $('#energy').style.stroke='hsl('+max(0,132*f-11)+' 91% 58%)'
+ // Stamina: one calm colour, coral only when low or exhausted.
+ $('#energy').style.stroke=m.fatigue||f<.25?'#ff7a5c':'#fff4dc'
  $('#energy').style.strokeDashoffset=100*(1-f)
- $('#balance').style.strokeDashoffset=m.balance
+ // Balance: 0..200 on one ring, notch at the crack point; past the crack the ring turns coral.
+ $('#balance').style.strokeDashoffset=m.balance/2
+ $('#balance').style.stroke=m.balance>=100?'#ff7a5c':'#7cc8ff'
  const v=head.localToWorld(new V(0,1.04,0))
  if(owner===myId)v.y+=1.22
  screenAnchor(ui,v)
@@ -6541,7 +6793,7 @@ function updatePrompt(){
   src.matrixWorld.decompose(o.position,o.quaternion,o.scale)
   o.position.sub(v).multiplyScalar(1.04).add(v);o.scale.multiplyScalar(1.04)
  }
- v.y=box.max.y+.22;el.textContent=gamepad?'B':'E';screenAnchor(el,v)
+ v.y=box.max.y+.22;el.textContent=gamepad?'B':'F';screenAnchor(el,v)
 }
 function orbitEditor(){
  const pivot=new V(0,1.43+.4*(cfg[1]-1)+.52*(cfg[4]-1),0)
@@ -6569,7 +6821,10 @@ function panel(page){
  $('#help').style.opacity=0
  if(editing){editorYaw=0;editorPitch=.065;editorZoom=1;resetArena([]);editor()}
 }
-function menu(){if(paused){if(editing)$('#done').click();else if(!socket||playing)resumeMouse();else panel('rooms')}else panel(socket?'rooms':'home')}
+// Closing with the Esc key must not lock the mouse in the same key press: Esc is also the browser's "release the
+// mouse" key, so the lock would drop at once and reopen the menu. The next click on the island locks it instead.
+function closeMenu(){panel('');hint('Click the island to play',2200)}
+function menu(fromEsc=false){if(paused){if(editing)$('#done').click();else if(!socket||playing)fromEsc?closeMenu():resumeMouse();else panel('rooms')}else panel(socket?'rooms':'home')}
 $('#cam').onclick=()=>control('KeyC');$('#sound').onclick=()=>control('KeyM')
 $('#menuBtn').onclick=$('#pause').onclick=menu
 $('#loadout').onchange=chooseGear
@@ -6605,6 +6860,7 @@ canvas.addEventListener('pointermove',e=>{
 canvas.onlostpointercapture=()=>editorDrag=null
 const captured=()=>document.pointerLockElement===canvas
 let pendingLock=false
+let lockLostAt=-1e9
 function lockFailed(){
  pendingLock=false
  if(!paused&&!captured())hint('Mouse capture blocked. Open Tora.html in Chrome or Edge, then click the island.',10000)
@@ -6632,16 +6888,17 @@ function clearKeys(){
  keys={};charging=throwStart=-1;dx=dz=0
 }
 function control(k){
- if(k==='Escape'){if(captured())document.exitPointerLock();else menu();return}
+ // The Esc that released the mouse already opened the menu; ignore it if it also reaches the page.
+ if(k==='Escape'){if(captured())document.exitPointerLock();else if(performance.now()-lockLostAt>300)menu(true);return}
  if(paused||rag||!k)return
  active=true;keys[k]=true
  if(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(k))autoFollow=true
  if(k==='ShiftLeft'||k==='ShiftRight')sprintPressed=t
  if(k==='KeyC'){yaw=player.rotation.y+PI;pitch=.19;dist=13;lastLook=t}
  if(k==='KeyM'){enabled=!enabled;$('#waves').setAttribute('d',enabled?'M15 8Q19 12 15 16M18 4Q26 12 18 20':'M16 9L22 15M16 15L22 9')}
- if(k==='KeyE'&&(owner===myId||meterNow().bomb)){toss('throw');return}
- if((k==='KeyE'&&(t<shoveUntil||holdingPlayer(myId)!=null))||(k==='KeyQ'&&holdingPlayer(myId)!=null)){toss('shove');return}
- if(['Space','primary','secondary','KeyQ'].includes(k))releaseHold(false)
+ if(k==='grab'&&(owner===myId||meterNow().bomb)){toss('throw');return}
+ if((k==='grab'&&(t<shoveUntil||holdingPlayer(myId)!=null))||(k==='skill'&&holdingPlayer(myId)!=null)){toss('shove');return}
+ if(['Space','primary','secondary','skill'].includes(k))releaseHold(false)
  if(k==='KeyR'&&t-flipTime>flipDuration&&(player.position.y>.2||paddle>.52)&&t-trickAt>.64){
   trickAt=t;trickAxis=keys.KeyA?-1:keys.KeyD||paddle>.52?1:0;swish(.38)
  }
@@ -6653,9 +6910,9 @@ function control(k){
   else if(equipped())swingRequest=true;else{start('jab');freeze=0}
  }
  if(k==='secondary'&&owner!==myId){if(equipped())beginAlt();else{charging=t;action('charge');attack=''}}
- if(k==='KeyQ')skill()
- if(k==='KeyF'&&!attack)start('wave')
- if(k==='KeyE'){cancelAlt();holdBegan=t;claspSent=false;attack='';hover=false}
+ if(k==='skill')skill()
+ if(k==='wave'&&!attack)start('wave')
+ if(k==='grab'){cancelAlt();holdBegan=t;claspSent=false;attack='';hover=false}
  if(playing&&(k==='KeyB'||k==='KeyV')){
   if(!validBuild())hint('Build near home on open ground, outside the fruit pad')
   else{action(k==='KeyB'?'wall':'spikes');lastBuild=t}
@@ -6688,8 +6945,8 @@ function release(k){
   }
   sprintPressed=-10
  }
- if(k==='KeyE')releaseHold(true)
- if(k==='KeyQ'){
+ if(k==='grab')releaseHold(true)
+ if(k==='skill'){
   if(readyAt>=0&&equipped()===5){
    drawForce=ease((t-readyAt-.12)/.24);readyAt=-1
    faceSkill(7);cutStart=katanaBurst=t;cutUntil=t+.35;skillEnd=t+.42;upper=false
@@ -6703,17 +6960,17 @@ function release(k){
 }
 onkeydown=e=>{
  if(e.code==='F3'){e.preventDefault();if(!e.repeat)hint(debugDraw.toggle(),1900);return}
- if(!paused&&e.ctrlKey&&['KeyW','KeyS','KeyA','KeyD','KeyR','KeyE'].includes(e.code))e.preventDefault()
+ if(!paused&&e.ctrlKey&&['KeyW','KeyS','KeyA','KeyD','KeyR','KeyE','KeyF'].includes(e.code))e.preventDefault()
  if(e.repeat||paused&&e.target.matches?.('input,select')&&e.code!=='Escape')return
  if(e.code==='Space'||!paused&&e.ctrlKey)e.preventDefault()
- gamepad=false;unlockAudio();control(e.code)
+ gamepad=false;unlockAudio();control(keyAction[e.code]||e.code)
 }
-onkeyup=e=>release(e.code)
+onkeyup=e=>release(keyAction[e.code]||e.code)
 onblur=clearKeys
 document.addEventListener('pointerlockchange',()=>{
  pendingLock=false
  if(captured()){if(paused)document.exitPointerLock();else{active=true;hint('Mouse locked · Esc to release',1700)}}
- else if(!paused)panel(socket?'rooms':'home')
+ else if(!paused){lockLostAt=performance.now();panel(socket?'rooms':'home')}
 })
 document.addEventListener('mousemove',e=>{
  if(!paused&&captured())look(e.movementX,e.movementY)
@@ -6728,7 +6985,9 @@ canvas.onpointerdown=e=>{
 onpointerup=e=>release(['primary','Space','secondary'][e.button])
 canvas.oncontextmenu=e=>e.preventDefault()
 canvas.onwheel=e=>{if(editing){editorZoom=max(.68,min(1.84,editorZoom+e.deltaY*.001));return}if(!paused)dist=min(34,max(4.4,dist+e.deltaY*.009))}
-const padKeys=['Space','KeyE','primary','secondary','KeyB','KeyV','ShiftLeft','ControlLeft','KeyQ','Escape','KeyR','KeyC','KeyF']
+// Keyboard keys that trigger a named action. Change a binding here only.
+const keyAction={KeyE:'skill',KeyF:'grab',KeyQ:'wave'}
+const padKeys=['Space','grab','primary','secondary','KeyB','KeyV','ShiftLeft','ControlLeft','skill','Escape','KeyR','KeyC','wave']
 function pad(dt){
  const device=navigator.getGamepads?.()?.find(p=>p?.connected)
  if(!device){if(padPrev.length){clearKeys();padPrev=[]}return}
@@ -6763,7 +7022,7 @@ let prev=performance.now()
 function frame(now){
  let dt=max(0,min(.065,(now-prev)/1000));prev=now;impacts.tick(dt);mixIsland();pad(dt)
  if(previousDevice!==gamepad){
-  $('#guide').innerHTML=gamepad?'Left stick move · Right stick camera<br>LT sprint · A jump · X attack · Y special<br>B tap item / hold player · LB / RB build · Back throw · ↑ wave':guide+'<br>Q skill / throw · B wall · V spikes'
+  $('#guide').innerHTML=gamepad?'Left stick move · Right stick camera<br>LT sprint · A jump · X attack · Y special<br>B tap item / hold player · LB / RB build · Back throw · ↑ wave':guide+'<br>E skill / throw · B wall · V spikes'
   previousDevice=gamepad
  }
  if(!paused||editing||!localMode&&playing){
