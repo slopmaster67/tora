@@ -9497,6 +9497,7 @@ void main(){
  float gx=-tl-2.*lf-bl+tr+2.*rt+br,gy=-tl-2.*t-tr+bl+2.*b+br;
  float e=smoothstep(.1,.35,length(vec2(gx,gy)));                       // outlines: wherever the picture changes sharply
  vec3 d=c*(1.-dark*.95)*vec3(.8,.9,1.1);                               // dark and a little cold
+ d=mix(d,vec3(dot(d,vec3(.299,.587,.114))),dark*.75);                  // mono, so the smeared (mono) area and the live picture around it match: no visible patch
  d=mix(d,c,dark*smoothstep(.8,1.,l)*.85);                              // the brightest highlights survive
  d=mix(d,vec3(1.),e*edge);
  gl_FragColor=vec4(d,1.);
