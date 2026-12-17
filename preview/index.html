@@ -4000,8 +4000,10 @@ function jiggle(core,h,style,dt,color=1,look=null){
   const A=state.angle
   for(let k=1;k<TAIL_BONES;k++){
    const weight=1+.5*k,fol=.45*(A.yaw[k-1]||0),folP=.45*(A.pitch[k-1]||0)
-   A.pitch[k]=state.bones[k].pitch(size*(weight*.9*bounce+.16*sin(3.8*t-.8*k))+folP,dt)
-   A.yaw[k]=state.bones[k].yaw(size*(weight*lag+.3*sin(3*t-.8*k))+fol,dt)
+   // each bone is limited to a modest bend and a bad number (a long frame, a teleport) is thrown away, so the tail can never curl into a ball
+   const lim=v=>Number.isFinite(v)?max(-.5,min(.5,v)):0,sdt=min(dt,1/30)
+   A.pitch[k]=lim(state.bones[k].pitch(size*(weight*.9*bounce+.16*sin(3.8*t-.8*k))+folP,sdt))
+   A.yaw[k]=lim(state.bones[k].yaw(size*(weight*lag+.3*sin(3*t-.8*k))+fol,sdt))
   }
   skinTailMesh(state.geo,skin,A.yaw,A.pitch)
  }
@@ -8125,6 +8127,7 @@ function crateFrame(dt){
 }
 // Test hook (read-only state plus a synthetic hit) for browser checks, where no real punches can be sent.
 window.toroCrateDebug={hit:(hard=false,broken=false,dx=0,dz=1)=>crateHit(dx,dz,hard,broken),force:i=>{if(crate){crate.tier=i;crate.needed=7+2*i;crate.item=CRATE_TIERS[i].items[0]}},
+ kit:()=>crateKit,conf:()=>crateConfetti,bitsList:()=>crateBits,banner:()=>crateBannerEl,
  state:()=>crate&&{phase:crate.phase,prog:crate.prog,needed:crate.needed,shown:crate.shown,tier:crate.tier,item:crate.item,pos:crate.p.toArray().map(n=>+n.toFixed(2)),speed:+crate.v.length().toFixed(2),asleep:crate.asleep,chips:crateChips.length,glows:crateGlows.length,bits:crateBits.length}}
 
 // Parts never sink into each other more than the base Toro does. Numbers are measured from the model: the base Toro's overlaps are
