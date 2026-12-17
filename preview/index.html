@@ -7940,7 +7940,7 @@ function cartFrame(dt,headless=false){
   // The game's own Toro sits in the driver's seat (placed after the game's step each frame).
  if(!cart.noToro){
   // Seated: smaller (sitScale in the car's row), in the seat, facing along the car and leaning with it.
-  const seat=c.root.localToWorld(new V(...d.seatAt[0]));player.position.copy(seat);player.quaternion.copy(c.root.quaternion);player.scale.setScalar(d.sitScale||.7)
+  const seat=c.root.localToWorld(new V(...d.seatAt[0]));player.position.copy(seat);player.position.y-=altitude;player.quaternion.copy(c.root.quaternion);player.scale.setScalar(d.sitScale||.7)
  }
  cart.speed=speed;cart.heading=new V(fwd.x,0,fwd.z).normalize();cart.dt=dt
 }
