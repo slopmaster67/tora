@@ -93,16 +93,27 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
  <kbd id="prompt" hidden>E</kbd>
  <div id="status" hidden></div><div id="scoreboard" hidden><span class="you">0</span><small>first to 5</small><span class="them">0</span></div><div id="help">Click island to play &nbsp; · &nbsp; Esc for controls and rooms</div>
 <style>
-#paintDock{position:fixed;left:50%;bottom:16px;translate:-50% 0;z-index:7;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;justify-content:center;max-width:94vw;padding:8px 12px;background:var(--paper);border:3px solid var(--ink);box-shadow:5px 5px var(--ink)}
+/* the paint dock in the pause place's look (limbo.js): dark glass, thin light outline with corner squares, cyan diamond labels,
+   the chosen option filled cyan, DM Sans */
+#paintDock{position:fixed;left:50%;bottom:16px;translate:-50% 0;z-index:7;display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:min(94vw,640px);padding:12px 16px;
+ color:#e3e8e8;font:400 13px "DM Sans",system-ui,sans-serif;background:rgba(11,12,12,.74);backdrop-filter:blur(6px);border:1px solid rgba(227,232,232,.8);box-shadow:none;
+ background-image:linear-gradient(#e3e8e8,#e3e8e8),linear-gradient(#e3e8e8,#e3e8e8),linear-gradient(#e3e8e8,#e3e8e8),linear-gradient(#e3e8e8,#e3e8e8);
+ background-size:4px 4px;background-repeat:no-repeat;background-position:0 0,100% 0,0 100%,100% 100%;background-origin:border-box}
 #paintDock[hidden]{display:none}
-#paintDock .pg{display:flex;gap:5px;align-items:center;flex-wrap:wrap}#paintDock small{font-weight:900;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
-#paintDock button{width:auto!important;height:auto!important;padding:4px 9px!important;font-weight:800;font-size:13px;border:2px solid var(--ink);background:var(--paper);box-shadow:2px 2px var(--ink)}
-#paintDock button.on{background:var(--sun)}#paintDock button.done{background:var(--blue);color:var(--paper)}
-#paintDock input[type=color]{width:42px;height:30px;padding:0;max-width:none}#paintDock input[type=range]{width:110px;max-width:none}
+#paintDock .pg{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#paintDock small{font-weight:900;font-size:13px;margin-right:4px;white-space:nowrap}
+#paintDock small:not(:empty)::before{content:'';display:inline-block;width:5px;height:5px;border:1.5px solid #27b7e3;rotate:45deg;margin:0 8px 1px 1px}
+#paintDock button{width:auto!important;height:auto!important;padding:5px 12px!important;font:400 11px "DM Sans",system-ui,sans-serif;text-transform:uppercase;letter-spacing:.6px;
+ color:rgba(227,232,232,.75);background:rgba(227,232,232,.04);border:1px solid rgba(227,232,232,.35);border-radius:0;box-shadow:none}
+#paintDock button:hover:not(:disabled){border-color:#e3e8e8;color:#e3e8e8}
+#paintDock button.on{background:#27b7e3;border-color:#27b7e3;color:#0b0c0c;font-weight:900}
+#paintDock button.done{background:#29d635;border-color:#29d635;color:#0b0c0c;font-weight:900}
+#paintDock input[type=color]{width:42px;height:26px;padding:0;max-width:none;border:1px solid rgba(227,232,232,.8);background:none;box-shadow:none}
+#paintDock input[type=range]{width:110px;max-width:none;accent-color:#27b7e3;box-shadow:none;border:0;background:none}
 #paintDock .undoPair{display:inline-flex;gap:4px}
-#paintDock .undoPair button{padding:2px 8px!important;font-size:16px;line-height:1}
-#paintDock button:disabled{opacity:.35;cursor:default}
-#paintDock .dot{display:inline-block;border:2px solid var(--ink);border-radius:50%;min-width:4px;min-height:4px;margin-left:4px}
+#paintDock .undoPair button{padding:3px 9px!important;font-size:15px;line-height:1}
+#paintDock button:disabled{opacity:.3;cursor:default}
+#paintDock .dot{display:inline-block;border:1.5px solid #e3e8e8;border-radius:50%;min-width:4px;min-height:4px;margin-left:4px}
 #gearMenu{display:flex;flex-direction:column;align-items:stretch;gap:5px;width:calc(100% - 36px);margin:0 18px;text-align:center}
 #gearMenu[hidden]{display:none}
 #gearPrev{height:190px;border:3px solid var(--ink);background:linear-gradient(#8fc4ff,#d9efff 62%,#9bd35f 62%);box-shadow:3px 3px var(--ink);overflow:hidden}
