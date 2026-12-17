@@ -7763,7 +7763,7 @@ const CARS={
 }
 // Tricks (layer 5): in the air W/S pitch the car (S = backflip), A/D roll it (side flip), Q/E spin it. Landing on the wheels after enough air scores; flips and spins multiply it;
 // landing again within chainWindow seconds raises the chain. Landing on the roof or side is a crash: nothing scores and the chain is lost.
-const TRICKS={minAir:.55,spinRate:5.5,spinAccel:16,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.22,crashUp:.25}
+const TRICKS={minAir:.55,spinRate:8,spinAccel:28,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.12,crashUp:.25}
 const cart={on:false,trick:null,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
 const cartAt=new V(3000,6,3000)   // the test field sits far from the island and 6 m up, clear of the sea
 function cartBuildCar(C,def){
@@ -7913,7 +7913,7 @@ function cartTricks(dt){
  }else if(k.air>0){
   const landed=k.air,upright=up.y>TRICKS.crashUp
   if(k.flying&&landed>=TRICKS.minAir){
-   if(!upright){k.chain=0;k.text='CRASH';k.textAt=k.clock}
+   if(!upright){k.chain=0;k.text='CRASH';k.textAt=k.clock;k.landed.push({air:+landed.toFixed(2),pitch:+k.pitch.toFixed(2),roll:+k.roll.toFixed(2),yaw:+k.yaw.toFixed(2),crash:true})}
    else{
     const n=(a)=>Math.floor(Math.abs(a)/(2*PI)+TRICKS.tolerance),back=n(k.pitch)&&k.pitch<0,fp=n(k.pitch),fr=n(k.roll),sp=n(k.yaw)
     const names=[];if(fp)names.push((k.pitch<0?'BACKFLIP':'FRONTFLIP')+(fp>1?' x'+fp:''));if(fr)names.push('SIDE FLIP'+(fr>1?' x'+fr:''));if(sp)names.push('SPIN'+(sp>1?' x'+sp:'')+' '+sp*360)
