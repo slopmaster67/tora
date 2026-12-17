@@ -10853,7 +10853,7 @@ float pauseNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(m
    float openSea=1.-smoothstep(-42.,-8.,p.y);          // 1 in open water, 0 at the shore: the ripples calm down too
    vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*closeness)*(.15+.85*openSea));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
-   vec3 R=reflect(-eye,N);R.y=abs(R.y);
+   vec3 R=reflect(-eye,N);R.y=max(R.y,.012+.03*(1.-openSea));   // a wave slope tilted away can bounce a ray below the horizon: clamp it to just above, never mirror it back up (that doubled the white horizon band into rings on the waves)
    vec3 water=vec3(.006)+vec3(.013)*smoothstep(-.2,1.,waveCrest)*openSea+vec3(.05)*(1.-smoothstep(0.,1.8,depth));   // deep water a very dark neutral grey (not pure black, no colour cast), a faint neutral glow where it is shallow
    water+=vec3(.52)*pow(max(dot(N,normalize(vec3(${pauseShoreSun.join(',')}))),0.),3.)*.09*openSea;   // the sunward faces of the swell catch a little light, so the waves read in the black
    vec3 color=mix(water,skySample(R)*mix(.4,.95,openSea),clamp(f*mix(.5,1.,openSea),0.,1.));   // in open water the wave faces mirror the sky (white near the horizon, dark overhead), so the swell shows as light and dark bands
