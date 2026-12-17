@@ -6461,7 +6461,7 @@ $('#quality').onclick=toggleLight
 $('#timeOfDay').onclick=()=>{nightGoal=1-nightGoal;night.value=nightGoal;$('#timeOfDay').textContent=nightGoal?'Sky · Night':'Sky · Day'}
 $('#custom').onclick=()=>panel('editor')
 $('#defaults').onclick=()=>{cfg=defaults.slice();mass=sim.mass(cfg);last='';editor()}
-$('#done').onclick=()=>{try{localStorage.toraAvatar=JSON.stringify(cfg)}catch{}panel('home')}
+$('#done').onclick=()=>{try{localStorage.toraAvatar=JSON.stringify(cfg)}catch{}panel('home');practice()}
 const guide=$('#guide').innerHTML
 let previousDevice
 
