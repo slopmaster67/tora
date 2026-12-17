@@ -9293,7 +9293,7 @@ function pauseShoreBuild(scene){
  const sp=sg.attributes.position
  for(let i=0;i<sp.count;i++)sp.setY(i,pauseShoreGround(sp.getX(i),sp.getZ(i)))
  sg.computeVertexNormals()
- const sandMaterial=new T.MeshStandardMaterial({color:0xf6f3ec,roughness:1})
+ const sandMaterial=new T.MeshStandardMaterial({color:0xe9e5db,roughness:1})
  sandMaterial.onBeforeCompile=shader=>{
   shader.uniforms.pauseTime=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 pauseWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\npauseWorld=(modelMatrix*vec4(position,1.)).xyz;')
