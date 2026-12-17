@@ -86,9 +86,46 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
  <svg id="meters" viewBox="0 0 48 48" style="opacity:0"><g transform="rotate(-90 24 24)" stroke="#ffffff2e"><circle cx="24" cy="24" r="19"/><circle cx="24" cy="24" r="13.5"/><circle id="energy" cx="24" cy="24" r="19" pathLength="100" stroke-dasharray="100" stroke="#fff4dc"/><circle id="balance" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="100" stroke="#7cc8ff"/><circle id="notch" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="1.6 98.4" stroke-dashoffset="-49.2" stroke="#121027" stroke-linecap="butt"/></g></svg>
  <kbd id="prompt" hidden>E</kbd>
  <div id="status" hidden></div><div id="help">Click island to play &nbsp; · &nbsp; Esc for controls and rooms</div>
+<style>
+/* Main menu: the island fills the screen, Tora stands on the right (the Studio's orbit camera), the menu card sits on the left. */
+#mainMenu{position:fixed;inset:0;z-index:6;pointer-events:none;background:linear-gradient(90deg,#0d1f4d73,#0d1f4d00 52%)}
+#menuCard{pointer-events:auto;position:absolute;left:clamp(14px,5.5vw,96px);top:50%;transform:translateY(-50%);width:min(370px,92vw);display:flex;flex-direction:column;gap:11px;padding:0 0 18px;background:var(--paper);border:3px solid var(--ink);box-shadow:8px 8px var(--ink);animation:menuIn .55s cubic-bezier(.2,.9,.3,1.15) both}
+@keyframes menuIn{from{opacity:0;translate:-34px 0}}
+#menuCard>:not(#wordmark){margin:0 18px}
+#wordmark{position:relative;display:flex;flex-direction:column;gap:3px;padding:14px 18px 13px;background:var(--blue);color:var(--paper);border-bottom:3px solid var(--ink);overflow:hidden}
+#wordmark b{font:900 58px/.92 "Arial Black",Arial,sans-serif;letter-spacing:-2px;text-shadow:3px 3px var(--ink)}
+#wordmark span{font-size:12px;font-weight:800;letter-spacing:.2px}
+#wordmark:before{content:"";position:absolute;right:16px;top:14px;width:34px;height:34px;transform:rotate(45deg);border:3px solid var(--ink);background:conic-gradient(from 45deg,var(--red) 25%,var(--pink) 0 50%,var(--sun) 0 75%,#ff6716 0)}
+#wordmark:after{content:"";position:absolute;right:0;bottom:0;width:104px;height:14px;background:var(--check)}
+#menuName{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+#menuName input{width:62%;max-width:none;font:800 14px Arial,sans-serif;padding:6px 8px}
+#mainMenu button{padding:11px 12px;font:900 15px Arial,sans-serif;border:3px solid var(--ink);border-radius:0;background:var(--paper);color:var(--ink);box-shadow:4px 4px var(--ink)}
+#mainMenu button:hover,#mainMenu button:focus-visible{background:var(--red);color:white;transform:translate(-1px,-1px);outline:none}
+#mainMenu button:active{transform:translate(3px,3px);box-shadow:none}
+#mmPlay{background:var(--blue)!important;color:white!important;font-size:19px!important;padding:14px 12px!important}
+#mmPlay:hover,#mmPlay:focus-visible{background:var(--red)!important}
+#mmPractice{background:#99c7ff!important}#mmEdit{background:var(--sun)!important}
+#mainMenu button:hover:not(#mmPlay),#mainMenu button:focus-visible:not(#mmPlay){background:var(--red)!important}
+.mmRow{display:flex;gap:10px}.mmRow button{flex:1}
+#mmJoinRow{display:flex;gap:8px}#mmJoinRow input{flex:1;min-width:0;max-width:none;padding:7px;font:700 13px Arial,sans-serif}#mmJoinRow button{width:auto;padding:7px 14px}
+#menuCard small{text-align:center;font-size:11px;font-weight:700;opacity:.75}
+body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #help{display:none}
+@media(max-width:720px){#menuCard{left:50%;top:auto;bottom:10px;transform:translateX(-50%);width:min(340px,94vw);gap:8px}#wordmark b{font-size:40px}#mmPlay{padding:10px!important}}
+</style>
+<div id="mainMenu" hidden><div id="menuCard">
+<div id="wordmark"><b>TORA</b><span>Physics party brawl · 1–4 players</span></div>
+<label id="menuName">Your name<input id="menuNick" maxlength="16" autocomplete="off" spellcheck="false"></label>
+<button id="mmPlay">Play solo</button>
+<div class="mmRow"><button id="mmHost">Host match</button><button id="mmJoin">Join match</button></div>
+<div id="mmJoinRow" hidden><input id="mmCode" placeholder="Paste your friend's invite link" autocomplete="off" spellcheck="false"><button id="mmJoinGo">Join</button></div>
+<button id="mmPractice">Fruit practice</button>
+<div class="mmRow"><button id="mmEdit">Edit Tora</button><button id="mmSettings">Settings</button></div>
+<small>Drag Tora to turn · Esc in game opens the controls</small>
+</div></div>
 <div id="panel" hidden><h2 id="title">Tora.exe</h2>
 <label id="gearMenu">Equip at base <select id="loadout"><option value="0">Paws</option><option value="1">Waraxe</option><option value="2">Polearm</option><option value="3">Rapier</option><option value="4">Sword</option><option value="5">Katana</option><option value="6">Greatsword</option><option value="7">Scythe</option><option value="8">Twin blades</option></select></label>
 <section id="home">
+<div class="row"><button id="toMenu">← Main menu</button></div>
 <label id="nameRow">Your name<input id="nick" maxlength="16" value="Tora" autocomplete="off"></label>
 <div class="row"><button id="resume">Play solo</button><button id="custom">Edit Tora</button></div>
 <div class="row"><button id="hostMatch">Host match</button><button id="joinMatch">Join match</button></div>
@@ -5525,7 +5562,7 @@ async function refreshRooms(){
  setTimeout(refreshRooms,1450)
 }
 $('#online').onclick=()=>{panel('rooms');if(location.protocol==='file:')$('#message').textContent='To host, open Tora.exe. To join, paste the invite link above.'}
-$('#back').onclick=()=>panel('home')
+$('#back').onclick=()=>panel('menu')
 // Main menu: the name is kept between visits; Host opens a room at once, Join asks for the invite link first.
 try{if(localStorage.toraName)$('#nick').value=localStorage.toraName}catch{}
 $('#nick').oninput=()=>{try{localStorage.toraName=$('#nick').value.trim()}catch{}}
@@ -5594,7 +5631,7 @@ queueMicrotask(()=>{if(internetHost){
  panel('rooms')
  if(lanSession[1]==='host')$('#join').click()
  else{$('#join').hidden=true;refreshRooms()}
-}else if(location.hash==='#host'){panel('rooms');$('#join').click()}else if(location.hash.length===33||useP2P&&/^#tora-[a-z0-9]{8}$/.test(location.hash)){$('#code').value=location.hash.slice(1);panel('rooms');$('#join').click()}else panel('home')})
+}else if(location.hash==='#host'){panel('rooms');$('#join').click()}else if(location.hash.length===33||useP2P&&/^#tora-[a-z0-9]{8}$/.test(location.hash)){$('#code').value=location.hash.slice(1);panel('rooms');$('#join').click()}else panel('menu')})
 
 let katanaBurst=-10,overhead=false,readyAt=-1,drawForce=0,rotor=0,rotorAngle=0,shakeAt=-9,soaked=false
 let reaperWind=-10,scytheBurst=-10,bladeBeat=0,axeAirSpent=false
@@ -6830,11 +6867,11 @@ function updatePrompt(){
  v.y=box.max.y+.22;el.textContent=gamepad?'B':'F';screenAnchor(el,v)
 }
 function orbitEditor(){
- const pivot=new V(0,1.43+.4*(cfg[1]-1)+.52*(cfg[4]-1),0)
+ const pivot=new V(0,1.43+.4*(cfg[1]-1)+.52*(cfg[4]-1)-(inMenu?.1:0),0)
  const r=max(4.1,6.15*editorZoom*max(1,1.18/camera.aspect))
  camera.position.set(sin(editorYaw)*cos(editorPitch),sin(editorPitch),cos(editorYaw)*cos(editorPitch)).multiplyScalar(r).add(pivot)
  camera.lookAt(pivot)
- const offset=min(.45,($('#panel').getBoundingClientRect().right+12)/innerWidth)
+ const offset=min(.45,($(inMenu?'#menuCard':'#panel').getBoundingClientRect().right+12)/innerWidth)
  camera.translateX(-offset*r*Math.tan(camera.fov*PI/360)*camera.aspect)
 }
 const help=$('#help')
@@ -6842,23 +6879,27 @@ function hint(text,ms=3300){
  help.textContent=text;help.style.opacity=1;clearTimeout(hint.timer)
  hint.timer=setTimeout(()=>help.style.opacity=0,ms)
 }
+// The main menu (shown at launch) is its own page. It reuses the Studio's setup: only Tora on the island, orbit camera with Tora to the right of the card.
+let inMenu=false,studioFrom='home'
 function panel(page){
- clearKeys();editing=page==='editor';paused=!!page;active=!paused
+ clearKeys();inMenu=page==='menu';const studio=page==='editor';editing=studio||inMenu;paused=!!page;active=!paused
  if(paused&&captured())document.exitPointerLock()
- $('#panel').hidden=!paused;$('#panel').classList.toggle('edit',editing)
+ $('#panel').hidden=!paused||inMenu;$('#panel').classList.toggle('edit',studio)
+ $('#mainMenu').hidden=!inMenu;document.body.classList.toggle('mainmenu',inMenu)
  for(let k of ['editor','home','rooms'])$('#'+k).hidden=k!==page
- $('#reefTrips').hidden=!!socket
- $('#gearMenu').hidden=editing||page==='rooms'&&!playing
- $('#title').textContent=editing?'Tora Studio':page==='rooms'?'Fruit capture  /  Private room':'Tora.exe  /  Island'
+ $('#reefTrips').hidden=!!socket;$('#toMenu').parentElement.hidden=!!socket
+ $('#gearMenu').hidden=studio||page==='rooms'&&!playing
+ $('#title').textContent=studio?'Tora Studio':page==='rooms'?'Fruit capture  /  Private room':'Tora.exe  /  Island'
  $('#resume').textContent=playing?'Resume':'Play solo'
  $('#practice').textContent=playing?'Restart practice':'Fruit practice'
  $('#help').style.opacity=0
- if(editing){editorYaw=0;editorPitch=.065;editorZoom=1;resetArena([]);editor()}
+ if(studio){editorYaw=0;editorPitch=.065;editorZoom=1;resetArena([]);editor()}
+ if(inMenu){$('#menuNick').value=$('#nick').value;editorYaw=.5;editorPitch=.02;editorZoom=1.05;resetArena([])}
 }
 // Closing with the Esc key must not lock the mouse in the same key press: Esc is also the browser's "release the
 // mouse" key, so the lock would drop at once and reopen the menu. The next click on the island locks it instead.
 function closeMenu(){panel('');hint('Click the island to play',2200)}
-function menu(fromEsc=false){if(paused){if(editing)$('#done').click();else if(!socket||playing)fromEsc?closeMenu():resumeMouse();else panel('rooms')}else panel(socket?'rooms':'home')}
+function menu(fromEsc=false){if(inMenu)return;if(paused){if(editing)$('#done').click();else if(!socket||playing)fromEsc?closeMenu():resumeMouse();else panel('rooms')}else panel(socket?'rooms':'home')}
 $('#cam').onclick=()=>control('KeyC');$('#sound').onclick=()=>control('KeyM')
 $('#menuBtn').onclick=$('#pause').onclick=menu
 $('#loadout').onchange=chooseGear
@@ -6882,7 +6923,18 @@ $('#quality').onclick=toggleLight
 $('#timeOfDay').onclick=()=>{nightGoal=1-nightGoal;night.value=nightGoal;$('#timeOfDay').textContent=nightGoal?'Sky · Night':'Sky · Day'}
 $('#custom').onclick=()=>panel('editor')
 $('#defaults').onclick=()=>{cfg=defaults.slice();mass=sim.mass(cfg);last='';editor()}
-$('#done').onclick=()=>{try{localStorage.toraAvatar=JSON.stringify(cfg)}catch{}panel('home');practice()}
+$('#done').onclick=()=>{try{localStorage.toraAvatar=JSON.stringify(cfg)}catch{}const back=studioFrom;studioFrom='home';panel(back);practice()}
+// Main menu buttons: they drive the same actions as the Esc menu.
+$('#menuNick').oninput=()=>{$('#nick').value=$('#menuNick').value;$('#nick').oninput()}
+$('#mmPlay').onclick=()=>{panel('');practice();resumeMouse()}
+$('#mmHost').onclick=()=>$('#hostMatch').click()
+$('#mmJoin').onclick=()=>{const row=$('#mmJoinRow');row.hidden=!row.hidden;if(!row.hidden)$('#mmCode').focus()}
+$('#mmJoinGo').onclick=()=>{const code=$('#mmCode').value.trim();if(code){$('#code').value=code;$('#joinGo').click()}else{$('#mmCode').placeholder='Paste the invite link first';$('#mmCode').focus()}}
+$('#mmCode').onkeydown=e=>{if(e.code==='Enter')$('#mmJoinGo').click()}
+$('#mmPractice').onclick=()=>{panel('');$('#practice').click()}
+$('#mmEdit').onclick=()=>{studioFrom='menu';panel('editor')}
+$('#mmSettings').onclick=()=>panel('home')
+$('#toMenu').onclick=()=>panel('menu')
 const guide=$('#guide').innerHTML
 let previousDevice
 
