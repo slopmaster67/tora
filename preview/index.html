@@ -2636,7 +2636,7 @@ function makeRadiance(T,source){
   // Ground-truth ambient occlusion (GTAO, Jimenez et al. 2016): two screen slices per pixel, each searching 6 steps to both sides for the highest
   // horizon, then integrating the visible arc against the surface normal (cosine weighted). Radius 1.1 m, horizons beyond it fade out so far
   // geometry cannot darken a near surface. Output: occlusion 0 (open) to 1 (fully closed) in the alpha channel.
-  float gtao(vec3 p,vec3 n){
+  float gtao(vec3 p,vec3 n,bool groundRecv){
    const float PI=3.14159265,radius=1.1;
    vec3 V=normalize(-p);
    vec2 reach=vec2(proj[0][0],proj[1][1])*.5*radius/max(.3,-p.z);
@@ -2656,6 +2656,7 @@ function makeRadiance(T,source){
       float t=(float(j)+push)/6.;t*=t;t=max(t,.02);
       vec2 uv=v+sgn*dir*reach*t;
       if(any(greaterThan(abs(uv-.5),vec2(.5))))break;
+      if(groundRecv&&texture2D(paint,uv).a<.5)continue;   // the grass is jagged blade geometry: it never occludes other grass, only real objects do
       vec3 q=pointAt(uv)-p;float len=length(q);
       float c=dot(q,V)/max(len,1e-4);
       c=mix(c,-1.,smoothstep(radius*.55,radius,len));
@@ -2672,7 +2673,9 @@ function makeRadiance(T,source){
   }
   vec4 indirect(vec3 p){
    vec3 dx=dFdx(p),dy=dFdy(p),n=normalize(cross(dx,dy)+vec3(0.,0.,1e-8));
-   float occlusion=gtao(p,n);
+   bool ground=texture2D(paint,v).a<.5;
+   if(ground)n=normalize(transpose(mat3(eyeWorld))*vec3(0.,1.,0.));   // grass: the smooth ground normal, not the blade-by-blade one
+   float occlusion=gtao(p,n,ground);
    vec3 wp=(eyeWorld*vec4(p,1.)).xyz;
    vec3 light=gather(wp,mat3(eyeWorld)*n);
    return vec4(light*.91,occlusion);
@@ -2817,8 +2820,8 @@ function createInk(T,renderer,night){
    if(bounce&&center<72.){
     vec4 light=filtered(center);
     float weight=1.-smoothstep(38.,72.,center);
-    // GTAO occlusion (radiance.js). The painted grass is jagged geometry, so its occlusion is thresholded and weaker (only real contact darkens it).
-    float occ=mix(light.a,.7*smoothstep(.15,.6,light.a),meadowMask);
+    // GTAO occlusion (radiance.js). On grass only real objects (characters, rocks, cliffs) occlude, see radiance.js.
+    float occ=light.a*mix(1.,.8,meadowMask);
     color*=1.-min(.6,.85*occ)*weight;
     color+=light.rgb*(.17+.39*color)*weight*(1.-meadowMask);
     if(aoDebug>.5)color=vec3(1.-min(.6,.85*occ)/.6);   // debug: toroGpu.ao(true) shows the occlusion as grey (white = open)
