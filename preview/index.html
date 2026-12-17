@@ -9348,9 +9348,9 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    if(depth<0.)discard;
    vec3 eye=normalize(cameraPosition-P);
    float n1=noise(p*.8+time*vec2(.2,-.35)),n2=noise(p*2.3-time*vec2(.3,.1));
-   float near=1.-smoothstep(30.,260.,distance(cameraPosition,P));
+   float closeness=1.-smoothstep(30.,260.,distance(cameraPosition,P));
    vec2 cg=chop(p,time);
-   vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*near));
+   vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*closeness));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
    vec3 water=vec3(.0008,.0015,.003)+vec3(.002,.007,.014)*smoothstep(-.2,1.,waveCrest);
@@ -9372,10 +9372,10 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    vec2 cq=p*vec2(.05,.085)+vec2(0.,-time*.2)+vec2(sin(time*.05),0.);
    float clump=noise(cq)*.5+noise(cq*2.3+4.)*.3+noise(cq*5.1+9.)*.2;
    float v=clump+.3*waveCrest+.08*(n1-.5);
-   float patch=smoothstep(.73,.9,v);
+   float whitecap=smoothstep(.73,.9,v);
    float wisp=noise(p*vec2(.9,.55)+vec2(0.,-time*.35)+clump*3.)*.6+texture2D(foamTex,p*.13+vec2(0.,-time*.04)).g*.4;
-   float patchFoam=clamp(patch*(.45+.75*wisp),0.,1.);
-   vec3 patchCol=mix(vec3(.5,.56,.64),vec3(.94,.96,.98),smoothstep(.25,.85,wisp*patch+.35));
+   float patchFoam=clamp(whitecap*(.45+.75*wisp),0.,1.);
+   vec3 patchCol=mix(vec3(.5,.56,.64),vec3(.94,.96,.98),smoothstep(.25,.85,wisp*whitecap+.35));
    color=mix(color,patchCol,patchFoam);
    float opacity=1.-exp(-depth*2.6);
    foam=max(foam,patchFoam);
