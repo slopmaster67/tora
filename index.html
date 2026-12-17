@@ -6391,7 +6391,7 @@ $('#join').onclick=()=>{
    // Someone joined or left while this player is in the Studio: the round they get after Done (sync) is the current one.
    if(currentPage==='editor')return
    // A lobby rebuild (someone joined or left) leaves the room menu open, so copying the invite or reading the roster isn't interrupted.
-   const keepMenu=warm&&currentPage==='rooms'&&!msg.resume
+   const keepMenu=warm&&playing&&currentPage==='rooms'&&!msg.resume // only for a rebuild of a lobby already running: the first start closes the menu so you land in the free roam
    stateSeq=-1;resetArena(msg.order);if(!keepMenu)panel('');step(.001);chooseGear();render()
    // The lobby round is a free roam; Esc opens the room panel (host starts the match there, anyone can edit their Toro).
    if(!keepMenu&&(!msg.resume||!warm))hint(warm?'Lobby: roam freely · Esc opens the room menu (invite link, Edit Toro, Start match)':'Click to lock mouse · F to steal fruit · First to 3 wins',warm?9000:6500)
