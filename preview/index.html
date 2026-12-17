@@ -9380,7 +9380,7 @@ window.toroPauseShoreDebug={
 
 // Pixel-warp transition for the Esc pause place. Drop-in for the screen shader in limbo.js: same uniforms (world, shore, p, time, res, centre).
 // p runs 0 -> 1 on the way in (1 -> 0 on the way out). The frozen frame is dragged into the new pose by static noise:
-//   0 .. .45   the picture only darkens and drains of colour (the world is slowing to a stop, see tvTimeScale)
+//   .1 .. .5   the picture only darkens and drains of colour (the world is slowing to a stop, see tvTimeScale)
 //   .25 .. .85 blocks of static noise (changing 20x a second, two sizes) push the pixels of the old frame around and pull them toward the Toro; the blocks
 //              grow while red, green and blue are pushed by different amounts (rainbow fringes); coloured static bands tear through
 //   .5 .. .95  the new pose's pixels stream in along the same noise (nearest the Toro first), the blocks shrink back to sharp and the push dies away
@@ -9402,7 +9402,7 @@ vec3 pic(sampler2D tex,vec2 uv,float block,float f,float amount,float toward,flo
 }
 void main(){
  vec2 uv=vUv;
- float dark=pow(smoothstep(0.,.45,p),1.3)*(1.-.8*smoothstep(.45,.72,p));            // slow and dark, deepest just before it breaks, then it comes back in colour
+ float dark=pow(smoothstep(.1,.52,p),1.8)*(1.-.8*smoothstep(.5,.72,p));            // slow and dark, deepest just before it breaks, then it comes back in colour
  float k=smoothstep(.25,.68,p)*(1.-smoothstep(.72,.97,p));                              // how hard the noise pushes: builds, then dies as the pose settles
  float f=floor(time*20.);
  float block=max(1.,mix(2.,78.,pow(smoothstep(.28,.74,p),1.5))*(1.-smoothstep(.7,.96,p)));
