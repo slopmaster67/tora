@@ -10161,10 +10161,11 @@ function limboText(p,age){
  const reveal=s=>[...s].map((ch,k)=>ch===' '||age>.06+k*.016?ch:LIMBO_GLYPHS[(Math.random()*LIMBO_GLYPHS.length)|0]).join('')
  const typing=limbo.typing===p,subText=typing?'':p.subFn?p.subFn():p.sub
  const title=reveal(p.title),sub=subText?reveal(subText):'',mine=p.weapon!==undefined&&p.weapon===limbo.current
- const wkey=p.kind==='switch'?p.get():p.kind==='slider'?p.get().toFixed(3):p.kind==='field'?(typing?limbo.field.value+((limbo.real*2|0)%2?'|':''):p.get()):''
+ const wkey=p.kind==='switch'?p.get()+'/'+(p.dragK||0).toFixed(2):p.kind==='slider'?p.get().toFixed(3)+'/'+(p.dragK||0).toFixed(2):p.kind==='field'?(typing?limbo.field.value+((limbo.real*2|0)%2?'|':''):p.get()):''
  const key=title+'|'+sub+'|'+mine+'|'+wkey;if(key===p.drawn)return;p.drawn=key
  const {ctx,cv}=p;ctx.clearRect(0,0,cv.width,cv.height)
- const H=cv.height,big=p.big||Math.round(H*(subText?.38:.5)),pad=H*.3,ty=subText?H*.36:H*.52
+ // A control row (switch, slider, field) has its name small on top and the control under it, the full width.
+ const ctl=!!p.kind,H=cv.height,big=ctl?Math.round(p.big*.76):p.big||Math.round(H*(subText?.38:.5)),pad=ctl?cv.width*.06-big*.2:H*.3,ty=ctl?H*.2:subText?H*.36:H*.52
  // Icon in the box's colour, left of the title.
  const ic=big*.78,ix=pad,iy=ty-ic/2,acc=limboHex(p.accent)
  ctx.save();ctx.fillStyle=ctx.strokeStyle=acc;ctx.shadowColor=acc;ctx.shadowBlur=big*.3;ctx.lineWidth=max(2,big*.09)
@@ -10181,41 +10182,55 @@ function limboText(p,age){
  ctx.fillText(title,tx,ty)
  const sc=p.subCtx;sc.clearRect(0,0,cv.width,cv.height)
  if(subText){sc.textBaseline='middle';sc.fillStyle=text;sc.globalAlpha=.85;sc.font='400 '+Math.round(big*.62)+'px '+LIMBO_FONT;sc.letterSpacing='0px';sc.fillText(sub,tx,H*.73);sc.globalAlpha=1}
- if(p.kind)limboWidget(p,ctx,cv.width,H,big,typing)
+ if(p.kind)limboWidget(p,ctx,cv.width,H,p.big,typing)
  p.tex.needsUpdate=p.subTex.needsUpdate=true
 }
-// Controls drawn in the right part of a row (x from LIMBO_W0 to LIMBO_W1 of the row's width), in the box style: thin
-// white lines, the box colour for what is on.
-// switch: the options side by side; the one that's on is filled in the box colour with a glow and dark Black text, the
-//   others stay readable but dim (thin outline, grey Regular text), so off is clearly off.
-// slider: a thin track, the filled part in the box colour, a small square knob, the value to the right.
+// Controls, drawn under the row's name across the row (x from LIMBO_W0 to LIMBO_W1 of its width), in the box style:
+// thin white lines, the box colour for what is on.
+// switch (two choices): two halves; the one that's on is filled in the box colour with a glow and dark Black text, the
+//   other stays readable but dim (grey Regular text), so off is clearly off.
+// slider (a number, or three or more choices as stops on the line): a thin line, filled in the box colour up to the value.
+//   At rest the value sits in a small box in the middle of the line, ---[ 60 ]---. While dragging, a knob shows on the
+//   line and the value box rides under it, following; on letting go it slides back into the middle. The row is tall
+//   enough for the box under the line, so it never covers another box.
 // field: a dark text well with what you type and a blinking bar (the box's rim goes blue while typing).
-const LIMBO_W0=.47,LIMBO_W1=.95
+const LIMBO_W0=.06,LIMBO_W1=.94
+const limboSteps=p=>p.kind==='switch'&&p.opts.length>2   // three or more choices: a slider with stops
 function limboWidget(p,ctx,W,H,big,typing){
- const x0=W*(p.w0??LIMBO_W0),x1=W*LIMBO_W1,cy=H*.5,acc=limboHex(p.accent),white=limboHex(LIMBO_COL.text)
+ const x0=W*LIMBO_W0,x1=W*LIMBO_W1,cy=H*.52,acc=limboHex(p.accent),white=limboHex(LIMBO_COL.text),dim='rgba(227,232,232,.42)'
  ctx.save();ctx.shadowBlur=0;ctx.textBaseline='middle';ctx.textAlign='center';ctx.letterSpacing='0px'
- if(p.kind==='switch'){
-  const n=p.opts.length,on=p.get(),h=H*.56,w=(x1-x0)/n,y=cy-h/2
+ if(p.kind==='switch'&&!limboSteps(p)){
+  const on=p.get(),h=H*.3,w=(x1-x0)/2,y=cy-h/2
   ctx.strokeStyle='rgba(227,232,232,.45)';ctx.lineWidth=3;ctx.strokeRect(x0,y,x1-x0,h)
   p.opts.forEach((o,k)=>{
    const x=x0+k*w
    if(k===on){ctx.shadowColor=acc;ctx.shadowBlur=big*.5;ctx.fillStyle=acc;ctx.fillRect(x+6,y+6,w-12,h-12);ctx.shadowBlur=0
-    ctx.fillStyle='#0b0c0c';ctx.font='900 '+Math.round(big*.62)+'px '+LIMBO_FONT}
-   else{ctx.fillStyle='rgba(227,232,232,.42)';ctx.font='400 '+Math.round(big*.56)+'px '+LIMBO_FONT}
+    ctx.fillStyle='#0b0c0c';ctx.font='900 '+Math.round(big*.6)+'px '+LIMBO_FONT}
+   else{ctx.fillStyle=dim;ctx.font='400 '+Math.round(big*.55)+'px '+LIMBO_FONT}
    ctx.fillText(o.toUpperCase(),x+w/2,cy+2)
   })
- }else if(p.kind==='slider'){
-  const v=p.get(),tx0=x0,tx1=x1-big*1.6,x=tx0+(tx1-tx0)*v,th=6
-  ctx.fillStyle='rgba(227,232,232,.35)';ctx.fillRect(tx0,cy-th/2,tx1-tx0,th)
-  ctx.shadowColor=acc;ctx.shadowBlur=big*.35;ctx.fillStyle=acc;ctx.fillRect(tx0,cy-th/2,x-tx0,th)
-  const k=big*.42;ctx.fillStyle=white;ctx.fillRect(x-k/2,cy-k/2,k,k);ctx.shadowBlur=0
-  ctx.fillStyle=white;ctx.font='400 '+Math.round(big*.56)+'px '+LIMBO_FONT;ctx.textAlign='right';ctx.fillText(p.fmt(v),x1,cy+2)
+ }else if(p.kind==='slider'||limboSteps(p)){
+  const steps=limboSteps(p),n=steps?p.opts.length:0,v=steps?p.get()/(n-1):p.get(),label=steps?p.opts[p.get()]:p.fmt(v)
+  const x=x0+(x1-x0)*v,th=4,k=ease(p.dragK||0)
+  ctx.font='400 '+Math.round(big*.55)+'px '+LIMBO_FONT
+  const bw=ctx.measureText(label).width+big*.6,bh=big*.85
+  // the value box: from the middle of the line (at rest) to under the knob (dragging)
+  const bx=(x0+x1)/2+(min(x1-bw/2,max(x0+bw/2,x))-(x0+x1)/2)*k,by=cy+(H*.8-cy)*k
+  const gap=(1-k)*(bw/2+big*.25),mid=(x0+x1)/2
+  const seg=(a,b,col,glow)=>{if(b<=a)return;ctx.shadowColor=acc;ctx.shadowBlur=glow?big*.3:0;ctx.fillStyle=col;ctx.fillRect(a,cy-th/2,b-a,th);ctx.shadowBlur=0}
+  // the line, broken round the box at rest; filled in the box colour up to the value
+  for(const [a,b] of [[x0,mid-gap],[mid+gap,x1]]){seg(a,b,'rgba(227,232,232,.35)',false);seg(a,min(b,x),acc,true)}
+  if(steps)for(let s=0;s<n;s++){const sx=x0+(x1-x0)*s/(n-1);if(abs(sx-mid)<gap)continue;ctx.fillStyle=s/(n-1)<=v?acc:white;ctx.fillRect(sx-3,cy-big*.18,6,big*.36)}
+  if(k>.02){const q=big*.38*k;ctx.fillStyle=white;ctx.fillRect(x-q/2,cy-q/2,q,q)}
+  ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(bx-bw/2,by-bh/2,bw,bh)
+  ctx.strokeStyle=k>.5?acc:'rgba(227,232,232,.7)';ctx.lineWidth=3;ctx.strokeRect(bx-bw/2,by-bh/2,bw,bh)
+  ctx.fillStyle=white;ctx.fillText(label,bx,by+2)
  }else if(p.kind==='field'){
-  const h=H*.56,y=cy-h/2
+  const h=H*.34,y=cy-h/2
   ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(x0,y,x1-x0,h)
   ctx.strokeStyle=typing?acc:'rgba(227,232,232,.45)';ctx.lineWidth=typing?4:3;ctx.strokeRect(x0,y,x1-x0,h)
   const s=typing?limbo.field.value:p.get()
-  ctx.textAlign='left';ctx.fillStyle=typing||s?white:'rgba(227,232,232,.4)';ctx.font='400 '+Math.round(big*.6)+'px '+LIMBO_FONT
+  ctx.textAlign='left';ctx.fillStyle=typing||s?white:dim;ctx.font='400 '+Math.round(big*.6)+'px '+LIMBO_FONT
   const shown=s||(typing?'':p.hint||''),tw=ctx.measureText(shown).width
   ctx.fillText(shown,x0+big*.35,cy+2)
   if(typing&&(limbo.real*2|0)%2===0){ctx.fillStyle=acc;ctx.fillRect(x0+big*.35+tw+4,y+h*.2,5,h*.6)}
@@ -10239,7 +10254,9 @@ function limboMenuBuild(){
   cat('Settings','picture, sound, stats','settings'),
   limboPanel('RESUME','',1.05,.3,{icon:'play',accent:LIMBO_COL.green,col:true,subFn:()=>limbo.live?'back to the game':'back to the island',click:limboExit})
  ]
- const row=(title,opts)=>limboPanel(title,opts.sub||'',.9,opts.h||.2,{row:true,big:58,accent:LIMBO_COL.cyan,...opts})
+ // Row heights: a plain row .2; a control row has its name on top and the control under it (a slider also has room under
+ // its line for the value box while dragging).
+ const row=(title,opts)=>limboPanel(title,opts.sub||'',.9,opts.h||(opts.kind==='slider'||opts.kind==='switch'&&opts.opts.length>2?.31:opts.kind?.25:.2),{row:true,big:58,accent:LIMBO_COL.cyan,...opts})
  // A switch over a page button or select: which option is on, and choosing one presses it until it shows that option.
  const onOff=(get,set)=>({kind:'switch',opts:['Off','On'],get:()=>get()?1:0,set:k=>{if((get()?1:0)!==k)set()}})
  limbo.rows={
@@ -10269,7 +10286,7 @@ function limboMenuBuild(){
    row('Code',{kind:'field',hint:'type a code',get:()=>'',liveHide:true,done:v=>{$('#codeBox').value=v;$('#codeBox').onkeydown({key:'Enter',stopPropagation(){}})}})
   ],
   map:[
-   row('Sky',{h:.34,big:72,w0:.36,kind:'switch',opts:['Day','Night'],get:()=>nightGoal?1:0,set:k=>{if((nightGoal?1:0)!==k)$('#timeOfDay').click()}}),
+   row('Sky',{h:.36,big:80,kind:'switch',opts:['Day','Night'],get:()=>nightGoal?1:0,set:k=>{if((nightGoal?1:0)!==k)$('#timeOfDay').click()}}),
    row('Reset island',{sub:'start the island over',click:go(()=>$('#reset').click())})
   ],
   settings:[
@@ -10286,22 +10303,30 @@ function limboMenuBuild(){
 }
 const limboAll=()=>[...limbo.panels,...Object.values(limbo.rows||{}).flat()]
 const limboShows=p=>!(limbo.live?p.liveHide:p.liveOnly)&&(p.showIf?.()??true)
-// Pressing a control row: a switch takes the option under the pointer (or the next one when pressed off the options), a
-// slider starts a drag, a field starts typing, anything else runs its click.
+// Pressing a control row: a two-way switch takes the half under the pointer (or flips when pressed off it), a slider
+// (or a row of stops) jumps there and starts a drag, a field starts typing, anything else runs its click.
 function limboPress(p,u){
- if(p.kind==='switch'){const n=p.opts.length,w0=p.w0??LIMBO_W0,w=(u-w0)/(LIMBO_W1-w0);p.set(w>=0&&w<=1?min(n-1,w*n|0):(p.get()+1)%n);p.drawn=''}
- else if(p.kind==='slider'){limbo.drag=p;limboDrag()}
+ const w=(u-LIMBO_W0)/(LIMBO_W1-LIMBO_W0)
+ if(p.kind==='switch'&&!limboSteps(p)){p.set(w>=0&&w<=1?min(1,w*2|0):1-p.get());p.drawn=''}
+ else if(p.kind==='slider'||limboSteps(p)){limbo.drag=p;limboDrag()}
  else if(p.kind==='field')limboType(p)
  else p.click?.(p)
 }
-// Slider drag: where the pointer ray meets the row's plane, across the track.
+// Slider drag: where the pointer ray meets the row's plane, across the line (snapped to a stop for choices).
+// Where the pointer is across a row, 0..1, measured on the letters' sheet (the controls are drawn there; it stands out
+// in front of the box when pointed at, so measuring on the box would miss them seen from the side). null = no hit.
+function limboU(p){
+ limbo.ray.setFromCamera(limbo.mouse,limbo.live?camera:limbo.cam)
+ const n=new V(0,0,1).applyQuaternion(p.text.getWorldQuaternion(new T.Quaternion)),o=p.text.getWorldPosition(new V)
+ const hit=limbo.ray.ray.intersectPlane(new T.Plane().setFromNormalAndCoplanarPoint(n,o),new V)
+ return hit?p.text.worldToLocal(hit).x/p.w+.5:null
+}
 function limboDrag(){
  const p=limbo.drag;if(!p)return
- limbo.ray.setFromCamera(limbo.mouse,limbo.live?camera:limbo.cam)
- const n=new V(0,0,1).applyQuaternion(p.box.getWorldQuaternion(new T.Quaternion)),o=p.box.getWorldPosition(new V)
- const hit=limbo.ray.ray.intersectPlane(new T.Plane().setFromNormalAndCoplanarPoint(n,o),new V);if(!hit)return
- const u=p.box.worldToLocal(hit).x/p.w+.5,W=1024,big=p.big,t0=LIMBO_W0,t1=LIMBO_W1-big*1.6/W
- p.set(max(0,min(1,(u-t0)/(t1-t0))));p.drawn=''
+ const u=limboU(p);if(u==null)return
+ const v=max(0,min(1,(u-LIMBO_W0)/(LIMBO_W1-LIMBO_W0)))
+ if(limboSteps(p)){const k=Math.round(v*(p.opts.length-1));if(k!==p.get())p.set(k)}else p.set(v)
+ p.drawn=''
 }
 addEventListener('pointerup',()=>{limbo.drag=null})
 // Typing in the row itself: the keys go to a hidden text input (so every keyboard and paste works), the row draws what is
@@ -10380,8 +10405,10 @@ function limboMenuPlace(){
  limbo.panels.filter(p=>p.col&&limboShows(p)).forEach((p,k,all)=>{const s=at(-.95,.62-k*.28-(k===all.length-1?.04:0),.1,.2);home.set(p,s);col.push([p,s])})
  lift(col);lift([[limbo.panels[0],home.get(limbo.panels[0])]])
  for(const [key,rows] of Object.entries(limbo.rows)){
-  const w=key==='weapon',items=rows.map((p,k)=>[p,w?at(2.4,.85-k*.22,.2,-.3):at(-2.15,.62-(p.slot??k)*.25,.2,.3)])
-  const opener=limbo.panels.find(p=>p.opens===key),head=w?at(2.4,1.18,.2,-.3):at(-2.15,.95,.2,.3)
+  // Rows stack by their own heights with a small gap (control rows are taller), in the order they were opened in.
+  const tops=[];let y=.73;for(const p of [...rows].sort((a,b)=>(a.slot??99)-(b.slot??99))){tops[rows.indexOf(p)]=y-p.h/2;if(p.slot!==undefined&&limboShows(p))y-=p.h+.04}
+  const w=key==='weapon',items=rows.map((p,k)=>[p,w?at(2.4,(limbo.live?.6:.85)-k*(limbo.live?.19:.22),.2,-.3):at(-2.15,tops[k],.2,.3)])
+  const opener=limbo.panels.find(p=>p.opens===key),head=w?at(2.4,limbo.live?.88:1.18,.2,-.3):at(-2.15,.95,.2,.3)
   lift([...items.filter(([p])=>p.mesh.visible),[opener,head]])
   for(const [p,s] of items)home.set(p,s)
   if(opener)page.set(opener,head)
@@ -10421,7 +10448,7 @@ function limboMenuFrame(){
  if(limbo.state==='meadow'||limbo.live&&!limbo.liveClosing){
   limbo.ray.setFromCamera(limbo.mouse,limbo.live?camera:limbo.cam)
   const hit=limbo.ray.intersectObjects(all.filter(p=>p.mesh.visible&&!p.closing&&!(p.dim>.5)&&!(p.tk>.5)).map(p=>p.box),false)[0]
-  hover=hit?hit.object.userData.panel:null;limbo.hoverU=hit?.uv?.x??.5
+  hover=hit?hit.object.userData.panel:null;limbo.hoverU=hover?.kind?limboU(hover)??.5:hit?.uv?.x??.5   // controls: measured where they are drawn (the letters' sheet), not on the box behind
  }
  if(hover!==limbo.hover&&hover)pauseSoundHover()
  limbo.hover=hover;canvas.style.cursor=hover?'pointer':''
@@ -10434,6 +10461,7 @@ function limboMenuFrame(){
   u.openX.value=ox;u.openY.value=oy;u.time.value=now
   // Jolt: a stiff spring with a little overshoot towards 1 while pointed at, 0 otherwise (drives box back, text out).
   p.hover+=((p===hover?1:0)-p.hover)*.35
+  if(p.kind)p.dragK=(p.dragK||0)+((limbo.drag===p?1:0)-(p.dragK||0))*(1-exp(-dt*14))   // the value box: under the knob while dragging, back to the middle after
   p.joltV+=((p===hover?1:0)-p.jolt)*900*dt-p.joltV*34*dt;p.jolt+=p.joltV*dt
   // Press: the box is pushed back a further half slice and comes forward again (50 ms in, 250 ms out).
   const pa=now-p.press,pr=pa<.05?ease(pa/.05):pa<.3?1-ease((pa-.05)/.25):0
@@ -10468,7 +10496,7 @@ function limboOutlineSet(objs){
  const key=objs.map(o=>o.uuid).join()
  if(key===limbo.outlinedKey)return
  for(const o of limbo.outlined||[])o.traverse(c=>c.layers.disable(LIMBO_OUTLINE_LAYER))
- for(const o of objs)o.traverse(c=>c.layers.enable(LIMBO_OUTLINE_LAYER))
+ for(const o of objs)o.traverse(c=>{if(!c.userData.flash)c.layers.enable(LIMBO_OUTLINE_LAYER)})
  limbo.outlined=objs;limbo.outlinedKey=key
 }
 // Re-tag after the held weapon changes (new meshes under the hand).
@@ -10522,7 +10550,7 @@ function limboHold(i,flash){
   const fig=limbo.figure,hw=hand.getWorldPosition(new V),out=hw.clone().sub(fig.getWorldPosition(new V)).setY(0)
   if(out.lengthSq()<1e-4)out.set(1,0,0)
   const toCam=limbo.menuView.pos.clone().sub(limbo.menuView.centre).setY(0).normalize()
-  const dir=out.normalize().multiplyScalar(cos(60*PI/180)).add(new V(0,sin(60*PI/180),0)).addScaledVector(toCam,.25).normalize()
+  const dir=out.normalize().multiplyScalar(cos(60*PI/180)).add(new V(0,sin(60*PI/180),0)).addScaledVector(toCam,.1).normalize()
   toy.quaternion.copy(hand.getWorldQuaternion(new T.Quaternion).invert().multiply(new T.Quaternion().setFromUnitVectors(new V(0,1,0),dir)))
   limbo.held.push(toy)
   if(flash)toy.userData.shell=limboShell(toy)
@@ -10530,7 +10558,11 @@ function limboHold(i,flash){
  limboOutlineRefresh()
 }
 function limboShell(toy){
- const shell=toy.clone(true);shell.traverse(o=>{if(o.isMesh)o.material=limbo.white.clone()});shell.scale.setScalar(1.03);toy.add(shell);return shell
+ // A white copy laid exactly over the weapon (the copy would otherwise carry the weapon's own hold angle a second time),
+ // left out of the outline (it fades to nothing; an outline round it would outline nothing).
+ const shell=toy.clone(true);shell.position.set(0,0,0);shell.quaternion.identity();shell.scale.setScalar(1.03)
+ shell.traverse(o=>{o.userData.flash=true;o.layers.disable(LIMBO_OUTLINE_LAYER);if(o.isMesh)o.material=limbo.white.clone()})
+ toy.add(shell);return shell
 }
 // ---------- flow ----------
 function limboEnter(){
@@ -10579,7 +10611,7 @@ function liveMenuView(){
  const right=new V().subVectors(pos,toro).cross(new V(0,1,0)).normalize().negate()
  // The game camera can't move here, so room is made for an open list: the menu slides right for the lists on the left,
  // and shrinks a little towards its middle for the weapon list (sliding would put the WEAPON box over the Toro).
- const e=x=>limbo[x]=(limbo[x]??want[x])+(want[x]-(limbo[x]??want[x]))*.12,want={liveShift:limbo.open&&limbo.open!=='weapon'?.75:-.38,liveSize:limbo.open==='weapon'?.82:1}
+ const e=x=>limbo[x]=(limbo[x]??want[x])+(want[x]-(limbo[x]??want[x]))*.12,want={liveShift:limbo.open&&limbo.open!=='weapon'?.75:-.38,liveSize:limbo.open==='weapon'?.7:1}
  e('liveShift');e('liveSize')
  limbo.menuView={centre:toro.addScaledVector(right,limbo.liveShift*s*limbo.liveSize),s:s*limbo.liveSize,pos}   // shrinks round the Toro
 }
