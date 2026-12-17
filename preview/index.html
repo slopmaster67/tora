@@ -8216,7 +8216,7 @@ function cartSound(c,speed,gas,lateral,grounded){
  const skid=grounded?Math.min(1,Math.max(0,(Math.abs(lateral)-3.5)/6)+(cart.keys.Space&&Math.abs(speed)>6?.6:0)):0
  k.sk.gain.setTargetAtTime(enabled?skid*.08:0,n,.05);k.bp.frequency.setTargetAtTime(1100+700*s,n,.1)
 }
-function cartTrickReset(){cart.trick={air:0,flying:false,pitch:0,roll:0,yaw:0,chain:0,lastLand:-99,score:0,best:0,text:'',textAt:-99,clock:0,landed:[]}}
+function cartTrickReset(){try{cart.bestScore=+localStorage.toraCartBest||0}catch{cart.bestScore=0};cart.trick={air:0,flying:false,pitch:0,roll:0,yaw:0,chain:0,lastLand:-99,score:0,best:0,text:'',textAt:-99,clock:0,landed:[]}}
 function cartHud(on){
  let el=document.getElementById('cartHud')
  if(!on){el?.remove();return}
@@ -8226,7 +8226,7 @@ function cartHud(on){
 function cartTrickDraw(){
  const k=cart.trick;if(!cart.hud||!k)return
  const fresh=k.clock-k.textAt<2.6
- cart.hud.textContent='SCORE '+k.score+(k.chain>1?'   x'+(1+(k.chain-1)*TRICKS.chainBonus).toFixed(1)+' CHAIN':'')+(k.flying?'\nAIR '+k.air.toFixed(1)+'s':'')+(fresh?'\n'+k.text:'')
+ cart.hud.textContent='SCORE '+k.score+(k.chain>1?'   x'+(1+(k.chain-1)*TRICKS.chainBonus).toFixed(1)+' CHAIN':'')+(k.flying?'\nAIR '+k.air.toFixed(1)+'s':'')+(fresh?'\n'+k.text:'')+'\nBEST '+(cart.bestScore|0)
 }
 // Called every physics step. Air rotation is added up around the car's own axes while no wheel touches the ground.
 function cartTricks(dt){
@@ -8272,6 +8272,7 @@ function cartTricks(dt){
     k.chain=k.clock-k.lastLand<=TRICKS.chainWindow+landed?k.chain+1:1
     const mult=1+(k.chain-1)*TRICKS.chainBonus;pts=Math.round(pts*mult)
     k.score+=pts;k.best=Math.max(k.best,pts);k.lastLand=k.clock
+    if(k.score>(cart.bestScore|0)){cart.bestScore=k.score;try{localStorage.toraCartBest=k.score}catch{}}
     k.text=(names.length?names.join(' + ')+'  ':'AIR  ')+'+'+pts;k.textAt=k.clock
     k.landed.push({air:+landed.toFixed(2),pitch:+k.pitch.toFixed(2),roll:+k.roll.toFixed(2),yaw:+k.yaw.toFixed(2),pts,names:names.join(' + ')})
    }
