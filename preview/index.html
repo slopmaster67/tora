@@ -8239,7 +8239,7 @@ function crateChipStep(dt){
   if(!c.rest){
    c.v.y-=24*dt;c.p.addScaledVector(c.v,dt)
    const wl=c.w.length();if(wl>1e-3){tmp.q.setFromAxisAngle(tmp.a.copy(c.w).divideScalar(wl),wl*dt);c.q.premultiply(tmp.q)}
-   const fl=ground(c.p.x,c.p.z)+.02
+   const fl=aiGround(c.p.x,c.p.z)+.02
    if(c.p.y<fl){c.p.y=fl;c.v.y*=-.3;c.v.x*=.6;c.v.z*=.6;c.w.multiplyScalar(.5);if(Math.abs(c.v.y)<1){c.rest=true;c.v.set(0,0,0);c.w.set(0,0,0)}}
   }
   const fade=c.life-c.age<.4?(c.life-c.age)/.4:1
@@ -8436,7 +8436,7 @@ function crateConfettiStep(dt){
   const p=C.p[i];if(!p.on)continue
   p.age+=dt;any=true
   if(p.age>=p.life){p.on=false;d.position.set(0,-99,0);d.scale.setScalar(0);d.updateMatrix();C.mesh.setMatrixAt(i,d.matrix);continue}
-  const floor=ground(p.pos.x,p.pos.z)+.015
+  const floor=aiGround(p.pos.x,p.pos.z)+.015
   if(p.pos.y>floor+.001||p.vel.y>0){
    p.vel.y=Math.max(p.vel.y-14*dt,-1.5)
    const drag=Math.exp(-(p.vel.y<0?2.2:.6)*dt);p.vel.x*=drag;p.vel.z*=drag
@@ -8459,14 +8459,19 @@ function crateBitsStep(dt){
   if(!b.rest){
    b.v.y-=24*dt;o.position.addScaledVector(b.v,dt)
    const wl=b.w.length();if(wl>1e-3){q.setFromAxisAngle(a.copy(b.w).divideScalar(wl),wl*dt);o.quaternion.premultiply(q)}
-   const fl=ground(o.position.x,o.position.z)+b.half
+   const fl=aiGround(o.position.x,o.position.z)+b.half
    if(o.position.y<fl){o.position.y=fl;b.v.y*=-.32;b.v.x*=.65;b.v.z*=.65;b.w.multiplyScalar(.55);if(Math.abs(b.v.y)<1.1){b.v.set(0,0,0);b.w.set(0,0,0);b.rest=true}}
   }
   o.scale.setScalar(b.life-b.age<.5?(b.life-b.age)*2:1)
  }
 }
+// Measured (F3 panel, first bursts after load): step() went 0.4 -> ~75 ms/frame with render flat at 4 ms. Cause: every particle called ground() (sim.platform, the
+// slow terrain lookup) inside every 5 ms physics step: ~800 lookups x up to 13 steps a frame, and the extra steps made the next frame longer still.
+// So: particles use the cached aiGround (practice.js), and they advance once per ~1/60 s of accumulated time instead of once per physics step.
+let crateFxAcc=0
 function crateFrame(dt){
- crateConfettiStep(dt);crateBitsStep(dt);crateChipStep(dt);crateGlowStep(dt)
+ crateFxAcc+=dt
+ if(crateFxAcc>=1/60){const fd=Math.min(crateFxAcc,.05);crateFxAcc=0;crateConfettiStep(fd);crateBitsStep(fd);crateChipStep(fd);crateGlowStep(fd)}
  if(!crate)return
  const C=crate,K=crateKit
  if(C.phase!=='open'){
