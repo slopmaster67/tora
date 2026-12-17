@@ -7843,9 +7843,11 @@ function cartImpact(c,dt,fwd){
    const w=b.angularVelocity,along=w.x*right.x+w.y*right.y+w.z*right.z,add=Math.min(accel*H.diveGain*dt,Math.max(0,H.diveMax-along))
    w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add
   }
-  if(drop>H.hitDrop&&accel>=H.hitAccel&&!cart.ejected){    // crash: the rear keeps going, the nose goes down
+  // A crash needs the car's body touching something side-on (a wall or another solid), not a ramp edge or the floor: contact normal mostly horizontal.
+  const wall=cart.world.contacts.some(q=>(q.bi===b||q.bj===b)&&Math.abs(q.ni.y)<.5)
+  if(drop>H.hitDrop&&accel>=H.hitAccel&&wall&&!cart.ejected){    // crash: the rear keeps going, the nose goes down
    const w=b.angularVelocity,add=Math.min(drop*H.flipGain,9)
-   w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add;cart.lastCrash={drop:+drop.toFixed(1),accel:Math.round(accel)}
+   w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add;cart.lastCrash={drop:+drop.toFixed(1),accel:Math.round(accel),at:[+b.position.x.toFixed(1),+b.position.y.toFixed(1),+b.position.z.toFixed(1)]}
    if(drop>=H.ejectDrop&&!cart.noToro)cartEject(c,pv)
   }
  }
