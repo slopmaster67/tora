@@ -7692,8 +7692,8 @@ function cartField(C){
   for(let i=0;i<10;i++)for(let j=0;j<2;j++){g.fillStyle=(i+j)%2?'#ffffff':'#1d1e24';g.fillRect(w/2-100+i*20,h-150+j*20,20,20)}
  })
  const slab=mesh(new T.PlaneGeometry(190,190),new T.MeshStandardMaterial({map:top,roughness:.9}),root,0,.01,0);slab.rotation.x=-PI/2;slab.receiveShadow=true
- shape(root,cube,mat(0x8d8f98),0,-3.1,0,194,6.2,194)
- shape(root,cube,mat(0xf2c230),0,-.35,0,194.6,.7,194.6)
+ shape(root,cube,mat(0x8d8f98),0,-3.25,0,194,6.2,194)   // tops sit 5 cm and 10 cm under the painted floor so they cannot flicker through it
+ shape(root,cube,mat(0xf2c230),0,-.55,0,194.6,.9,194.6)
  // Perimeter wall (solid) with colour blocks along its top, and a grandstand outside it.
  for(const [x,z,sx,sz] of [[0,-96,196,2],[0,96,196,2],[-96,0,2,196],[96,0,2,196]]){
   piece(x,2.4,z,sx,4.8,sz,0,0,0xdad6cc)
