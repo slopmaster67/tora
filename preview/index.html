@@ -9471,9 +9471,9 @@ function moshParams(p,out={}){
  out.edge=ss(.03,.2,p)*(1-.6*ss(.5,.75,p))
  out.ring=p>.02&&p<.34?p/.34*1.5:0
  out.cutStale=1.2*ss(.3,.42,p)                                    // from here no new picture reaches the rows below: the line sweeps up
- out.cutStretch=.55*ss(.4,.62,p)                                  // and the data runs out lower down: the stretch grows up from the bottom
+ out.cutStretch=.28*ss(.42,.62,p)                                  // and the data runs out lower down: the stretch grows up from the bottom
  out.cutKey=p>=.985?-.3:1-1.1*ss(.56,.9,p)                        // the keyframe (shore), top down
- out.gain=1.6
+ out.gain=1.0
  out.useKey=p>.45?1:0                                             // which picture's motion drags the old one
  return out
 }
@@ -9529,8 +9529,8 @@ function moshBuild(renderer){
   if(u>=1){b.t=-1;b.wait=25+Math.random()*45;return null}
   const ss=(a,c,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(c-a)));return t*t*(3-2*t)}
   const p=m.params
-  p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=2.2
-  p.cutStale=1.2*ss(0,.15,u)*b.cut/.5;p.cutStretch=b.cut*.7*ss(.1,.4,u);p.cutKey=u>.9?-.3:1-1.1*ss(.55,.9,u)
+  p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=1.2
+  p.cutStale=1.2*ss(0,.15,u)*b.cut/.5;p.cutStretch=b.cut*.35*ss(.1,.4,u);p.cutKey=u>.9?-.3:1-1.1*ss(.55,.9,u)
   return p
  }
  m.burstNow=()=>{m.burst.t=-1;m.burst.wait=0}
@@ -9713,9 +9713,9 @@ window.toroPauseSoundDebug={
  stop(){pauseSoundStop()}
 }
 
-// Pause place (Esc during solo island play). The world slows to a stop and darkens, then a pixel warp (tvglitch.js)
-// pushes the frozen frame into a quiet shore: dull blue sky, white sand, black water rolling in, mist (pauseshore.js;
-// a plain stand-in is used if it is missing).
+// Pause place (Esc during solo island play). The world slows to a stop and darkens, then a glitch transition (owned by
+// the helper session) carries the frozen frame into a quiet shore: dull blue sky, white sand, black water rolling in, mist
+// (pauseshore.js; a plain stand-in is used if it is missing).
 // Your Toro comes along frozen mid-motion at its height above the ground, seen from the same camera, then the camera
 // eases round to the menu view and the menu unfolds in 3D around it: see-through black boxes with a soft rim and faint
 // glowing, flickering text. Pointing at a box outlines the part of the Toro it changes (a screen-space outline of only the
@@ -9792,40 +9792,57 @@ for(const [url,weight,style] of [['data:font/ttf;base64,AAEAAAAQAQAABAAAR0RFRiBT
 const LIMBO_COL={green:0x29d635,red:0xd64329,yellow:0xe3ca27,cyan:0x27b7e3,dark:0x2d2e2e,text:0xe3e8e8}
 const limboHex=c=>'#'+c.toString(16).padStart(6,'0')
 const limboVert='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}'
-// One box: glass-like black (more see-through towards the bottom), a black edge that gets denser at the border, its text +
-// icon on a sheet floating a little in front of it, and a tiny black square at each corner, each on an invisible rod: three
-// sit behind the box at different depths, one in front, so the frame looks bolted to phantom sticks as the view moves.
-const LIMBO_BOLTS=[[-1,1,-.1],[1,1,-.05],[1,-1,-.16],[-1,-1,.06]],LIMBO_BOLT=.022
+// One box: glass-like black (more see-through towards the bottom) with a black edge, a thin stripe of its colour down the
+// left side, a faint highlight along the top and now and then a light sweep across the glass. Its text + icon float in
+// front of it, with two fainter copies of the letters stepping back (the letters' own parallax). At each corner a stack of
+// tiny black squares on depth slices (one in front, the box's own, three behind), like a file in a rack: the square on the
+// slice the box sits on is the darkest, the others fade with distance. Pointed at, the box jolts back a slice (the dark
+// square follows) and the text jolts out towards you, its copies spreading. Pressed, it squashes flat and dims.
+const LIMBO_SLICES=[.1,0,-.1,-.2,-.3],LIMBO_BOLT=.03,LIMBO_TEXT_Z=.045
 function limboPanel(title,sub,w,h,opts={}){
  const accent=opts.accent??LIMBO_COL.cyan
  const cv=document.createElement('canvas');cv.width=1024;cv.height=max(64,Math.round(1024*h/w))
  const tex=new T.CanvasTexture(cv);tex.premultiplyAlpha=true   // no dark fringe from the clear canvas pixels
  const box=new T.Mesh(new T.PlaneGeometry(w,h),new T.ShaderMaterial({transparent:true,depthWrite:false,premultipliedAlpha:true,fog:false,
-  uniforms:{openX:{value:0},openY:{value:0},hover:{value:0},size:{value:new T.Vector2(w,h)},accent:{value:new T.Color(accent)}},
+  uniforms:{openX:{value:0},openY:{value:0},fade:{value:1},time:{value:0},seed:{value:Math.random()*9},size:{value:new T.Vector2(w,h)},accent:{value:new T.Color(accent)}},
   vertexShader:limboVert,
-  fragmentShader:`varying vec2 vUv;uniform float openX,openY,hover;uniform vec2 size;uniform vec3 accent;
+  fragmentShader:`varying vec2 vUv;uniform float openX,openY,fade,time,seed;uniform vec2 size;uniform vec3 accent;
   void main(){
    vec2 c=abs(vUv-.5)*2.;
    if(c.x>openX||c.y>max(openY,.06))discard;
    vec2 e=(vec2(openX,max(openY,.06))-c)*size*.5;float d=min(e.x,e.y);
-   // Edge: black, denser towards the border (a soft fade in, then a thin solid line); it takes the box's colour only
-   // while pointed at. Fill: glass, .66 opaque at the top down to .3 at the bottom.
+   // Edge: black, denser towards the border. Fill: glass, .66 opaque at the top down to .3 at the bottom.
    float rim=min(1.,exp(-d/.02)*.5+(1.-smoothstep(.0035,.007,d))*.85);
    float fill=mix(.3,.66,smoothstep(0.,1.,vUv.y));
-   gl_FragColor=vec4(accent*rim*hover*.9,mix(fill,1.,rim));
+   float a=mix(fill,1.,rim);
+   vec3 col=vec3(0.);
+   // Colour stripe down the left side, just inside the edge.
+   float lx=vUv.x*size.x;float stripe=step(.012,lx)*step(lx,.02)*step(.12,vUv.y)*step(vUv.y,.88)*openY;
+   col=mix(col,accent,stripe);a=max(a,stripe*.95);
+   // Faint highlight just inside the top edge.
+   float ty=(1.-vUv.y)*size.y;float top=(1.-smoothstep(.0,.004,abs(ty-.011)))*.22*openY;
+   // A light sweep crossing the glass every ~6 s.
+   float sw=mod(time*.35+seed,2.2)-.6;float sweep=exp(-pow((vUv.x+vUv.y*.35-sw*1.6)/.05,2.))*.1;
+   col+=vec3(.89,.91,.91)*(top+sweep*(1.-rim));a=max(a,top);
+   gl_FragColor=vec4(col,a)*fade;
   }`}))
- const text=new T.Mesh(new T.PlaneGeometry(w,h),new T.ShaderMaterial({transparent:true,depthWrite:false,premultipliedAlpha:true,fog:false,
-  uniforms:{map:{value:tex},open:{value:0},flick:{value:1},hover:{value:0}},vertexShader:limboVert,
-  fragmentShader:`varying vec2 vUv;uniform sampler2D map;uniform float open,flick,hover;
-  void main(){vec4 t=texture2D(map,vUv)*open*flick*(.82+.18*hover);gl_FragColor=vec4(t.rgb,t.a);}`}))
- const group=new T.Group;group.add(box,text);box.renderOrder=10;text.renderOrder=12
- text.position.z=.045   // the text and icon float in front of the box
- const tabs=[],boltMat=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.92,depthWrite:false,fog:false})
- for(const [sx,sy,z] of LIMBO_BOLTS){
-  const bolt=new T.Mesh(new T.PlaneGeometry(LIMBO_BOLT,LIMBO_BOLT),boltMat)
-  bolt.position.set(sx*(w/2+LIMBO_BOLT*.9),sy*(h/2+LIMBO_BOLT*.9),z);bolt.renderOrder=z>0?13:9;group.add(bolt);tabs.push(bolt)
- }
- const p={mesh:group,box,text,tabs,cv,ctx:cv.getContext('2d'),tex,title,sub,w,h,accent,born:0,drawn:'',hover:0,...opts}
+ // The text sheet and two fainter copies behind it (same picture): the letters' parallax.
+ const textMat=mul=>new T.ShaderMaterial({transparent:true,depthWrite:false,premultipliedAlpha:true,fog:false,
+  uniforms:{map:{value:tex},open:{value:0},flick:{value:1},fade:{value:1},mul:{value:mul}},vertexShader:limboVert,
+  fragmentShader:`varying vec2 vUv;uniform sampler2D map;uniform float open,flick,fade,mul;
+  void main(){gl_FragColor=texture2D(map,vUv)*open*flick*fade*mul;}`})
+ const text=new T.Mesh(new T.PlaneGeometry(w,h),textMat(1))
+ const echoes=[.2,.08].map((m,k)=>{const e=new T.Mesh(text.geometry,textMat(m));e.renderOrder=11-k;return e})
+ const group=new T.Group;group.add(box,text,...echoes);box.renderOrder=10;text.renderOrder=12
+ text.position.z=LIMBO_TEXT_Z   // the text and icon float in front of the box
+ // Corner stacks: 4 corners x 5 slices, each square its own material (its own fade).
+ const tabs=[]
+ LIMBO_SLICES.forEach((z,k)=>{for(const [sx,sy] of [[-1,1],[1,1],[1,-1],[-1,-1]]){
+  const bolt=new T.Mesh(new T.PlaneGeometry(LIMBO_BOLT,LIMBO_BOLT),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.9,depthWrite:false,fog:false}))
+  bolt.position.set(sx*(w/2+LIMBO_BOLT*1.1),sy*(h/2+LIMBO_BOLT*1.1),z);bolt.renderOrder=z>0?13:9-k;bolt.userData.slice=k
+  group.add(bolt);tabs.push(bolt)
+ }})
+ const p={mesh:group,box,text,echoes,tabs,cv,ctx:cv.getContext('2d'),tex,title,sub,w,h,accent,born:0,drawn:'',hover:0,jolt:0,joltV:0,press:-9,phase:Math.random()*9,...opts}
  box.userData.panel=text.userData.panel=p
  limbo.scene.add(group);group.visible=false
  return p
@@ -9934,7 +9951,7 @@ function limboList(open){
 }
 function limboMenuClose(at){for(const p of [...limbo.panels,...limbo.list])if(p.mesh.visible)p.closing=at;if(limbo.title.group.visible)limbo.title.closing=at}
 function limboMenuFrame(){
- const now=limbo.real,all=[...limbo.panels,...limbo.list]
+ const now=limbo.real,all=[...limbo.panels,...limbo.list],dt=min(.05,max(0,now-(limbo.menuLast??now)));limbo.menuLast=now
  limboTitleFrame()
  // Hover = the box under the pointer (only while the menu is up).
  let hover=null
@@ -9951,12 +9968,30 @@ function limboMenuFrame(){
   // Unfold: a thin line grows sideways (90 ms), then opens downwards (110 ms). Close is the same, twice as fast.
   let ox=ease(max(0,min(1,age/.09))),oy=ease(max(0,min(1,(age-.08)/.11)))
   if(p.closing){const c=(now-p.closing)/.12;oy=min(oy,1-ease(min(1,c*1.6)));ox=min(ox,1-ease(max(0,min(1,c*1.6-.6))));if(c>=1){p.mesh.visible=false;continue}}
-  u.openX.value=ox;u.openY.value=oy
-  p.hover+=((p===hover?1:0)-p.hover)*.35;u.hover.value=tu.hover.value=p.hover
-  tu.open.value=smoothstep(.5,1,oy)
-  tu.flick.value=Math.random()<.035?.72+Math.random()*.2:.96+Math.random()*.04   // micro flicker
-  // Edge squares pop in after the box (each copy a beat later, back to front).
-  p.tabs.forEach((tab,k)=>tab.scale.setScalar(max(.001,ease(max(0,min(1,(age-.12-k*.03)/.1)))*min(1,oy*1.5))))
+  u.openX.value=ox;u.openY.value=oy;u.time.value=now
+  // Jolt: a stiff spring with a little overshoot towards 1 while pointed at, 0 otherwise (drives box back, text out).
+  p.hover+=((p===hover?1:0)-p.hover)*.35
+  p.joltV+=((p===hover?1:0)-p.jolt)*900*dt-p.joltV*34*dt;p.jolt+=p.joltV*dt
+  const j=p.jolt,boxZ=LIMBO_SLICES[2]*j   // the box sinks one slice back
+  p.box.position.z=boxZ
+  p.text.position.z=LIMBO_TEXT_Z+.13*j   // the text jumps out towards you
+  p.echoes.forEach((e,k)=>{e.position.z=p.text.position.z-(k+1)*(.012+.03*j)})
+  // Press: squash flat (60 ms), spring back with a dim (250 ms).
+  const pa=now-p.press,squash=pa<.06?ease(pa/.06):pa<.31?1-limboSpring((pa-.06)/.25*.3):0
+  const base=limbo.menuView.s
+  p.mesh.scale.set(base*(1+.04*squash),base*(1-.45*squash),base)
+  const fade=1-.55*squash
+  u.fade.value=fade
+  // Idle life: a slow, small bob, each box its own phase.
+  p.mesh.children.forEach(o=>{if(o!==p.box&&o.userData.slice===undefined)o.position.y=.006*sin(now*1.3+p.phase)})
+  const flick=Math.random()<.035?.72+Math.random()*.2:.96+Math.random()*.04   // micro flicker
+  for(const m of [p.text,...p.echoes]){const mu=m.material.uniforms;mu.open.value=smoothstep(.5,1,oy);mu.flick.value=flick;mu.fade.value=fade}
+  // Corner stacks pop in after the box (front to back, a beat apart); the square on the box's slice is the darkest.
+  p.tabs.forEach(tab=>{
+   const k=tab.userData.slice,dist=abs(LIMBO_SLICES[k]-boxZ)/.1
+   tab.scale.setScalar(max(.001,ease(max(0,min(1,(age-.12-k*.03)/.1)))*min(1,oy*1.5)))
+   tab.material.opacity=.95*exp(-dist*1.1)*fade
+  })
   if(age>0)limboText(p,age)
  }
  // The outlined part: the hovered box's part, or the hand while the weapon list is open.
@@ -10049,7 +10084,7 @@ function limboDown(e){
  limboPoint(e)
  if(limbo.state!=='meadow'||e.button!==0)return
  const p=limbo.hover;if(!p)return
- p.click?.()
+ p.press=limbo.real;p.click?.()
  if(p.click===limboExit&&!gamepad)try{canvas.requestPointerLock()?.catch(()=>{})}catch{}
 }
 // Show weapon i in the hand (a preview while pointing through the list, or the real one). Old one: a quick swell
