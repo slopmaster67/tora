@@ -9450,18 +9450,25 @@ void main(){
  vec2 h=texture2D(held,vUv).xy;
  gl_FragColor=vec4(length(bd)>.75?bd:h*.97,0.,1.);                   // real motion, kept going when it stops (the decoder keeps applying the last vectors)
 }`
-const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks;uniform float lost,refresh,gain;
+const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,refresh,gain;
 float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
 void main(){
  vec2 px=floor(vUv*res),blk=floor(px/16.);
- vec3 live=texture2D(now,vUv).rgb;
- vec3 col=live;
+ vec2 v=texture2D(mv,(blk+.5)/blocks).xy;
+ vec3 col=texture2D(now,vUv).rgb;
  if(lost>.5){
-  // no keyframe: every block keeps taking the last picture and dragging it along its motion vector (pixels smear and stretch by themselves as it repeats)
-  col=texture2D(prevOut,(px-texture2D(mv,(blk+.5)/blocks).xy*gain+.5)/res).rgb;
-  // a block that gets a fresh keyframe becomes the new picture at its own moment (intra refresh), scattered over the frame, not swept
-  if(hash(blk)<refresh)col=texture2D(key,vUv).rgb;
+  // Local: the mosh lives around the Toro and wherever something really moves; the rest of the frame keeps showing the live picture.
+  vec2 d=((blk*16.+8.)/res-centre)*vec2(res.x/res.y,1.);
+  float w=exp(-dot(d,d)/.085)+.7*smoothstep(1.,5.,length(v));
+  if(w>.25+.6*hash(blk+3.)){
+   // no keyframe here: the block keeps taking the last picture, dragged along its motion vector, so pixels smear and stretch by themselves as it repeats.
+   vec2 o=px-v*gain;
+   col=vec3(texture2D(prevOut,(o+vec2(2.,0.)+.5)/res).r,texture2D(prevOut,(o+.5)/res).g,texture2D(prevOut,(o-vec2(2.,0.)+.5)/res).b);   // a slight channel split, the only added colour
+   col=mix(col,vec3(dot(col,vec3(.299,.587,.114))),.8);                 // mostly mono: what colour is left is the smeared picture's own
+  }
  }
+ // a block that gets the keyframe becomes the new picture at its own moment (intra refresh), scattered over the frame, not swept
+ if(hash(blk)<refresh)col=texture2D(key,vUv).rgb;
  gl_FragColor=vec4(col,1.);
 }`
 const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_FragColor=vec4(texture2D(tex,vUv).rgb,1.);}'
@@ -9485,7 +9492,7 @@ function moshBuild(renderer){
  const mats={
   grade:mat(moshGradeFragment,{tex:U(null),res:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),dark:U(0),edge:U(0),ring:U(0)}),
   motion:mat(moshMotionFragment,{now:U(null),prev:U(null),held:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2)}),
-  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),lost:U(0),refresh:U(0),gain:U(1)}),
+  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),lost:U(0),refresh:U(0),gain:U(1)}),
   copy:mat(moshCopyFragment,{tex:U(null)})
  }
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),mats.copy),scene=new T.Scene,cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
@@ -9510,7 +9517,7 @@ function moshBuild(renderer){
   draw(mats.motion,m.mv[1-m.mvCur])
   const u=mats.mosh.uniforms
   u.prevOut.value=m.out[1-m.cur].texture;u.now.value=m.graded.texture;u.key.value=keyTex;u.mv.value=m.mv[1-m.mvCur].texture
-  u.res.value.copy(res);u.blocks.value.copy(blocks);u.lost.value=params.lost;u.refresh.value=params.refresh;u.gain.value=params.gain
+  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.refresh.value=params.refresh;u.gain.value=params.gain
   draw(mats.mosh,m.out[m.cur])
   mats.copy.uniforms.tex.value=m.graded.texture;draw(mats.copy,m.prevGraded)
   mats.copy.uniforms.tex.value=keyTex;draw(mats.copy,m.prevKey)
