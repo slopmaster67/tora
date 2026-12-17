@@ -8326,6 +8326,9 @@ function pkCourse(seed,count){
 // from the centre, the whole course (islands, slabs, the Toro, the camera focus) is moved back so the Toro sits keep metres out. The course starts 110 m out.
 const PKG={origin:[0,110],rebaseAt:160,keep:100,ahead:7,behind:3,fallBelow:10,seed:20261217,pad:.42}
 const pk={on:false,seed:0,segs:[],entry:null,prev:null,at:0,cp:null,cpAt:0,clock:0,lastCp:0,splits:[],falls:0,hud:null,groups:new Map()}
+// Trick score (owner: landing tricks give score, chains give more). It reads the Toro's own air moves: the double-jump flip, the R trick, an air dash, a glide and
+// wall contact. A jump of at least minAir seconds that ends on an island scores airSecond*seconds + flip*each; a landing within chainWindow of the last one extends the chain.
+const PKSCORE={minAir:.6,airSecond:20,flip:120,trick:200,dash:80,glideSecond:15,wallSecond:25,chainWindow:3,chainBonus:.5}
 const PK_COLORS=[0xf2c14e,0x7bc67e,0x5aa9e6,0xe56b6f,0xb48ad9,0xf4a261]
 function pkWorld(p){return {x:PKG.origin[0]+p.x,y:p.y,z:PKG.origin[1]+p.z}}
 function pkLedge(p,top){
@@ -8388,7 +8391,7 @@ function pkFmt(s){const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padS
 function pkStart(seed=PKG.seed){
  if(pk.on)return
  sim.equip?.(myId,0)
- pk.on=true;pk.seed=seed;pk.segs=[];pk.entry={x:0,y:PK.midHeight,z:0,heading:0};pk.prev=null;pk.at=0;pk.splits=[];pk.falls=0;pk.clock=0;pk.lastCp=0
+ pk.on=true;pk.seed=seed;pk.segs=[];pk.entry={x:0,y:PK.midHeight,z:0,heading:0};pk.prev=null;pk.at=0;pk.splits=[];pk.falls=0;pk.clock=0;pk.lastCp=0;pk.score=0;pk.chain=0;pk.air=null;pk.lastLand=-99;pk.text='';pk.textAt=-99
  for(let n=0;n<PKG.ahead;n++)pkMakeSeg()
  pk.cp=pk.segs[0];pkHud(true);pkSpawnAt(pk.segs[0])
  // the first pad is the start: put the Toro at its start end, not the far end
@@ -8404,6 +8407,24 @@ function pkShift(sx,sz){
  for(const s of pk.segs){s.root.position.x-=sx;s.root.position.z-=sz;for(const l of s.ledges){l.x-=sx;l.z-=sz}}
  player.position.x-=sx;player.position.z-=sz;focus.x-=sx;focus.z-=sz;camera.position.x-=sx;camera.position.z-=sz
 }
+function pkTricks(dt,p){
+ const S=PKSCORE,air=p.y>.15
+ if(air){
+  const a=pk.air||(pk.air={t0:pk.clock,flips:0,tricks:0,dash:false,glide:0,wall:0,lastFlip:flipTime,lastTrick:trickAt})
+  if(flipTime!==a.lastFlip){if(flipTime>-5)a.flips++;a.lastFlip=flipTime}
+  if(trickAt!==a.lastTrick){if(trickAt>-5)a.tricks++;a.lastTrick=trickAt}
+  if(airDash)a.dash=true;if(gliding)a.glide+=dt;if(grip)a.wall+=dt
+ }else if(pk.air){
+  const a=pk.air,dur=pk.clock-a.t0;pk.air=null
+  if(dur>=S.minAir&&p.y===0&&altitude>1.5){
+   const pts=Math.round(dur*S.airSecond+a.flips*S.flip+a.tricks*S.trick+(a.dash?S.dash:0)+a.glide*S.glideSecond+a.wall*S.wallSecond)
+   pk.chain=pk.clock-pk.lastLand<S.chainWindow?pk.chain+1:1;pk.lastLand=pk.clock
+   const mult=1+(pk.chain-1)*S.chainBonus,got=Math.round(pts*mult);pk.score+=got
+   const names=[];if(a.flips)names.push('FLIP'+(a.flips>1?' x'+a.flips:''));if(a.tricks)names.push('TRICK'+(a.tricks>1?' x'+a.tricks:''));if(a.dash)names.push('DASH');if(a.glide>.3)names.push('GLIDE');if(a.wall>.2)names.push('WALL')
+   pk.text=(names.join(' + ')||'AIR')+'  +'+got+(pk.chain>1?'  x'+mult.toFixed(1)+' CHAIN':'');pk.textAt=pk.clock
+  }
+ }
+}
 function pkFrame(dt){
  if(!pk.on)return
  pk.clock+=dt
@@ -8415,13 +8436,14 @@ function pkFrame(dt){
  for(const s of pk.segs)if(s.checkpoint&&s.index<pk.at&&(!pk.cp||s.index>pk.cp.index)){pk.cp=s;pk.splits.push(+(pk.clock-pk.lastCp).toFixed(1));pk.lastCp=pk.clock}
  while(pk.segs[pk.segs.length-1].index<pk.at+PKG.ahead)pkMakeSeg()
  while(pk.segs[0].index<pk.at-PKG.behind){pkDrop(pk.segs.shift())}
+ pkTricks(dt,p)
  // a fall: far below the lowest part of the course nearby (the sea), back to the last checkpoint
  const lowest=Math.min(...pk.segs.map(s=>Math.min(...s.pieces.map(q=>q.y))))
- if(wy<Math.max(1.2,lowest-PKG.fallBelow)||wy<-.6&&!p.y){pk.falls++;pkSpawnAt(pk.cp)}
- if(pk.hud)pk.hud.textContent='CHECKPOINT '+(pk.splits.length)+'   '+pkFmt(pk.clock-pk.lastCp)+'\nSEGMENT '+pk.at+(pk.splits.length?'   LAST '+pkFmt(pk.splits[pk.splits.length-1]):'')+'   FALLS '+pk.falls
+ if(wy<Math.max(1.2,lowest-PKG.fallBelow)||wy<-.6&&!p.y){pk.falls++;pk.air=null;pk.chain=0;pkSpawnAt(pk.cp)}
+ if(pk.hud)pk.hud.textContent='CHECKPOINT '+(pk.splits.length)+'   '+pkFmt(pk.clock-pk.lastCp)+'\nSEGMENT '+pk.at+(pk.splits.length?'   LAST '+pkFmt(pk.splits[pk.splits.length-1]):'')+'   FALLS '+pk.falls+'\nSCORE '+pk.score+(pk.clock-pk.textAt<2.5?'\n'+pk.text:'')
 }
 function pkGo(seed){playSolo();pkStart(seed)}
-window.toroParkour={start:pkGo,stop:()=>{pkStop();playSolo()},state:()=>({on:pk.on,at:pk.at,segs:pk.segs.map(s=>s.index+':'+s.type),cp:pk.cp&&pk.cp.index,splits:pk.splits,falls:pk.falls,pos:[player.position.x,player.position.y,altitude].map(n=>+n.toFixed(2))}),tp:i=>{const s=pk.segs.find(s=>s.index===i);if(s)pkSpawnAt(s);return !!s},sim:()=>sim.ledges.length}
+window.toroParkour={start:pkGo,stop:()=>{pkStop();playSolo()},state:()=>({on:pk.on,at:pk.at,segs:pk.segs.map(s=>s.index+':'+s.type),cp:pk.cp&&pk.cp.index,splits:pk.splits,falls:pk.falls,score:pk.score,chain:pk.chain,text:pk.text,scoreTable:PKSCORE,pos:[player.position.x,player.position.y,altitude].map(n=>+n.toFixed(2))}),tp:i=>{const s=pk.segs.find(s=>s.index===i);if(s)pkSpawnAt(s);return !!s},sim:()=>sim.ledges.length}
 
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
 // Spring grab. The grabber's hands and the held Tora are joined by a damped spring; each client moves its own end.
