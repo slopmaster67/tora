@@ -9240,7 +9240,7 @@ function gearPrevFrame(){
 // The Esc pause place: white sand shore, black water rolling in with foam, a faint dull blue cloudless sky and a thin mist.
 // Standalone: it builds into the scene it is given (limbo.js owns that scene, camera and Toro). Own lights, own sky, own water; nothing is shared with the island.
 // Layout: the shoreline runs along x, water is at z < about -5 and rolls toward +z. The Toro stands on dry sand at the origin (pauseShoreGround(0,0)).
-const pauseShoreFog=0xbccbd8,pauseShoreSun=[-82,97,59]   // sun direction: the same one celLight (illustration.js) shades by, so the cel-shaded Toro agrees with the sand
+const pauseShoreFog=0xb2b9c1,pauseShoreSun=[-82,97,59]   // sun direction: the same one celLight (illustration.js) shades by, so the cel-shaded Toro agrees with the sand
 // Beach profile along z: 1 unit of height per 10 m of beach, flattening inland and dropping away into a deeper seabed offshore (the water's depth drives foam and opacity).
 // pauseShoreGroundGLSL below must stay the same function (the sand mesh uses the JS one, the water shader the GLSL one).
 function pauseShoreBase(z){
@@ -9274,10 +9274,10 @@ vec3 oceanSurface(vec3 p,float t,out vec3 normal,out float j,out float crest){
 }`
 const pauseShoreSkyGLSL=`vec3 skySample(vec3 d){
  float h=d.y;
- vec3 horizon=vec3(.737,.808,.878),zenith=vec3(.43,.60,.80);
+ vec3 horizon=vec3(.698,.725,.757),zenith=vec3(.49,.565,.66);
  vec3 c=mix(horizon,zenith,pow(clamp(h,0.,1.),.55));
  c=mix(c,horizon,smoothstep(.22,0.,abs(h))*.7);   // the mist hugs the horizon
- if(h<0.)c=mix(horizon,vec3(.62,.70,.78),clamp(-h*3.,0.,1.));
+ if(h<0.)c=mix(horizon,vec3(.58,.62,.66),clamp(-h*3.,0.,1.));
  vec3 sun=normalize(vec3(${pauseShoreSun.join(',')}));
  float s=max(0.,dot(d,sun));
  c+=vec3(1.,.93,.78)*(pow(s,900.)*.7+pow(s,14.)*.1);   // a soft sun, no clouds
@@ -9287,7 +9287,7 @@ function pauseShoreBuild(scene){
  const clock={value:0}
  scene.fog=new T.FogExp2(pauseShoreFog,.011)
  // Lights: the island's pair (cool-white sky over violet ground, warm key), duller and bluer. The key casts a shadow around the Toro.
- const hemi=new T.HemisphereLight(0xe6eeff,0x8791b8,1.45),sun=new T.DirectionalLight(0xffefda,2.05)
+ const hemi=new T.HemisphereLight(0xe8ecf2,0x8a90a8,1.45),sun=new T.DirectionalLight(0xffefda,2.05)
  const sd=new V(...pauseShoreSun).normalize();sun.position.copy(sd).multiplyScalar(30)
  sun.castShadow=true;sun.shadow.mapSize.set(2048,2048)
  const sc=sun.shadow.camera;sc.left=sc.bottom=-9;sc.right=sc.top=9;sc.near=1;sc.far=80;sun.shadow.bias=-.0004;sun.shadow.normalBias=.03
@@ -9302,7 +9302,7 @@ function pauseShoreBuild(scene){
  const sp=sg.attributes.position
  for(let i=0;i<sp.count;i++)sp.setY(i,pauseShoreGround(sp.getX(i),sp.getZ(i)))
  sg.computeVertexNormals()
- const sandMaterial=new T.MeshStandardMaterial({color:0xe9e5db,roughness:1})
+ const sandMaterial=new T.MeshStandardMaterial({color:0xd3d0c8,roughness:1})
  sandMaterial.onBeforeCompile=shader=>{
   shader.uniforms.pauseTime=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 pauseWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\npauseWorld=(modelMatrix*vec4(position,1.)).xyz;')
@@ -9342,8 +9342,8 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    vec3 N=normalize(waveN+vec3((n1-.5)*.07,0.,(n2-.5)*.07));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
-   vec3 water=vec3(.003,.006,.011);
-   vec3 color=mix(water,skySample(R)*.55,clamp(f*.7,0.,1.));
+   vec3 water=vec3(.0008,.0015,.003);
+   vec3 color=mix(water,skySample(R)*.4,clamp(f*.5,0.,1.));
    vec3 H=normalize(eye+normalize(vec3(${pauseShoreSun.join(',')})));
    color+=vec3(1.,.93,.78)*pow(max(0.,dot(N,H)),420.)*.55;
    // Foam: the texture drifts with the swell; the front sits where the water is thinnest, and a second band rides each breaking crest.
@@ -9360,7 +9360,7 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    float opacity=1.-exp(-depth*2.6);
    opacity=max(mix(.04+.94*opacity,1.,f),clamp(foam,0.,1.));
    float dist=distance(cameraPosition,P);float fogAmount=1.-exp(-fogDensity*fogDensity*dist*dist);
-   gl_FragColor=vec4(mix(color,fogColor,fogAmount),opacity);
+   gl_FragColor=vec4(mix(color,fogColor,fogAmount*.45),opacity);
   }`}))
  water.frustumCulled=false;water.renderOrder=2;scene.add(water)
  return {
