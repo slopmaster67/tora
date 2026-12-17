@@ -10956,7 +10956,7 @@ float pauseNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(m
    float pattern=.43*n1+.25*n2+.32*broken;
    float front=depth+${pauseFoam.pattern}*(pattern-.5);
    float foam=(1.-smoothstep(${pauseFoam.edge},${pauseFoam.reach},front))+${pauseFoam.bandMix}*(1.-smoothstep(${pauseFoam.bandOuter},${pauseFoam.bandInner},abs(front-${pauseFoam.bandAt}-.055*sin(time*1.8+n1*7.))))*smoothstep(.21,.68,n2);
-   foam=max(foam,(1.-smoothstep(.015,${pauseFoam.shallow},depth))*smoothstep(.26,.66,pattern));
+   foam=max(foam,(1.-smoothstep(.015,${pauseFoam.shallow},depth))*smoothstep(.3,.95,pattern)*(.82+.18*(1.-eye.y)));   // softer and a little weaker seen from above (the menu's top-down shots made it look like hard black/white camouflage)
    color=mix(color,vec3(${pauseFoam.color.join(',')}),clamp(foam,0.,1.));
    // See-through water: thin at the shore (the sand shows, with a faint cool glow where it is shallow), clearer than before and only slowly opaque with depth.
    float opacity=1.-exp(-depth*1.1);
