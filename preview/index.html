@@ -11259,8 +11259,9 @@ function limboPanel(title,sub,w,h,opts={}){
  return p
 }
 function limboText(p,age){
- // Death Stranding style: each letter cycles random glyphs, then locks in, left to right.
- const reveal=s=>[...s].map((ch,k)=>ch===' '||age>.06+k*.016?ch:LIMBO_GLYPHS[(Math.random()*LIMBO_GLYPHS.length)|0]).join('')
+ // Death Stranding style: each letter cycles random glyphs, then locks in, left to right. It starts once the box has
+ // finished unfolding (.19 s, limboAnimate), so the whole line is seen scrambling, the first letter included.
+ const reveal=s=>[...s].map((ch,k)=>ch===' '||age>.24+k*.018?ch:LIMBO_GLYPHS[(Math.random()*LIMBO_GLYPHS.length)|0]).join('')
  const typing=limbo.typing===p,subText=typing?'':p.subFn?p.subFn():p.sub
  const title=reveal(p.titleFn?.()??p.title),sub=subText?reveal(subText):'',mine=p.weapon!==undefined&&p.weapon===limbo.current||!!p.isOn?.()
  const wkey=p.kind==='switch'?p.get()+'/'+(p.dragK||0).toFixed(2):p.kind==='slider'?p.get().toFixed(3)+'/'+(p.dragK||0).toFixed(2):p.kind==='field'?(typing?limbo.field.value+((limbo.real*2|0)%2?'|':''):p.get()):''
