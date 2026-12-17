@@ -9297,7 +9297,7 @@ const pauseShoreGroundGLSL=`float groundBase(float z){
 // Out: displaced position, the surface normal, and the Jacobian j of the horizontal displacement: j < 1 means the water is bunching up (a breaking crest).
 const pauseShoreSeaGLSL=`${gerstnerWaveGLSL}
 vec3 oceanSurface(vec3 p,float t,out vec3 normal,out float j,out float crest){
- float shoal=.07+1.85*(1.-smoothstep(-2.,-.15,groundBase(p.y)));   // 1.92 in open water, .07 at the shore
+ float shoal=.07+3.2*(1.-smoothstep(-2.,-.15,groundBase(p.y)));   // 3.3 in open water, .07 at the shore
  vec3 tx=vec3(1.,0.,0.),tz=vec3(0.,0.,1.);
  vec3 o=gerstnerWave(vec4(.15,1.,.0314*shoal,12.),p,t,tx,tz);
  o+=gerstnerWave(vec4(-.3,1.,.0395*shoal,7.),p,t,tx,tz);
@@ -9399,7 +9399,8 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*closeness)*(.15+.85*openSea));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
-   vec3 water=vec3(.0008,.0015,.003)+vec3(.002,.007,.014)*smoothstep(-.2,1.,waveCrest);
+   vec3 water=vec3(.0008,.0015,.003)+vec3(.012,.013,.015)*smoothstep(-.2,1.,waveCrest)*openSea;
+   water+=vec3(.5,.52,.55)*pow(max(dot(N,normalize(vec3(${pauseShoreSun.join(',')}))),0.),3.)*.05*openSea;   // the sunward faces of the swell catch a little light, so the waves read in the black
    vec3 color=mix(water,skySample(R)*.4,clamp(f*.5,0.,1.));
    vec3 H=normalize(eye+normalize(vec3(${pauseShoreSun.join(',')})));
    color+=vec3(1.,.93,.78)*pow(max(0.,dot(N,H)),420.)*.55;
