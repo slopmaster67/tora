@@ -7644,9 +7644,9 @@ const CARS={
  }
 }
 const cart={on:false,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
-const cartAt=new V(3000,0,3000)   // the test field sits far from the island
+const cartAt=new V(3000,6,3000)   // the test field sits far from the island and 6 m up, clear of the sea
 function cartBuildCar(C,def){
- const world=cart.world,body=new C.Body({mass:def.mass,position:new C.Vec3(cartAt.x,1.4,cartAt.z-12),allowSleep:false})
+ const world=cart.world,body=new C.Body({mass:def.mass,position:new C.Vec3(cartAt.x,cartAt.y+1.4,cartAt.z-12),allowSleep:false})
  body.addShape(new C.Box(new C.Vec3(def.size[0]/2,def.size[1]/2,def.size[2]/2)),new C.Vec3(0,-def.comY,0))
  body.angularDamping=.35;body.linearDamping=.03
  const vehicle=new C.RaycastVehicle({chassisBody:body,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2})
@@ -7672,18 +7672,18 @@ function cartBuildCar(C,def){
  return {def,body,vehicle,root,wheels,vis,roll:0}
 }
 function cartField(C){
- const world=cart.world,ground=new C.Body({mass:0,shape:new C.Plane(),position:new C.Vec3(0,0,cartAt.z)})
+ const world=cart.world,ground=new C.Body({mass:0,shape:new C.Plane(),position:new C.Vec3(0,cartAt.y,cartAt.z)})
  ground.quaternion.setFromEuler(-PI/2,0,0);world.addBody(ground)
- const root=group(scene,cartAt.x,0,cartAt.z)
+ const root=group(scene,cartAt.x,cartAt.y,cartAt.z)
  const floor=mesh(new T.PlaneGeometry(400,400),lit(0x8fc46a),root,0,0,0);floor.rotation.x=-PI/2;floor.receiveShadow=true
  // Jumps: a ramp, a long ramp and a bump row, each a rotated box in both worlds.
  for(const [x,z,len,ang,wid] of [[0,10,9,.32,8],[-14,26,14,.22,7],[14,6,5,.45,6]]){
-  const h=len*Math.sin(ang)/2,box=new C.Body({mass:0,shape:new C.Box(new C.Vec3(wid/2,.3,len/2)),position:new C.Vec3(cartAt.x+x,h,cartAt.z+z)})
+  const h=len*Math.sin(ang)/2,box=new C.Body({mass:0,shape:new C.Box(new C.Vec3(wid/2,.3,len/2)),position:new C.Vec3(cartAt.x+x,cartAt.y+h,cartAt.z+z)})
   box.quaternion.setFromEuler(-ang,0,0);world.addBody(box)
   const m=shape(root,cube,lit(0xe6a04c),x,h,z,wid,.6,len);m.rotation.x=-ang;m.castShadow=m.receiveShadow=true
  }
  for(let i=0;i<6;i++){
-  const z=-30+i*3.2,bump=new C.Body({mass:0,shape:new C.Cylinder(.45,.45,10,10),position:new C.Vec3(cartAt.x+22,0,cartAt.z+z)})
+  const z=-30+i*3.2,bump=new C.Body({mass:0,shape:new C.Cylinder(.45,.45,10,10),position:new C.Vec3(cartAt.x+22,cartAt.y,cartAt.z+z)})
   bump.quaternion.setFromEuler(0,0,PI/2);world.addBody(bump)
   const m=mesh(new T.CylinderGeometry(.45,.45,10,10),lit(0xd8d2c2),root,22,0,z);m.rotation.z=PI/2
  }
@@ -7693,7 +7693,7 @@ function cartStart(){
  if(cart.on)return
  cart.world=new C.World({gravity:new C.Vec3(0,-19,0)});cart.world.defaultContactMaterial.friction=.4
  cart.field=cartField(C);cart.car=cartBuildCar(C,CARS.pickup);cart.on=true
- camera.position.set(cartAt.x,5,cartAt.z-20)
+ cart.heading=new V(0,0,1);cart.snap=true
 }
 function cartStop(){
  if(!cart.on)return
@@ -7734,6 +7734,7 @@ function cartFrame(dt){
 function cartCamera(){
  if(!cart.on||!cart.heading)return
  const p=cart.car.root.position,want=p.clone().addScaledVector(cart.heading,-8.5);want.y=p.y+3.4
+ if(cart.snap){camera.position.copy(want);cart.snap=false}
  camera.position.lerp(want,1-exp(-(cart.dt||.016)*4.5));camera.lookAt(p.x,p.y+1,p.z)
 }
 window.toroCart={start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
