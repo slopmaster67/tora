@@ -9517,22 +9517,32 @@ void main(){
  vec2 h=texture2D(held,vUv).xy;
  gl_FragColor=vec4(length(bd)>.75?bd:h*.97,0.,1.);                   // real motion, kept going when it stops (the decoder keeps applying the last vectors)
 }`
-const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,refresh,gain;
+const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,push,reveal,gain,seed;
+float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
+float fbm(vec2 p){return .55*vnoise(p)+.3*vnoise(p*2.1+7.)+.15*vnoise(p*4.3+13.);}
 void main(){
- vec2 px=floor(vUv*res);
- vec2 v=texture2D(mv,vUv).xy;                 // the motion vectors, smoothly interpolated between blocks: no grid shows
+ vec2 px=floor(vUv*res),asp=vec2(res.x/res.y,1.);
  vec3 live=texture2D(now,vUv).rgb,col=live;
  if(lost>.001){
-  // The whole picture loses its keyframe (no window, no circle): how much of it is moshed ramps up over time, not over space.
-  float m=lost;
-  // no keyframe: the last picture is dragged along each pixel's motion vector, over and over, so it smears and stretches by itself
-  vec2 o=px-v*gain;
-  vec3 fb=vec3(texture2D(prevOut,(o+vec2(2.,0.)+.5)/res).r,texture2D(prevOut,(o+.5)/res).g,texture2D(prevOut,(o-vec2(2.,0.)+.5)/res).b);   // a slight channel split, the only added colour
-  fb=mix(fb,vec3(dot(fb,vec3(.299,.587,.114))),.8);                    // mostly mono: what colour is left is the smeared picture's own
-  col=mix(live,fb,m);
+  // 1. The vectors the decoder keeps applying: the real motion (it dies as the world stops) plus the push, a synthetic move that drags the old picture
+  //    outward from the Toro and a little downward, stronger or weaker from place to place (smooth noise, no blocks). The push is what gives the smear its direction.
+  vec2 v=texture2D(mv,vUv).xy*gain;
+  vec2 d=(vUv-centre)*asp;
+  float vary=.55+.9*fbm(vUv*asp*3.2+seed);
+  v+=(d*.03+vec2(0.,-.004))*push*res.y*vary;
+  // 2. Drag the last output along those vectors, over and over: it smears and stretches by itself. The colour channels separate a little more the harder it is pushed
+  //    (the only colour added), and what is left is mostly mono.
+  vec2 o=px-v;float sp=2.+14.*push;vec2 sh=vec2(sp,0.);
+  vec3 fb=vec3(texture2D(prevOut,(o+sh+.5)/res).r,texture2D(prevOut,(o+.5)/res).g,texture2D(prevOut,(o-sh+.5)/res).b);
+  fb=mix(fb,vec3(dot(fb,vec3(.299,.587,.114))),.75);
+  col=mix(live,fb,lost);
  }
- // the new keyframe arrives: a clean, fast cut to the new picture (what a decoder does when the next I-frame lands)
- col=mix(col,texture2D(key,vUv).rgb,refresh);
+ // 3. The new keyframe does not cut in: it arrives through the smear, in different places at different times (a smooth noise field, swept by "reveal"), and the
+ //    push is already easing out so the smear settles as the shore resolves.
+ float n=fbm(vUv*asp*2.4+seed*1.7+31.);
+ float k=smoothstep(n,n+.22,reveal*1.5-.25);
+ col=mix(col,texture2D(key,vUv).rgb,k);
  gl_FragColor=vec4(col,1.);
 }`
 const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_FragColor=vec4(texture2D(tex,vUv).rgb,1.);}'
@@ -9541,22 +9551,23 @@ function moshParams(p,out={}){
  out.dark=.92*ss(0,.42,p)*(1-ss(.75,.92,p))                        // properly dark, with the white outlines and ring for contrast
  out.edge=ss(.03,.2,p)*(1-.6*ss(.6,.85,p))
  out.ring=0
- out.lost=ss(.46,.6,p)                                                // from here the decoder has lost the keyframe: pixels only move
-  out.refresh=ss(.9,.96,p)                                         // the shore keyframe cuts in
- out.gain=1.3
+ out.lost=ss(.46,.56,p)                                      // from here the decoder has lost the keyframe
+ out.push=ss(.46,.68,p)*(1-ss(.74,.97,p))                         // action: the push accelerates (ease in), then settles (ease out)
+ out.reveal=ss(.62,.97,p)                                         // the shore arrives through the smear, everywhere by p .97
+ out.gain=1.0
  out.useKey=p>.7?1:0                                             // which picture's motion drags the old one
  return out
 }
 // Time scale for the world during the time stop: s = 0..1 across the slow-down. Gentle at first, then it winds down hard and stops (a record player cut off).
 function tvTimeScale(s){s=Math.max(0,Math.min(1,s));return Math.pow(1-s*s*(3-2*s),1.4)}
 function moshBuild(renderer){
- const m={w:0,h:0,out:[null,null],cur:0,graded:null,prevGraded:null,prevKey:null,mv:[null,null],mvCur:0,params:{},burst:{wait:14+Math.random()*16,t:-1,len:1,cut:.5},fresh:true}
+ const m={seed:Math.random()*40,w:0,h:0,out:[null,null],cur:0,graded:null,prevGraded:null,prevKey:null,mv:[null,null],mvCur:0,params:{},burst:{wait:14+Math.random()*16,t:-1,len:1,cut:.5},fresh:true}
  const mat=(fragment,uniforms)=>new T.ShaderMaterial({vertexShader:moshVertex,fragmentShader:fragment,uniforms,depthTest:false,depthWrite:false})
  const U=v=>({value:v})
  const mats={
   grade:mat(moshGradeFragment,{tex:U(null),res:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),dark:U(0),edge:U(0),ring:U(0)}),
   motion:mat(moshMotionFragment,{now:U(null),prev:U(null),held:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2)}),
-  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),lost:U(0),refresh:U(0),gain:U(1)}),
+  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),lost:U(0),push:U(0),reveal:U(0),gain:U(1),seed:U(0)}),
   copy:mat(moshCopyFragment,{tex:U(null)})
  }
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),mats.copy),scene=new T.Scene,cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
@@ -9581,14 +9592,14 @@ function moshBuild(renderer){
   draw(mats.motion,m.mv[1-m.mvCur])
   const u=mats.mosh.uniforms
   u.prevOut.value=m.out[1-m.cur].texture;u.now.value=m.graded.texture;u.key.value=keyTex;u.mv.value=m.mv[1-m.mvCur].texture
-  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.refresh.value=params.refresh;u.gain.value=params.gain
+  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.push.value=params.push;u.reveal.value=params.reveal;u.gain.value=params.gain;u.seed.value=m.seed
   draw(mats.mosh,m.out[m.cur])
   mats.copy.uniforms.tex.value=m.graded.texture;draw(mats.copy,m.prevGraded)
   mats.copy.uniforms.tex.value=keyTex;draw(mats.copy,m.prevKey)
   mats.copy.uniforms.tex.value=m.out[m.cur].texture;draw(mats.copy,null)
   m.cur=1-m.cur;m.mvCur=1-m.mvCur;m.fresh=false
  }
- m.reseed=()=>{m.fresh=true}
+ m.reseed=()=>{m.fresh=true;m.seed=Math.random()*40}
  // Rare bursts while idle in the pause place: the decoder loses the keyframe for about a second (the same two mechanisms: marching on the real motion of the scene,
  // and the last row stretched down), then a keyframe sweeps down and it is back. Returns the params for this frame, or null. 25-70 s between bursts (the first after 14-30 s).
  m.burstStep=dt=>{
@@ -9600,7 +9611,7 @@ function moshBuild(renderer){
   const ss=(a,c,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(c-a)));return t*t*(3-2*t)}
   const p=m.params
   p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=1.5
-  p.lost=ss(.04,.2,u);p.refresh=ss(.9,.97,u)
+  p.lost=ss(.04,.2,u);p.push=.8*ss(.04,.32,u)*(1-ss(.5,.9,u));p.reveal=ss(.45,.95,u)
   return p
  }
  m.burstNow=()=>{m.burst.t=-1;m.burst.wait=0}
