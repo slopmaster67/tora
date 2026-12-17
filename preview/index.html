@@ -9297,7 +9297,7 @@ const pauseShoreGroundGLSL=`float groundBase(float z){
 // Out: displaced position, the surface normal, and the Jacobian j of the horizontal displacement: j < 1 means the water is bunching up (a breaking crest).
 const pauseShoreSeaGLSL=`${gerstnerWaveGLSL}
 vec3 oceanSurface(vec3 p,float t,out vec3 normal,out float j,out float crest){
- float shoal=.07+3.2*(1.-smoothstep(-2.,-.15,groundBase(p.y)));   // 3.3 in open water, .07 at the shore
+ float shoal=.07+3.75*(1.-smoothstep(-42.,-8.,p.y));   // full sea from 42 m out, calming over the 34 m before the shore (z is p.y here), .07 at the shore
  vec3 tx=vec3(1.,0.,0.),tz=vec3(0.,0.,1.);
  vec3 o=gerstnerWave(vec4(.15,1.,.0314*shoal,12.),p,t,tx,tz);
  o+=gerstnerWave(vec4(-.3,1.,.0395*shoal,7.),p,t,tx,tz);
@@ -9397,7 +9397,7 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    float n1=noise(p*.8+time*vec2(.2,-.35)),n2=noise(p*2.3-time*vec2(.3,.1));
    float closeness=1.-smoothstep(30.,260.,distance(cameraPosition,P));
    vec2 cg=chop(p,time);
-   float openSea=1.-smoothstep(-2.,-.15,groundBase(p.y));          // 1 in open water, 0 at the shore: the ripples calm down too
+   float openSea=1.-smoothstep(-42.,-8.,p.y);          // 1 in open water, 0 at the shore: the ripples calm down too
    vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*closeness)*(.15+.85*openSea));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
