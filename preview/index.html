@@ -10446,13 +10446,17 @@ let previousDevice
 
 // Toro Studio stretch gizmo: click a part (Head, Body, Hands, Feet, Ears), then drag its coloured handles to stretch it.
 // Works like the scale mode of three.js TransformControls: the stretch is the pointer movement along the axis on screen.
-// Red X = width, green Y = height, blue Z = depth, white centre square = whole part. Writes straight to the Studio's cfg slots.
+// Red X = width, green Y = height, cyan Z = depth, white centre square = whole part (the menu's colours, limbo.js). Writes straight to the Studio's cfg slots.
 const gizmoParts=['Head','Body','Hands','Feet','Ears']
 const gizmoSlots={Body:[0,1,2],Head:[3,4,5]} // Hands/Feet/Ears are one value each (below)
 const gizmoSingle={Hands:CFG_HAND_SIZE,Feet:CFG_FOOT_SIZE,Ears:CFG_EAR_SIZE}
 // Move mode (Free proportions only): drag arrows to place parts. Torso: up/down. Head: anywhere. Arms and legs: spacing left/right.
 const gizmoMoveSlots={Body:{y:CFG_TORSO_Y},Head:{x:CFG_HEAD_X,y:CFG_HEAD_Y,z:CFG_HEAD_Z},Hands:{x:CFG_ARM_X},Feet:{x:CFG_LEG_X}}
-const gizmo={mode:'scale',part:null,group:null,handles:[],drag:null,deselect:null,ray:new T.Raycaster}
+const gizmo={mode:'scale',part:null,group:null,handles:[],drag:null,deselect:null,ray:new T.Raycaster,hover:null,ui:null}
+const GIZMO_HOT=0xe3e8e8   // the handle you point at or drag: the menu's white text colour
+// Names on every handle (the menu's rule: everything says what it does): stretch names, and move names per part
+const GIZMO_NAMES={scale:{x:'Width',y:'Height',z:'Depth',u:'Size'},move:{x:'Left / right',y:'Up / down',z:'Forward / back'}}
+const GIZMO_SPREAD={Hands:'Spacing',Feet:'Spacing'}
 function gizmoBuild(){
  const g=gizmo.group=new T.Group;g.renderOrder=999;g.visible=false
  // Drawn in the menu's style: hairline axes, small flat squares at the ends (stretch), thin arrow heads (move), a small
@@ -10460,16 +10464,16 @@ function gizmoBuild(){
  const mat=(c,o=1)=>new T.MeshBasicMaterial({color:c,depthTest:false,depthWrite:false,transparent:true,opacity:o})
  const tag=(grab,look,axis,c)=>{look.material=mat(c,.95);look.renderOrder=1000;grab.add(look);grab.userData={axis,base:c,look:look.material};grab.renderOrder=999;gizmo.handles.push(grab);g.add(grab);return grab}
  const square=s=>{const m=new T.Mesh(new T.PlaneGeometry(s,s));m.onBeforeRender=(r,sc,cam)=>m.quaternion.copy(m.parent.getWorldQuaternion(new T.Quaternion).invert().multiply(cam.quaternion));return m}
- for(const [axis,c,dir] of [['x',0xff6b6b,[1,0,0]],['y',0x6be08a,[0,1,0]],['z',0x6b9dff,[0,0,1]]]){
+ for(const [axis,c,dir] of [['x',LIMBO_COL.red,[1,0,0]],['y',LIMBO_COL.green,[0,1,0]],['z',LIMBO_COL.cyan,[0,0,1]]]){
   const v=new V(...dir)
   const line=new T.Mesh(new T.CylinderGeometry(.06,.06,1,6),mat(c,0)),tip=new T.Mesh(new T.BoxGeometry(.2,.2,.2),mat(c,0))
   line.position.copy(v).multiplyScalar(.5);tip.position.copy(v)
   if(axis==='x')line.rotation.z=PI/2;if(axis==='z')line.rotation.x=PI/2
-  tag(line,new T.Mesh(new T.CylinderGeometry(.008,.008,1,4)),axis,c);tag(tip,square(.11),axis,c).userData.only='scale'
+  tag(line,new T.Mesh(new T.CylinderGeometry(.008,.008,1,4)),axis,c);Object.assign(tag(tip,square(.11),axis,c).userData,{only:'scale',label:true})
   const cone=new T.Mesh(new T.ConeGeometry(.14,.36,8),mat(c,0));cone.position.copy(v).multiplyScalar(1.08)
-  cone.quaternion.setFromUnitVectors(new V(0,1,0),v);tag(cone,new T.Mesh(new T.ConeGeometry(.05,.2,12)),axis,c).userData.only='move'
+  cone.quaternion.setFromUnitVectors(new V(0,1,0),v);Object.assign(tag(cone,new T.Mesh(new T.ConeGeometry(.05,.2,12)),axis,c).userData,{only:'move',label:true})
  }
- tag(new T.Mesh(new T.BoxGeometry(.22,.22,.22),mat(0xffffff,0)),square(.1),'u',0xffffff).userData.only='scale'
+ Object.assign(tag(new T.Mesh(new T.BoxGeometry(.22,.22,.22),mat(0xffffff,0)),square(.1),'u',0xffffff).userData,{only:'scale',label:true})
  scene.add(g)
 }
 function gizmoSelect(part){
@@ -10487,12 +10491,62 @@ function gizmoFrame(){
  const on=editing&&gizmo.part&&!fadedParts.has(gizmo.part)
  const c=on?gizmoCentre():null
  g.visible=!!c
- if(!c){if(!on)gizmo.part=null;return}
+ if(!c){if(!on)gizmo.part=null;if(gizmo.ui)gizmo.ui.root.hidden=true;return}
  g.position.copy(c);g.quaternion.copy(player.getWorldQuaternion(new T.Quaternion))
  const allowed=gizmo.mode==='move'?gizmoMoveSlots[gizmo.part]||{}:{x:1,y:1,z:1,u:1}
  for(const h of gizmo.handles){const o=h.userData;h.visible=(!o.only||o.only===gizmo.mode)&&!!allowed[o.axis]}
  if(gizmo.mode==='move'&&!Object.keys(allowed).length)g.visible=false
  g.scale.setScalar(camera.position.distanceTo(c)*.115)
+ gizmoHoverFrame();gizmoUi()
+}
+// Pointing at a handle: it turns white and pops a little bigger on a stiff spring (like a menu box's jolt), and its
+// name tag lights up. The pointer is the Studio's (limbo.mouse).
+function gizmoHoverFrame(){
+ const g=gizmo.group,dragAxis=gizmo.drag?.axis
+ gizmo.hover=null
+ if(g.visible&&limbo.studio&&!dragAxis){gizmo.ray.setFromCamera(limbo.mouse,camera);gizmo.hover=gizmo.ray.intersectObjects(gizmo.handles.filter(h=>h.visible),false)[0]?.object.userData.axis??null}
+ const hot=dragAxis??gizmo.hover
+ for(const h of gizmo.handles){const o=h.userData;o.pop=(o.pop||0)+((o.axis===hot?1:0)-(o.pop||0))*.3;h.scale.setScalar(1+.3*o.pop);o.look.color.setHex(o.axis===hot?GIZMO_HOT:o.base)}
+}
+// The gizmo's words and frame, drawn over the picture in the menu's look (DM Sans, a cyan diamond before each name, thin
+// light lines with small corner squares): a name at each handle, the value while you drag, corners round the part.
+function gizmoUi(){
+ const g=gizmo.group
+ if(!gizmo.ui){
+  const css=document.createElement('style');css.textContent=`
+#gizmoUi{position:fixed;inset:0;pointer-events:none;z-index:6;font:400 12px "DM Sans",system-ui,sans-serif;color:#e3e8e8}
+#gizmoUi .gl{position:absolute;translate:10px -50%;white-space:nowrap;padding:2px 7px;background:rgba(11,12,12,.6);border:1px solid rgba(227,232,232,.25);opacity:.8}
+#gizmoUi .gl::before{content:'';display:inline-block;width:4px;height:4px;border:1.5px solid var(--c);rotate:45deg;margin:0 6px 1px 0}
+#gizmoUi .gl.hot{opacity:1;border-color:#e3e8e8;font-weight:900}
+#gizmoUi .gv{position:absolute;translate:-50% -170%;padding:3px 9px;background:#e3e8e8;color:#0b0c0c;font-weight:900;font-size:13px}
+#gizmoUi .gf{position:absolute;border:1px solid rgba(227,232,232,.22);background-image:linear-gradient(#e3e8e8,#e3e8e8),linear-gradient(#e3e8e8,#e3e8e8),linear-gradient(#e3e8e8,#e3e8e8),linear-gradient(#e3e8e8,#e3e8e8);
+ background-size:4px 4px;background-repeat:no-repeat;background-position:0 0,100% 0,0 100%,100% 100%;background-origin:border-box}`;document.head.append(css)
+  const d=document.createElement('div');d.id='gizmoUi';d.innerHTML='<div class="gf"></div><div class="gv"></div>';document.body.append(d)
+  gizmo.ui={root:d,frame:d.firstChild,value:d.lastChild,labels:new Map}
+ }
+ const U=gizmo.ui,show=!!g?.visible&&editing
+ U.root.hidden=!show;if(!show)return
+ const r=canvas.getBoundingClientRect(),scr=v=>{const p=v.clone().project(camera);return [r.left+(p.x+1)/2*r.width,r.top+(1-p.y)/2*r.height]}
+ // corners round the part: its box, projected
+ const box=new T.Box3();for(const o of partMeshes(gizmo.part))if(o.visible)box.expandByObject(o)
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9
+ for(let k=0;k<8;k++){const [x,y]=scr(new V(k&1?box.max.x:box.min.x,k&2?box.max.y:box.min.y,k&4?box.max.z:box.min.z));x0=min(x0,x);y0=min(y0,y);x1=max(x1,x);y1=max(y1,y)}
+ Object.assign(U.frame.style,{left:x0-8+'px',top:y0-8+'px',width:x1-x0+16+'px',height:y1-y0+16+'px'})
+ // names at the handle ends
+ const hot=gizmo.drag?.axis??gizmo.hover,names=GIZMO_NAMES[gizmo.mode]
+ for(const h of gizmo.handles){const o=h.userData;if(!o.label)continue
+  let el=U.labels.get(h);if(!el){el=document.createElement('div');el.className='gl';el.style.setProperty('--c','#'+o.base.toString(16).padStart(6,'0'));U.root.append(el);U.labels.set(h,el)}
+  el.hidden=!h.visible;if(!h.visible)continue
+  el.textContent=gizmo.mode==='move'&&o.axis==='x'&&GIZMO_SPREAD[gizmo.part]||names[o.axis]
+  const [x,y]=scr(h.getWorldPosition(new V));el.style.left=x+'px';el.style.top=y+'px';el.classList.toggle('hot',o.axis===hot)
+  // an axis pointing at the camera ends on the middle: its name would sit on the Size name, so it shows only when pointed at
+  if(o.axis!=='u'&&o.axis!==hot){const [cx,cy]=scr(g.position);el.hidden=Math.hypot(x-cx,y-cy)<36}
+ }
+ // the value while dragging: the stretch as a percent of where it started, or the move offset
+ const d=gizmo.drag;U.value.hidden=!d
+ if(d){const h=gizmo.handles.find(q=>q.visible&&q.userData.label&&q.userData.axis===d.axis),[x,y]=scr((h||g).getWorldPosition(new V))
+  U.value.textContent=d.move?names[d.axis]+'  '+(cfg[d.slot]>=0?'+':'')+cfg[d.slot].toFixed(2):(d.axis==='u'||d.single?'Size':names[d.axis])+'  '+Math.round(cfg[d.slots[d.axis==='u'||d.single?0:{x:0,y:1,z:2}[d.axis]]]/d.start[d.axis==='u'||d.single?0:{x:0,y:1,z:2}[d.axis]]*100)+'%'
+  U.value.style.left=x+'px';U.value.style.top=y+'px'}
 }
 function gizmoNdc(e){const r=canvas.getBoundingClientRect();return new T.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1)}
 // Pointer down in the Studio. Returns true when the gizmo or a part took the click (so the camera does not orbit on a handle).
@@ -10530,7 +10584,7 @@ function gizmoStart(e,axis){
   const tip=project(centre.clone().add(dirs[axis].clone().applyQuaternion(quat).multiplyScalar(gizmo.group.scale.x)))
   dir=tip.clone().sub(o);len=Math.max(40,dir.length());dir.normalize()
  }
- for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.axis===axis?0xffe14d:h.userData.base)
+ for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.axis===axis?GIZMO_HOT:h.userData.base)
  studioCheckpoint('cfg',false)
  gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,axis,slots,single:single!==undefined,start:slots.map(i=>cfg[i]),dir,len}
  try{canvas.setPointerCapture(e.pointerId)}catch{}
@@ -10580,7 +10634,7 @@ function gizmoMoveStart(e,axis){
  const o=project(centre),tip=project(centre.clone().add(dirs[axis].clone().applyQuaternion(quat).multiplyScalar(world)))
  const dir=tip.clone().sub(o),len=Math.max(30,dir.length());dir.normalize()
  studioCheckpoint('cfg',false)
- for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.axis===axis?0xffe14d:h.userData.base)
+ for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.axis===axis?GIZMO_HOT:h.userData.base)
  gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,move:true,axis,slot,start:cfg[slot],dir,len,perPixel:world/len/bodySize()}
  try{canvas.setPointerCapture(e.pointerId)}catch{}
  return true
@@ -11861,12 +11915,12 @@ function liveMenuView(){
 }
 // Runs after the game drew its picture (main.js), only while the live menu is up.
 function liveMenuFrame(){
+ if(limbo.studio)return   // the Studio places and draws its boxes inside its own frame (studioPlaceFrame), before the picture
  const now=performance.now();limbo.real=(now-limbo.liveAt)/1000
  if(!limbo.studio&&(paused||editing))liveMenuClose()   // a page opened over it (round end, room page): fold away
- if(limbo.studio)studioMenuView();else liveMenuView()
+ liveMenuView()
  limboMenuPlace()
  limboMenuFrame()
- if(limbo.studio)return   // the Studio's boxes stand in the pause place's scene, drawn with it (studiomenu.js)
  // The boxes are in the world, not on top of it: the screen's depth is first filled from the game picture's own depth
  // (illustration.js hands it out), so the ground, walls or a Toro in front of a box cover it.
  const ac=renderer.autoClear;renderer.autoClear=false;renderer.clearDepth()
@@ -12213,7 +12267,7 @@ function studioMenuOpen(){
 function studioMenuClose(){
  if(!limbo.studio)return
  studioMoshStart(()=>renderer.render(limbo.scene,camera))
- limbo.field?.blur();limbo.typing=null;limbo.drag=null;canvas.style.cursor=''
+ limbo.field?.blur();limbo.typing=null;limbo.drag=null;canvas.style.cursor='';if(gizmo.ui)gizmo.ui.root.hidden=true   // the gizmo's names and frame (gizmo.js) go with it
  for(const p of limboAll())p.mesh.visible=false
  limbo.studio=limbo.live=false;limbo.open='';limbo.listOpen=false
  limbo.panels=studioMenu.saved.panels;limbo.rows=studioMenu.saved.rows;studioMenu.saved=null
@@ -12222,7 +12276,11 @@ function studioMenuClose(){
 // The frame while the Studio is open (main.js, in place of the game's render): the Studio camera and gizmo as render()
 // does them, the pause place's shore, then one draw of its scene.
 function studioPlaceFrame(dt){
- studioFade();gizmoFrame();orbitEditor()
+ studioFade();orbitEditor();camera.updateMatrixWorld()   // this frame's camera, before anything is placed from it
+ gizmoFrame()
+ // the boxes are placed from this frame's camera before the picture is drawn (placed after it, they lagged a frame and
+ // shook while the camera orbits)
+ limbo.real=(performance.now()-limbo.liveAt)/1000;studioMenuView();limboMenuPlace();limboMenuFrame()
  if(gizmo.group&&gizmo.group.parent!==limbo.scene)limbo.scene.add(gizmo.group)
  limbo.shore.update(dt,camera)
  renderer.render(limbo.scene,camera)
@@ -12287,7 +12345,9 @@ function studioMenuPlace(){
  for(const [key,rows] of Object.entries(limbo.rows)){
   if(key==='part'||key==='partOld'){
    const c=studioMenu.part&&(gizmoCentre()??v.centre),d=c?c.clone().sub(v.centre):new V
-   const side=d.dot(right)<-.05*v.s?-1:1,u=d.y/v.s
+   // the side flips only once the part is clearly on the other side (.3 view sizes): a part near the middle (head, body)
+   // crossed a single line again and again while orbiting or idling, and the list jumped side to side
+   const x=d.dot(right)/v.s,side=studioMenu.partSide=x<-.3?-1:x>.3?1:studioMenu.partSide??(x<0?-1:1),u=d.y/v.s
    const tall=rows.filter(p=>limboShows(p)).reduce((a,p)=>a+p.h+.035,0)
    stack(rows,side*1.35,max(-1.05+tall,min(.95,u+tall/2)),-side*.25);continue
   }
@@ -12590,7 +12650,7 @@ function frame(now){
   // Paint mode: the Toro holds perfectly still (pose, ears, face and grass all frozen) until one of its settings changes.
   const sig=editing&&brush.on?cfg.join():null,still=sig!==null&&sig===stillSig
   stillSig=sig
-  if(still){}
+  if(still){if(myPaint.fur===-1)composite(myPaint,pickedHex(cfg,CFG_FUR_RGB))}   // still, but a new stroke shows at once (the body's paint is otherwise redrawn in its animation, paint.js bodyPaint)
   else if(freeze>0)freeze-=dt
   else{const a=perf.on?performance.now():0;seatedIn?.drive?.(keys);while(dt>.000001){let h=min(dt,.005);seatStep(h);dt-=h;perf.steps++}if(perf.on)stepMs=performance.now()-a}
  }
