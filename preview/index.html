@@ -6242,7 +6242,8 @@ function followBoom(from,distance){
  let limit=distance
  const near=4.9
  for(const slab of sim.ledges){
-  const entry=obstruction(slab,from,camera.position)*distance
+  // Infinite Parkour: platforms and wall pillars never push the camera in or fade out (only the ground under the Toro limits it, in render.js).
+  const entry=typeof pk!=='undefined'&&pk.on?Infinity:obstruction(slab,from,camera.position)*distance
   slab.entry=entry
   // Keep the full orbit at point-blank range and fade the intervening wall.
   if(entry<distance){const w=ease((entry-near)/2.25)*ease((distance-entry)/1.7);limit=min(limit,distance+(entry-.38-distance)*w)}
