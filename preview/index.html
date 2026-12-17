@@ -340,13 +340,17 @@ function basinFloor(x,z){
 const oceanBottom=-38
 // Bowl ball arena (offline mode): a big grassy crater. The arena radius BOWL_RADIUS tells every terrain function to use the crater.
 const BOWL_RADIUS=90
-const bowlShape={flat:24,rim:64,height:11,goalZ:20,goalHalf:7,goalHeight:5.5,goalDepth:5,ballRadius:1.5,netHeight:24}
+const bowlShape={flat:36,rim:72,height:11,goalZ:30,goalHalf:12,goalHeight:8.5,goalDepth:5,ballRadius:1.5,netHeight:24}
 function bowlHeight(x,z){
  const {flat,rim,height}=bowlShape,r=Math.hypot(x,z)
  if(r<=flat)return 0
  if(r<=rim)return height*(1-Math.cos(Math.PI/2*(r-flat)/(rim-flat)))
- const d=r-rim,slope=height*Math.PI/2/(rim-flat)
- return Math.min(70,height+slope*d+.01*d*d)
+ // Outside: a ridge cresting 2 m past the rim, a long slope down (24 m) to a 6 m flat beach, then the shelf into the sea.
+ const d=r-rim
+ if(d<2)return height+1.2*Math.sin(Math.PI/2*d/2)
+ if(d<26)return .3+(height+.9)*(1+Math.cos(Math.PI*(d-2)/24))/2
+ const e=Math.max(0,d-32)
+ return Math.max(-18,.3-.19*e-.076*Math.max(0,e-8)**2)
 }
 function seabed(x,z,d){
  const f=Math.min(1,Math.max(0,(d-22)/48))
@@ -2373,7 +2377,8 @@ function expandIsland(sim){
   const scale=sim.radius/24.9
   rebuildTerrain(sim.radius);lawn.scale.set(scale,1,scale)
   lawn.visible=!bowl;bowlLawn.visible=bowl;if(bowl&&!bowlLawn.userData.built)buildBowlLawn()
-  for(const o of [sea,pool,ocean])if(o)o.visible=!bowl
+  // The bowl keeps the sea (its outer slope ends on a beach); only the island's lake pool goes.
+ if(pool)pool.visible=!bowl
   sim.teams.forEach(([x,z],i)=>pads.value[i].set(x,z))
 
  }
@@ -4020,7 +4025,11 @@ function paintedFace(kind,base){
  if(paintedFaces[kind])return paintedFaces[kind]
  const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');g.lineCap='round'
  const line=(pts,w,col)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(pts[0],pts[1]);for(let i=2;i<pts.length;i+=4)g.quadraticCurveTo(pts[i],pts[i+1],pts[i+2],pts[i+3]);g.stroke()}
- if(kind==='x'){line([150,140,258,248,362,360],34,'#c23a36');line([360,144,252,254,148,356],34,'#c23a36')}
+ if(kind==='x'){
+  // Thick straight strokes with square ends.
+  g.lineCap='butt';g.strokeStyle='#c23a36';g.lineWidth=62
+  for(const [a,b,c,e] of [[150,124,362,376],[362,124,150,376]]){g.beginPath();g.moveTo(a,b);g.lineTo(c,e);g.stroke()}
+ }
  else{
   const ink='#2c2430'
   g.fillStyle='#f4f1e4';g.beginPath();g.ellipse(149,228,40,44,0,0,7);g.fill();g.lineWidth=8;g.strokeStyle=ink;g.stroke()
@@ -4929,7 +4938,7 @@ function step(dt){
   vy+=max(0,-2.35-vy)*(1-exp(-dt*19*rotor))
   if(dir.lengthSq()>.01)vel.addScaledVector(dir,dt*rotor*max(0,11-vel.dot(dir))*2.8)
  }
- const gravity=sim.gravityScale*(gliding?16:skyBolt&&t-bolt<.19?11:vy>0&&!vault&&t>boostUntil&&!keys.Space&&!jab&&j>.113?55:27)
+ const gravity=(gliding?16:skyBolt&&t-bolt<.19?11:vy>0&&!vault&&t>boostUntil&&!keys.Space&&!jab&&j>.113?55:27)
  if(vy>0)flight+=(.5-flight)*min(1,dt*gravity/vy)
  else{
  const remaining=(vy+Math.sqrt(vy*vy+54*p.y))/27
