@@ -7635,7 +7635,7 @@ window.toroGearDebug={show(rotY=0,tilt=0,only=-1){
 // Every number that decides how a car feels sits in CARS below, so a car is tuned by editing one row.
 const CARS={
  pickup:{
-  mass:520,size:[1.9,.5,4.3],comY:-.12,      // chassis box (width, height, length) and where its centre of mass sits (low = hard to roll)
+  mass:520,size:[1.8,.42,3.5],comY:-.34,      // chassis box (width, height, length) and where its centre of mass sits (low = hard to roll)
   wheelRadius:.46,wheelWidth:.3,front:1.35,rear:-1.3,track:.98,   // wheel size, axle positions along the truck, half the distance between left and right wheels
   rest:.42,travel:.38,stiffness:30,compress:4.4,relax:2.4,       // suspension: rest length, how far it may move, spring stiffness, damping in and out
   roll:.12,grip:2.6,                                              // body roll (0 = none, higher = leans more in turns), tyre grip
@@ -7703,12 +7703,18 @@ function cartField(C){
  for(let r=0;r<4;r++)for(const [x,z,sx,sz] of [[0,-101-r*2,160,2],[0,101+r*2,160,2],[-101-r*2,0,2,160],[101+r*2,0,2,160]]){shape(root,cube,mat(r%2?0xe9e2d0:0xb6b0a0),x,1.2+r*1.2,z,sx,2.4+r*2.4,sz)}
  // Ramps: base is where the low edge meets the ground, yaw turns them (0 = rising toward +z), length is along the ground.
  function ramp(bx,bz,yaw,len,wid,h,color){
-  const ang=Math.atan2(h,len),L=Math.hypot(len,h),t=.5,dx=Math.sin(yaw),dz=Math.cos(yaw)
-  const cx=bx+dx*len/2,cz=bz+dz*len/2,cy=h/2-t/2*Math.cos(ang)
-  piece(cx,cy,cz,wid,t,L,yaw,-ang,color)
-  // solid wedge under it (looks like a ramp, and nothing drives into the hollow side)
-  piece(bx+dx*(len-.5),h/2-.1,bz+dz*(len-.5),wid,h-.2,1,yaw,0,0x8d8f98)
-  piece(bx-dz*(wid/2+.15),.2,bz+dx*(wid/2+.15),.3,.4,len*.98,yaw,0,0xf2c230,{solid:false}); piece(bx+dz*(wid/2+.15),.2,bz-dx*(wid/2+.15),.3,.4,len*.98,yaw,0,0xf2c230,{solid:false})
+  // Three slabs with a curved entry (a third of the final angle for 2 m, two thirds for 2 m, then the full slope), so the front of a car rolls onto it instead of hitting a step.
+  const dx=Math.sin(yaw),dz=Math.cos(yaw),t=.5
+  let a3=Math.atan2(h,len);for(let k=0;k<8;k++){const r12=2*Math.tan(a3*.35)+2*Math.tan(a3*.7);a3=Math.atan2(h-r12,len-4)}
+  const segs=[[2,a3*.35],[2,a3*.7],[len-4,a3]];let px=0,py=0
+  for(const [run,ang] of segs){
+   const rise=run*Math.tan(ang),L=Math.hypot(run,rise),mx=px+run/2,my=py+rise/2
+   piece(bx+dx*mx,my-t/2*Math.cos(ang),bz+dz*mx,wid,t,L+.1,yaw,-ang,color)
+   if(py+rise>.4){const bh=Math.max(.2,my-.2);piece(bx+dx*mx,bh/2,bz+dz*mx,wid-.2,bh,run,yaw,0,0x8d8f98)}   // solid concrete under each slab
+   px+=run;py+=rise
+  }
+  piece(bx+dx*(len-.5),py/2,bz+dz*(len-.5),wid,py,1,yaw,0,0x8d8f98)
+  piece(bx-dz*(wid/2+.15),.2,bz+dx*(wid/2+.15),.3,.4,len*.98,yaw,0,0xf2c230,{solid:false});piece(bx+dz*(wid/2+.15),.2,bz-dx*(wid/2+.15),.3,.4,len*.98,yaw,0,0xf2c230,{solid:false})
  }
  // A curved quarter pipe: 14 slanted slabs along a circle of radius R, turning from flat to vertical. Rises toward the yaw direction.
  function quarter(bx,bz,yaw,R,wid,color){
