@@ -93,35 +93,6 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
  <kbd id="prompt" hidden>E</kbd>
  <div id="status" hidden></div><div id="scoreboard" hidden><span class="you">0</span><small>first to 5</small><span class="them">0</span></div><div id="help">Click island to play &nbsp; · &nbsp; Esc for controls and rooms</div>
 <style>
-/* Main menu: the island fills the screen, Tora stands on the right (the Studio's orbit camera), the menu card sits on the left. */
-#mainMenu{position:fixed;inset:0;z-index:6;pointer-events:none;background:linear-gradient(90deg,#0d1f4d73,#0d1f4d00 52%)}
-#menuCard{pointer-events:auto;position:absolute;left:clamp(14px,5.5vw,96px);top:50%;transform:translateY(-50%);width:min(370px,92vw);display:flex;flex-direction:column;gap:11px;padding:0 0 18px;background:var(--paper);border:3px solid var(--ink);box-shadow:8px 8px var(--ink);animation:menuIn .55s cubic-bezier(.2,.9,.3,1.15) both}
-@keyframes menuIn{from{opacity:0;translate:-34px 0}}
-#menuCard>:not(#wordmark){margin:0 18px}
-#wordmark{position:relative;display:flex;flex-direction:column;gap:3px;padding:14px 18px 13px;background:var(--blue);color:var(--paper);border-bottom:3px solid var(--ink);overflow:hidden}
-#wordmark b{font:900 62px/.9 "Arial Black",Arial,sans-serif;letter-spacing:-2px;text-shadow:3px 3px var(--ink)}
-#wordmark b small{display:block;font-size:30px;letter-spacing:3px;margin-bottom:1px}
-#wordmark span{font-size:12px;font-weight:800;letter-spacing:.2px}
-#wordmark:after{content:"";position:absolute;right:0;bottom:0;width:104px;height:14px;background:var(--check)}
-/* Name tag floating over Tora's head (a small window with a live text box) and the Edit Tora button under Tora's feet; both follow Tora on screen. */
-#nameTag,#mmEdit{position:fixed;pointer-events:auto}
-#nameTag{translate:-50% -100%;margin-top:-14px;width:176px;background:var(--paper);border:3px solid var(--ink);box-shadow:4px 4px var(--ink);animation:tagPop .5s .25s cubic-bezier(.2,1.4,.4,1) both;transform-origin:50% 100%}
-#nameTag:after{content:"";position:absolute;left:50%;bottom:-13px;margin-left:-9px;width:12px;height:12px;background:var(--paper);border:3px solid var(--ink);border-width:0 3px 3px 0;transform:rotate(45deg) translate(-2px,-2px)}
-#nameTag .bar{display:flex;align-items:center;gap:6px;background:var(--blue);color:var(--paper);font:900 11px Arial,sans-serif;letter-spacing:.6px;text-transform:uppercase;padding:3px 6px;border-bottom:3px solid var(--ink)}
-#nameTag .bar i{width:9px;height:9px;background:var(--sun);border:2px solid var(--ink)}
-#nameTag input{display:block;width:100%;max-width:none;border:0;box-shadow:none;background:transparent;text-align:center;font:900 20px Arial,sans-serif;padding:8px 6px;outline:none;color:var(--ink)}
-#nameTag:focus-within{box-shadow:4px 4px var(--red)}
-#mmEdit{translate:-50% 0;margin-top:10px;width:auto!important;padding:9px 22px!important;background:var(--sun)!important;animation:tagPop .5s .35s cubic-bezier(.2,1.4,.4,1) both}
-@keyframes tagPop{from{opacity:0;scale:.55}}
-#mainMenu button{padding:11px 12px;font:900 15px Arial,sans-serif;border:3px solid var(--ink);border-radius:0;background:var(--paper);color:var(--ink);box-shadow:4px 4px var(--ink)}
-#mainMenu button:hover,#mainMenu button:focus-visible{background:var(--red);color:white;transform:translate(-1px,-1px);outline:none}
-#mainMenu button:active{transform:translate(3px,3px);box-shadow:none}
-#mmPlay{background:var(--blue)!important;color:white!important;font-size:19px!important;padding:14px 12px!important}
-#mmPlay:hover,#mmPlay:focus-visible{background:var(--red)!important}
-#mmPractice{background:#99c7ff!important}
-#mainMenu button:hover:not(#mmPlay),#mainMenu button:focus-visible:not(#mmPlay){background:var(--red)!important}
-.mmRow{display:flex;gap:10px}.mmRow button{flex:1}
-#mmJoinRow{display:flex;gap:8px}#mmJoinRow input{flex:1;min-width:0;max-width:none;padding:7px;font:700 13px Arial,sans-serif}#mmJoinRow button{width:auto;padding:7px 14px}
 #paintDock{position:fixed;left:50%;bottom:16px;translate:-50% 0;z-index:7;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;justify-content:center;max-width:94vw;padding:8px 12px;background:var(--paper);border:3px solid var(--ink);box-shadow:5px 5px var(--ink)}
 #paintDock[hidden]{display:none}
 #paintDock .pg{display:flex;gap:5px;align-items:center;flex-wrap:wrap}#paintDock small{font-weight:900;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
@@ -139,27 +110,9 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 #gearButtons{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
 #panel #gearButtons button{width:auto;height:auto;padding:4px 2px;font-size:12px;font-weight:800;box-shadow:2px 2px var(--ink)}
 #panel #gearButtons button.on{background:var(--sun)}
-#menuCard small{text-align:center;font-size:11px;font-weight:700;opacity:.75}
-body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #help,body.mainmenu header{display:none}
-@media(max-width:720px){#menuCard{left:50%;top:auto;bottom:10px;transform:translateX(-50%);width:min(340px,94vw);gap:8px}#wordmark b{font-size:40px}#wordmark b small{font-size:20px}#mmPlay{padding:10px!important}}
 #perfHud{position:fixed;left:8px;bottom:8px;z-index:30;margin:0;padding:6px 9px;font:700 12px/1.35 Consolas,monospace;color:#9dff9d;background:#000b;border:2px solid #111;pointer-events:none;white-space:pre}
 </style>
 <pre id="perfHud" hidden></pre>
-<div id="mainMenu" hidden><div id="menuCard">
-<div id="wordmark"><b><small>SUPER</small>TORO</b><span>Physics party brawl · 1–4 players</span></div>
-<button id="mmPlay">Play solo</button>
-<div class="mmRow"><button id="mmHost">Host match</button><button id="mmJoin">Join match</button></div>
-<div id="mmJoinRow" hidden><input id="mmCode" placeholder="Paste your friend's invite link" autocomplete="off" spellcheck="false"><button id="mmJoinGo">Join</button></div>
-<button id="mmBowl">Bowl ball (low gravity)</button>
-<button id="mmHorde">Horde survival</button>
-<button id="mmCrate">Loot crate</button>
-<button id="mmPractice">Fruit practice</button>
-<button id="mmSettings">Settings</button>
-<small>Drag Toro to turn · Esc in game opens the controls</small>
-</div>
-<div id="nameTag"><div class="bar"><i></i>name</div><input id="menuNick" maxlength="16" autocomplete="off" spellcheck="false" aria-label="Your name"></div>
-<button id="mmEdit">Edit Toro</button>
-</div>
 <div id="panel" hidden><h2 id="title">Super Toro</h2><input id="codeBox" placeholder="code" autocomplete="off" spellcheck="false" aria-label="Code">
 <div id="gearMenu"><strong>Equip at base</strong><div id="gearPrev"></div><b id="gearName"></b><div id="gearButtons"></div><select id="loadout" hidden><option value="0">Paws</option><option value="1">Waraxe</option><option value="2">Polearm</option><option value="3">Rapier</option><option value="4">Sword</option><option value="5">Katana</option><option value="6">Greatsword</option><option value="7">Scythe</option><option value="8">Twin blades</option></select></div>
 <section id="home">
@@ -4554,7 +4507,7 @@ function paintDockBuild(){
 function paintDockSync(){
  const d=paintDock||paintDockBuild(),custom=cfg[CFG_STYLE]===STYLE_CUSTOM
  if(!custom)brush.on=false
- d.hidden=!(editing&&!inMenu&&brush.on&&custom)
+ d.hidden=!(editing&&brush.on&&custom)
  d.sync()
 }
 
@@ -6137,7 +6090,6 @@ function render(){
  wallRoll+=((wallRide?.n?-.105*(wallRide.n.x*cos(yaw)-wallRide.n.z*sin(yaw)):0)-wallRoll)*(1-exp(-elapsed*10))
  camera.rotateZ(wallRoll);cameraMotion();heavyShake(elapsed);sky.position.copy(camera.position);camera.updateProjectionMatrix()
  camera.updateMatrixWorld();p.y+=altitude
- if(inMenu)placeMenuUI()
  for(const dummy of trainees.values()){
   const axis=camera.position.clone().sub(cameraTarget),rel=dummy.rig.position.clone().add(new V(0,1.52,0)).sub(cameraTarget)
   const f=rel.dot(axis)/axis.lengthSq()
@@ -8401,7 +8353,6 @@ function startHorde(){
  trainees.clear();dummy=null
  $('#status').hidden=false;resumeMouse()
 }
-$('#mmHorde').onclick=startHorde
 // ---- Online horde (browser-hosted rooms only). The host's tab runs the zombies inside the room's own game
 // (hordeRoom.sim, the same tab), so everyone's hits on them are judged there like hits on players and come back to
 // every client as events. Guests draw puppets from the state's actors and get wave/kills/hearts in a 'horde' message.
@@ -8825,7 +8776,6 @@ function startCrate(){
  $('#status').hidden=true;resumeMouse()
  spawnCrate();hint('Punch the crate!',2600)
 }
-$('#mmCrate').onclick=startCrate
 function spawnCrate(){
  const K=crateShared()
  if(crateBannerEl)crateBannerEl.hidden=true
@@ -9240,20 +9190,11 @@ function updatePrompt(){
  v.y=box.max.y+.22;el.textContent=gamepad?'B':'F';screenAnchor(el,v)
 }
 // Main menu: the name tag floats above Tora's head (above the ears or hat) and the Edit Tora button sits under the feet.
-const tagLift=[1.3,1.3,1.6,1.15,1.15,1.3,1.6],hatLiftUp=[0,.2,.3,.1,.3,.25,.95,.25,.8,.45,.7]
-function placeMenuUI(){
- const top=head.getWorldPosition(new V());top.y+=tagLift[cfg[CFG_STYLE]]*cfg[4]+hatLiftUp[cfg[CFG_HAT]|0]
- screenAnchor($('#nameTag'),top)
- const feet=player.position.clone();feet.y-=.08
- screenAnchor($('#mmEdit'),feet)
-}
 function orbitEditor(){
- const pivot=new V(0,1.43+.4*(cfg[1]-1)+.52*(cfg[4]-1)-(inMenu?.1:0),0)
+ const pivot=new V(0,1.43+.4*(cfg[1]-1)+.52*(cfg[4]-1),0)
  const r=max(4.1,6.15*editorZoom*max(1,1.18/camera.aspect))
  camera.position.set(sin(editorYaw)*cos(editorPitch),sin(editorPitch),cos(editorYaw)*cos(editorPitch)).multiplyScalar(r).add(pivot)
  camera.lookAt(pivot)
- const offset=min(.45,($(inMenu?'#menuCard':'#panel').getBoundingClientRect().right+12)/innerWidth)
- camera.translateX(-offset*r*Math.tan(camera.fov*PI/360)*camera.aspect)
 }
 const help=$('#help')
 function hint(text,ms=3300){
@@ -9261,30 +9202,29 @@ function hint(text,ms=3300){
  hint.timer=setTimeout(()=>help.style.opacity=0,ms)
 }
 // The main menu (shown at launch) is its own page. It reuses the Studio's setup: only Tora on the island, orbit camera with Tora to the right of the card.
-let inMenu=false,studioFrom='home',gameOn=false,currentPage='' // gameOn: a solo game is running behind the Esc menu
+let studioFrom='home',gameOn=false,currentPage='' // gameOn: a solo game is running behind the Esc menu
 function panel(page){
- clearKeys();inMenu=page==='menu';const studio=page==='editor';editing=studio||inMenu;paused=!!page;active=!paused
+ if(page==='menu'){limboMainOpen();return}   // the main menu: the pause place, opened at start (limbo.js)
+ if(page!=='editor'&&limbo.main&&limbo.state)limboMainClose()   // anything else started from it (a game, a room page) closes it first
+ clearKeys();const studio=page==='editor';editing=studio;paused=!!page;active=!paused
  if(paused&&captured())document.exitPointerLock()
  if(!studio&&limbo.studio)studioMenuClose()
- $('#panel').hidden=!paused||inMenu||studio   // the Studio has its own boxes in the world (studiomenu.js)
- $('#mainMenu').hidden=!inMenu;document.body.classList.toggle('mainmenu',inMenu)
+ $('#panel').hidden=!paused||studio   // the Studio has its own boxes in the world (studiomenu.js)
  for(let k of ['home','rooms'])$('#'+k).hidden=k!==page
  $('#reefTrips').hidden=!!socket;$('#toMenu').parentElement.hidden=!!socket
  $('#gearMenu').hidden=studio||page==='rooms'&&!playing
  $('#title').textContent=studio?'Toro Studio':page==='rooms'?'Fruit capture  /  Private room':'Super Toro  /  Island'
- if(inMenu)gameOn=false
  currentPage=page
  $('#resume').textContent=playing||gameOn?'Resume':'Play solo'
  $('#practice').textContent=playing?'Restart practice':'Fruit practice'
  $('#help').style.opacity=0
  if(studio){studioHistoryReset();editorYaw=0;editorPitch=.065;editorZoom=1;resetArena([]);studioMenuOpen()}
  paintDockSync()
- if(inMenu){$('#menuNick').value=$('#nick').value;editorYaw=.5;editorPitch=.02;editorZoom=1.05;resetArena([])}
 }
 // Closing with the Esc key must not lock the mouse in the same key press: Esc is also the browser's "release the
 // mouse" key, so the lock would drop at once and reopen the menu. The next click on the island locks it instead.
 function closeMenu(){panel('');hint('Click the island to play',2200)}
-function menu(fromEsc=false){if(inMenu)return;if(paused){if(editing)studioDone();else if(currentPage==='home'&&!gameOn&&!playing&&!socket)panel('menu') // Settings opened from the main menu: Esc goes back to it
+function menu(fromEsc=false){if(paused){if(editing)studioDone();else if(currentPage==='home'&&!gameOn&&!playing&&!socket)panel('menu') // Settings opened from the main menu: Esc goes back to it
  else if(!socket||playing)fromEsc?closeMenu():resumeMouse();else panel('rooms')}else panel(socket?'rooms':'home')}
 $('#cam').onclick=()=>control('KeyC');$('#sound').onclick=()=>control('KeyM')
 $('#menuBtn').onclick=$('#pause').onclick=menu
@@ -9316,17 +9256,10 @@ function resetSlots(shape){studioCheckpoint('cfg',false);cfg=validCfg(cfg.map((v
 // Leaving the Studio (the Done box, Esc): save the look and go back where it was opened from.
 function studioDone(){try{const look=savedLook();localStorage.toraAvatar=JSON.stringify(look);if(freeStash)freeStash=look.slice()}catch{}sendPaint();const back=studioFrom;studioFrom='home';panel(back);practice();if(back==='rooms'&&socket)send({type:'sync'})}
 // Main menu buttons: they drive the same actions as the Esc menu.
-$('#menuNick').oninput=()=>{$('#nick').value=$('#menuNick').value;$('#nick').oninput()} // real time: the name is saved as you type
-$('#menuNick').onkeydown=e=>{e.stopPropagation();if(e.code==='Enter')$('#menuNick').blur()}
-$('#mmPlay').onclick=()=>{panel('');clearCrate();practice();resumeMouse()}
-$('#mmHost').onclick=()=>$('#hostMatch').click()
-$('#mmJoin').onclick=()=>{const row=$('#mmJoinRow');row.hidden=!row.hidden;if(!row.hidden)$('#mmCode').focus()}
-$('#mmJoinGo').onclick=()=>{const code=$('#mmCode').value.trim();if(code){$('#code').value=code;$('#joinGo').click()}else{$('#mmCode').placeholder='Paste the invite link first';$('#mmCode').focus()}}
-$('#mmCode').onkeydown=e=>{if(e.code==='Enter')$('#mmJoinGo').click()}
-$('#mmBowl').onclick=()=>{localMode=true;myId=0;panel('');resetArena([],'bowl');player.position.set(0,0,-12);player.rotation.y=0;yaw=PI;altitude=0;followY=0;focus.copy(player.position);focus.y=1.65;practice();resumeMouse()}
-$('#mmPractice').onclick=()=>{panel('');$('#practice').click()}
-$('#mmEdit').onclick=()=>{studioFrom='menu';panel('editor')}
-$('#mmSettings').onclick=()=>panel('home')
+// Game starts, called by the menu's boxes (limbo.js; the main menu is the pause place's menu too).
+function playSolo(){panel('');clearCrate();practice();resumeMouse()}
+function playBowl(){localMode=true;myId=0;panel('');resetArena([],'bowl');player.position.set(0,0,-12);player.rotation.y=0;yaw=PI;altitude=0;followY=0;focus.copy(player.position);focus.y=1.65;practice();resumeMouse()}
+function playPractice(){panel('');$('#practice').click()}
 $('#toMenu').onclick=()=>panel('menu')
 const guide=$('#guide').innerHTML
 let previousDevice
@@ -9371,7 +9304,7 @@ function gizmoCentre(){
 // Runs every frame (render.js): follows the selected part, keeps a readable size, hides outside the Studio.
 function gizmoFrame(){
  const g=gizmo.group;if(!g)return
- const on=editing&&!inMenu&&gizmo.part&&!fadedParts.has(gizmo.part)
+ const on=editing&&gizmo.part&&!fadedParts.has(gizmo.part)
  const c=on?gizmoCentre():null
  g.visible=!!c
  if(!c){if(!on)gizmo.part=null;return}
@@ -9384,7 +9317,7 @@ function gizmoFrame(){
 function gizmoNdc(e){const r=canvas.getBoundingClientRect();return new T.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1)}
 // Pointer down in the Studio. Returns true when the gizmo or a part took the click (so the camera does not orbit on a handle).
 function gizmoDown(e){
- if(!editing||inMenu)return false
+ if(!editing)return false
  gizmo.ray.setFromCamera(gizmoNdc(e),camera)
  if(gizmo.group?.visible){
   const hit=gizmo.ray.intersectObjects(gizmo.handles.filter(h=>h.visible),false)[0]
@@ -9394,7 +9327,7 @@ function gizmoDown(e){
 }
 // After the brush had its turn: clicking a part selects it (the camera still orbits if you drag).
 function gizmoPick(e){
- if(!editing||inMenu)return
+ if(!editing)return
  gizmo.ray.setFromCamera(gizmoNdc(e),camera)
  const map=new Map(),all=[]
  for(const part of gizmoParts){if(fadedParts.has(part))continue;for(const o of partMeshes(part))if(o.visible){map.set(o,part);all.push(o)}}
@@ -9482,7 +9415,7 @@ function studioCapture(kind){
 }
 // kind 'cfg' (default) or 'paint'. group: merge into the previous checkpoint when it was taken less than 0.5 s ago.
 function studioCheckpoint(kind='cfg',group=true){
- if(!editing||inMenu)return
+ if(!editing)return
  const h=studioHistory,now=performance.now(),prev=h.undo[h.undo.length-1]
  if(group&&prev&&prev.kind===kind&&now-h.last<500){h.last=now;return}
  h.undo.push(studioCapture(kind));if(h.undo.length>h.limit)h.undo.shift()
@@ -10234,7 +10167,7 @@ function limboText(p,age){
  // Death Stranding style: each letter cycles random glyphs, then locks in, left to right.
  const reveal=s=>[...s].map((ch,k)=>ch===' '||age>.06+k*.016?ch:LIMBO_GLYPHS[(Math.random()*LIMBO_GLYPHS.length)|0]).join('')
  const typing=limbo.typing===p,subText=typing?'':p.subFn?p.subFn():p.sub
- const title=reveal(p.title),sub=subText?reveal(subText):'',mine=p.weapon!==undefined&&p.weapon===limbo.current||!!p.isOn?.()
+ const title=reveal(p.titleFn?.()??p.title),sub=subText?reveal(subText):'',mine=p.weapon!==undefined&&p.weapon===limbo.current||!!p.isOn?.()
  const wkey=p.kind==='switch'?p.get()+'/'+(p.dragK||0).toFixed(2):p.kind==='slider'?p.get().toFixed(3)+'/'+(p.dragK||0).toFixed(2):p.kind==='field'?(typing?limbo.field.value+((limbo.real*2|0)%2?'|':''):p.get()):''
  const key=title+'|'+sub+'|'+mine+'|'+wkey;if(key===p.drawn)return;p.drawn=key
  const {ctx,cv}=p;ctx.clearRect(0,0,cv.width,cv.height)
@@ -10328,7 +10261,7 @@ function limboMenuBuild(){
   cat('Toro','look, name, code','toro'),
   cat('Map','day or night, reset','map',{liveHide:true}),
   cat('Settings','picture, sound, stats','settings'),
-  limboPanel('RESUME','',1.05,.3,{icon:'play',accent:LIMBO_COL.green,col:true,subFn:()=>limbo.live?'back to the game':'back to the island',click:limboExit})
+  limboPanel('RESUME','',1.05,.3,{icon:'play',accent:LIMBO_COL.green,col:true,resume:true,titleFn:()=>limbo.main?'PLAY':'RESUME',subFn:()=>limbo.main?'solo on the island':limbo.live?'back to the game':'back to the island',click:()=>limbo.main?limboLeave(playSolo):limboExit()})
  ]
  // Row heights: a plain row .2; a control row has its name on top and the control under it (a slider also has room under
  // its line for the value box while dragging).
@@ -10338,11 +10271,11 @@ function limboMenuBuild(){
  limbo.rows={
   weapon:gearNames.map((n,i)=>limboPanel(n,'',.9,.17,{row:true,part:'hand',weapon:i,big:64,accent:LIMBO_COL.cyan,click:()=>limboEquip(i)})),
   play:[
-   row('Island',{sub:'play solo',click:go(()=>$('#mmPlay').click())}),
-   row('Fruit practice',{sub:'with practice dummies',click:go(()=>$('#mmPractice').click())}),
-   row('Bowl ball',{sub:'low gravity',click:go(()=>$('#mmBowl').click())}),
-   row('Horde survival',{sub:'waves of zombies',click:go(()=>$('#mmHorde').click())}),
-   row('Loot crate',{sub:'open it for gear',click:go(()=>$('#mmCrate').click())}),
+   row('Island',{sub:'play solo',click:go(playSolo)}),
+   row('Fruit practice',{sub:'with practice dummies',click:go(playPractice)}),
+   row('Bowl ball',{sub:'low gravity',click:go(playBowl)}),
+   row('Horde survival',{sub:'waves of zombies',click:go(startHorde)}),
+   row('Loot crate',{sub:'open it for gear',click:go(startCrate)}),
    row('Attacker',onOff(()=>attackerOn,()=>$('#attacker').click()))
   ],
   match:[
@@ -10357,7 +10290,7 @@ function limboMenuBuild(){
    row('Leave room',{liveOnly:true,sub:'back to the island',click:go(()=>$('#leave').click())})
   ],
   toro:[
-   row('Edit Toro',{sub:'the Toro Studio',click:()=>{if(socket)limboLeave(()=>$('#editToro').click());else{studioFrom='';panel('editor')}}}),   // solo: straight in (the Studio is in this place too)
+   row('Edit Toro',{sub:'the Toro Studio',click:()=>{if(socket)limboLeave(()=>$('#editToro').click());else{studioFrom=limbo.main?'menu':'';panel('editor')}}}),   // solo: straight in (the Studio is in this place too)
    row('Name',{kind:'field',hint:'Toro',get:()=>$('#nick').value.trim(),start:()=>$('#nick').value,done:v=>{$('#nick').value=v;$('#nick').oninput()}}),
    row('Code',{kind:'field',hint:'type a code',get:()=>'',liveHide:true,done:v=>{$('#codeBox').value=v;$('#codeBox').onkeydown({key:'Enter',stopPropagation(){}})}})
   ],
@@ -10477,7 +10410,7 @@ function limboMenuPlace(){
   quat:q.clone().multiply(new T.Quaternion().setFromAxisAngle(up,yaw))})
  const ground=(x,z)=>limbo.live?max(terrainHeight(x,z,sim.radius),-1.03):limbo.shore.groundY(x,z)
  const lift=items=>{let l=0;for(const [p,s] of items){const h=(p?.h??.43)/2*v.s+.08*v.s;l=max(l,ground(s.pos.x,s.pos.z)+h-s.pos.y)}for(const [,s] of items)s.pos.y+=l}
- const title=at(-.85,1.02,.3,.16),col=[],home=new Map,page=new Map   // the logo stays put (lifting it with the column pushed it off the top)
+ const title=at(-.6,1.02,.3,.16),col=[],home=new Map,page=new Map   // the logo stays put (lifting it with the column pushed it off the top)
  home.set(limbo.panels[0],at(1.05,.25,.25,-.22))
  limbo.panels.filter(p=>p.col&&limboShows(p)).forEach((p,k,all)=>{const s=at(-.95,.62-k*.28-(k===all.length-1?.04:0),.1,.2);home.set(p,s);col.push([p,s])})
  lift(col);lift([[limbo.panels[0],home.get(limbo.panels[0])]])
@@ -10663,6 +10596,27 @@ function limboEnter(){
  limbo.outline.strength=0
  limboStage()
 }
+// The main menu (start-up, "Main menu", leaving a room): the same place and boxes, opened straight away (no world to slow
+// down, so no transition in), with the island reset behind it. The green box reads PLAY (solo) and Esc does not leave.
+function limboMainOpen(){
+ if(limbo.studio)studioMenuClose()
+ if(captured())document.exitPointerLock()
+ clearKeys();paused=true;active=false;editing=false;gameOn=false;currentPage='menu'
+ $('#panel').hidden=true;$('#help').style.opacity=0;paintDockSync()
+ resetArena([])
+ if(!limbo.scene)limboBuild()
+ limbo.main=true;limbo.state='meadow';limbo.t=0;limbo.real=0;limbo.enteredAt=performance.now()
+ limbo.hover=null;limbo.pan=0;limbo.listOpen=false;limbo.open='';limbo.then=null
+ for(const p of limboAll()){p.mesh.visible=false;p.closing=0;p.drawn='';p.tk=0}
+ document.body.classList.add('limboOn');limbo.outline.strength=0
+ limboStage();limboMenuOpen(limbo.real+.2)
+}
+// Closing the main menu without its way out (something else took over: a game started from code, a room page).
+function limboMainClose(){
+ limbo.state='';limbo.main=false;limbo.open='';limbo.listOpen=false;limbo.typing=null;limbo.drag=null
+ for(const p of limboAll())p.mesh.visible=false
+ limbo.title.group.visible=false;document.body.classList.remove('limboOn');canvas.style.cursor=''
+}
 // ---------- online: the same menu in the live world ----------
 // In a room nothing may stop or slow, so Esc opens the boxes around your Toro right where it stands (Borderlands style):
 // the game keeps running and drawing for everyone; your Toro just stops taking input until you resume. The boxes are
@@ -10738,14 +10692,14 @@ function limboLeave(fn){
  limbo.then=fn;limboExit()
 }
 function limboDone(){
- limbo.state='';paused=false;gameOn=true;canvas.style.cursor='';document.body.classList.remove('limboOn');pauseSoundStop();soundSlow(1)
+ limbo.state='';limbo.main=false;paused=false;gameOn=true;canvas.style.cursor='';document.body.classList.remove('limboOn');pauseSoundStop();soundSlow(1)
  if(limbo.then){const go=limbo.then;limbo.then=null;go();return}
  if(captured())active=true;else hint('Click the island to play',2200)
 }
 function limboKey(k){
  if(limbo.studio){if(!studioMenuKey(k)&&k==='Escape'&&!limbo.typing)menu(true);return}   // Studio: Esc goes up a level, at the top leaves
  if(k!=='Escape'||performance.now()-limbo.enteredAt<300||limbo.state!=='meadow'&&!limbo.live)return
- if(limbo.typing)return;if(limbo.open)limboOpen('');else limboExit()
+ if(limbo.typing)return;if(limbo.open)limboOpen('');else if(!limbo.main)limboExit()   // the main menu has nothing to go back to
 }
 function limboPoint(e){
  const r=canvas.getBoundingClientRect();limbo.mouse.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1)
@@ -10755,7 +10709,7 @@ function limboDown(e){
  if(limbo.state!=='meadow'&&!limbo.live||e.button!==0)return
  const p=limbo.hover;if(!p){if(limbo.open&&!limbo.typing)limboOpen('');return}   // a click on nothing closes the open list
  p.press=limbo.real;limboPress(p,limbo.hoverU)
- if(p.click===limboExit&&!gamepad)try{canvas.requestPointerLock()?.catch(()=>{})}catch{}
+ if(p.resume&&!gamepad)try{canvas.requestPointerLock()?.catch(()=>{})}catch{}
 }
 // Show weapon i in the hand (a preview while pointing through the list, or the real one). Old one: a quick swell
 // (anticipation), then it collapses in white into a pixel burst; the new one comes in a beat later.
@@ -11029,7 +10983,7 @@ function studioMenuOpen(){
  // the picture to mosh from: the pause place if the Studio was opened from its menu, else the game
  const fromPause=limbo.state==='meadow'
  studioMoshStart(fromPause?()=>renderer.render(limbo.scene,limbo.cam):()=>impacts.paint(render))
- if(fromPause){limbo.state='';document.body.classList.remove('limboOn');pauseSoundStop();soundSlow(1)}
+ if(fromPause){limbo.state='';limbo.main=false;document.body.classList.remove('limboOn');pauseSoundStop();soundSlow(1)}
  if(studioMenu.set)for(const p of [...studioMenu.set.panels,...Object.values(studioMenu.set.rows).flat(),...studioMenu.set.extra])limbo.scene.remove(p.mesh)
  studioMenu.saved??={panels:limbo.panels,rows:limbo.rows}
  for(const p of [...studioMenu.saved.panels,...Object.values(studioMenu.saved.rows).flat()])p.mesh.visible=false   // the pause menu's boxes away
@@ -11286,7 +11240,7 @@ function release(k){
  if(k==='secondary'&&charging>=0){charge=min(1,(t-charging)/.85);charging=-1;start('butt')}
 }
 onkeydown=e=>{
- if(editing&&!inMenu&&e.ctrlKey&&!e.altKey&&['KeyZ','KeyY'].includes(e.code)&&!e.target.matches?.('input[type=text],input:not([type])')){
+ if(editing&&e.ctrlKey&&!e.altKey&&['KeyZ','KeyY'].includes(e.code)&&!e.target.matches?.('input[type=text],input:not([type])')){
   e.preventDefault();if(!e.repeat)(e.code==='KeyY'||e.shiftKey?studioRedo:studioUndo)();return
  }
  if(e.code==='F3'){e.preventDefault();if(!e.repeat)hint(debugDraw.toggle(),1900);return}
