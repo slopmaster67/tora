@@ -8135,7 +8135,9 @@ const PK={
  speedCap:3,                             // the multiplier stops here so the Toro stays controllable
  hookReady:false,                        // grapple and balloon segments need the hook (layer 5); off until it exists
  maxRise:3.2,                           // the tallest step up a jump may ask for (the jump itself peaks near 5.2 m)
- homeHeight:60,                          // heights pull back toward 0 over about this many metres, so a long run never climbs forever
+ midHeight:22,                           // heights wander around this (the drawn course sits on a base above the sea)
+ homeHeight:18,
+ maxAbove:22,maxBelow:16,               // hard limits around midHeight: past them a jump or a stair run can only go back toward the middle                          // heights pull back toward 0 over about this many metres, so a long run never climbs forever
  padMin:3.2,padMax:9,                    // landing pad half-size: large at the start, small when hard
  wallPanel:4.5,wallHeight:5.5
 }
@@ -8169,7 +8171,7 @@ function pkSegment(seed,i,entry,prevType=null){
  return pkBuild('pad',rng,i,d,entry)
 }
 // Pull back toward height 0: positive above home (go down more often), negative below, capped at 0.4 so it only tilts the odds.
-function pkPull(y){return Math.max(-.4,Math.min(.4,y/PK.homeHeight))}
+function pkPull(y){return Math.max(-.4,Math.min(.4,(y-PK.midHeight)/PK.homeHeight))}
 function pkTurn(rng,d,h){const t=(rng()-.5)*(.5+1.1*d);return h+t}
 function pkAdvance(e,heading,dist,dy){return {x:e.x+Math.sin(heading)*dist,y:e.y+dy,z:e.z+Math.cos(heading)*dist,heading}}
 function pkBuild(type,rng,i,d,entry){
@@ -8181,7 +8183,8 @@ function pkBuild(type,rng,i,d,entry){
   pieces.push({kind:'island',x:e.x+Math.sin(heading)*len/2,y:e.y,z:e.z+Math.cos(heading)*len/2,w:pad*2,l:len,heading,walls:i%3===0})
   seg.exit=ex
  }else if(type==='gap'){
-  const dy=Math.min(PK.maxRise,(rng()-.5-pkPull(e.y))*(2+4*d)),gapMax=pkReach(dy)*pkSafety(d),gap=gapMax*(.78+.22*rng())
+  let dy=Math.min(PK.maxRise,(rng()-.5-pkPull(e.y))*(2+4*d));if(e.y-PK.midHeight>PK.maxAbove)dy=Math.min(dy,-1);if(PK.midHeight-e.y>PK.maxBelow)dy=Math.max(dy,1)
+  const gapMax=pkReach(dy)*pkSafety(d),gap=gapMax*(.78+.22*rng())
   if(!pkJumpOk(gap,dy,d)){seg.valid=false;return seg}
   const kick=4,land=pad*1.4+rng()*2
   pieces.push({kind:'island',x:e.x+Math.sin(heading)*kick/2,y:e.y,z:e.z+Math.cos(heading)*kick/2,w:pad*2,l:kick,heading,walls:false})
@@ -8189,11 +8192,12 @@ function pkBuild(type,rng,i,d,entry){
   pieces.push({kind:'island',x:far.x,y:far.y,z:far.z,w:pad*2,l:land,heading,walls:false})
   seg.exit=pkAdvance(e,heading,kick+gap+land,dy);seg.maxGap=gap;seg.dy=dy
  }else if(type==='steps'){
-  const n=3+Math.floor(rng()*(2+3*d)),dir=rng()<.5-pkPull(e.y)?1:-1,riser=1.2+1.8*d
+  const n=3+Math.floor(rng()*(2+3*d)),dir=e.y-PK.midHeight>PK.maxAbove?-1:PK.midHeight-e.y>PK.maxBelow?1:rng()<.5-pkPull(e.y)?1:-1,riser=1.2+1.8*d
   let cur=e,dist=0
   for(let k=0;k<n;k++){
-   const gap=Math.min(pkReach(dir*riser)*pkSafety(d)*.7,2+4*d)
-   const nx=pkAdvance(cur,heading,gap+pad*.9,dir*riser)
+   let dd=dir;if(cur.y+dd*riser>PK.midHeight+PK.maxAbove)dd=-1;if(cur.y+dd*riser<PK.midHeight-PK.maxBelow)dd=1
+   const gap=Math.min(pkReach(dd*riser)*pkSafety(d)*.7,2+4*d)
+   const nx=pkAdvance(cur,heading,gap+pad*.9,dd*riser)
    pieces.push({kind:'island',x:nx.x-Math.sin(heading)*pad*.45,y:nx.y,z:nx.z-Math.cos(heading)*pad*.45,w:pad*1.5,l:pad*.9,heading,walls:false})
    cur=nx;dist+=gap+pad*.9;seg.maxGap=Math.max(seg.maxGap,gap)
   }
@@ -8231,10 +8235,102 @@ function pkBuild(type,rng,i,d,entry){
 }
 // The course so far: makes segments 0..count-1 from a seed.
 function pkCourse(seed,count){
- const out=[];let entry={x:0,y:0,z:0,heading:0},prev=null
+ const out=[];let entry={x:0,y:PK.midHeight,z:0,heading:0},prev=null
  for(let i=0;i<count;i++){const s=pkSegment(seed,i,entry,prev);out.push(s);entry=s.exit;prev=s.type}
  return out
 }
+
+// Infinite Parkour (PLAN_parkour.md layers 2 and 3): the course from parkourgen.js drawn as islands, made standable and solid through the game's own
+// slab list (sim.ledges: the Toro stands on a slab top and is blocked by its sides), streamed ahead of the player and dropped behind it, with
+// checkpoints, a split time per checkpoint, and a respawn at the last checkpoint after a fall into the sea. The Toro carries no weapon.
+const PKG={origin:[2400,0],ahead:7,behind:3,fallBelow:10,seed:20261217,pad:.42}
+const pk={on:false,seed:0,segs:[],entry:null,prev:null,at:0,cp:null,cpAt:0,clock:0,lastCp:0,splits:[],falls:0,hud:null,groups:new Map()}
+const PK_COLORS=[0xf2c14e,0x7bc67e,0x5aa9e6,0xe56b6f,0xb48ad9,0xf4a261]
+function pkWorld(p){return {x:PKG.origin[0]+p.x,y:p.y,z:PKG.origin[1]+p.z}}
+function pkLedge(p,top){
+ const w=p.w/2,d=p.l/2,rim=[[w,-d],[w,d],[-w,d],[-w,-d]]
+ const edges=rim.map(([u,v],j)=>{const [b,c]=rim[(j+1)%4],dx=b-u,dz=c-v;return [u,v,dx,dz,dx*dx+dz*dz]})
+ const q=pkWorld(p);return {x:q.x,z:q.z,h:top,a:p.heading,w,d,edges,rim}
+}
+function pkMakeSeg(){
+ const i=pk.segs.length?pk.segs[pk.segs.length-1].index+1:0
+ const seg=pkSegment(pk.seed,i,pk.entry,pk.prev);pk.entry=seg.exit;pk.prev=seg.type
+ seg.ledges=[];seg.root=new T.Group();scene.add(seg.root)
+ const col=new T.Color(PK_COLORS[i%PK_COLORS.length]).lerp(new T.Color(0x2a2f3a),seg.difficulty*.55)
+ const mat=new T.MeshStandardMaterial({color:col,roughness:.8}),top=new T.MeshStandardMaterial({color:col.clone().lerp(new T.Color(0xffffff),.35),roughness:.9})
+ for(const p of seg.pieces){
+  const q=pkWorld(p)
+  if(p.kind==='island'){
+   const h=Math.max(p.y,2),led=pkLedge(p,h);seg.ledges.push(led);sim.ledges.push(led)
+   const thick=Math.min(h+2,p.beam?1.2:6),g=new T.Mesh(new T.BoxGeometry(p.w,thick,p.l),mat);g.position.set(q.x,h-thick/2,q.z);g.rotation.y=p.heading;seg.root.add(g)
+   const s=new T.Mesh(new T.BoxGeometry(p.w-.3,.12,p.l-.3),top);s.position.set(q.x,h+.01,q.z);s.rotation.y=p.heading;seg.root.add(s)
+   if(p.walls){for(const sd of [-1,1]){const wl=new T.Mesh(new T.BoxGeometry(.3,1.1,p.l),mat);wl.position.set(q.x+Math.cos(p.heading)*sd*(p.w/2-.15),h+.55,q.z-Math.sin(p.heading)*sd*(p.w/2-.15));wl.rotation.y=p.heading;seg.root.add(wl)}}
+  }else if(p.kind==='wall'){
+   const top2=p.y+p.h/2,led=pkLedge({x:p.x,y:0,z:p.z,w:.5,l:p.w,heading:p.heading},top2);seg.ledges.push(led);sim.ledges.push(led)
+   const g=new T.Mesh(new T.BoxGeometry(.5,p.h,p.w),new T.MeshStandardMaterial({color:0x9a6b3f,roughness:.9}));g.position.set(q.x,p.y,q.z);g.rotation.y=p.heading;seg.root.add(g)
+  }else if(p.kind==='balloon'||p.kind==='anchor'){
+   const g=new T.Mesh(new T.SphereGeometry(p.radius||.9,16,12),new T.MeshStandardMaterial({color:p.kind==='balloon'?0xe56b6f:0xffd166,roughness:.5}));g.position.set(q.x,p.y,q.z);seg.root.add(g)
+  }
+ }
+ if(seg.checkpoint){   // a gold pole on the last pad of the segment
+  const last=seg.pieces.filter(p=>p.kind==='island').pop();if(last){const q=pkWorld(last),h=Math.max(last.y,2)
+   const pole=new T.Mesh(new T.CylinderGeometry(.08,.08,3.2,8),new T.MeshStandardMaterial({color:0xffe08a}));pole.position.set(q.x,h+1.6,q.z);seg.root.add(pole)
+   const flag=new T.Mesh(new T.BoxGeometry(1.4,.8,.05),new T.MeshStandardMaterial({color:0xffd166,emissive:0x664400}));flag.position.set(q.x+.7,h+2.8,q.z);seg.root.add(flag)}
+ }
+ pk.segs.push(seg)
+}
+function pkDrop(seg){
+ for(const led of seg.ledges){const k=sim.ledges.indexOf(led);if(k>=0)sim.ledges.splice(k,1)}
+ scene.remove(seg.root);seg.root.traverse(o=>{o.geometry?.dispose();o.material?.dispose?.()})
+}
+// Where the Toro is: the segment whose pieces are nearest (feet position in world coordinates).
+function pkNearest(x,z,y){
+ let best=0,bd=1e9
+ for(const s of pk.segs)for(const p of s.pieces){const q=pkWorld(p),d=Math.hypot(q.x-x,q.z-z)+Math.abs(q.y-y)*.25;if(d<bd){bd=d;best=s.index}}
+ return best
+}
+function pkSpawnAt(seg){
+ const isl=seg.pieces.filter(p=>p.kind==='island').pop()||seg.pieces[0],q=pkWorld(isl),h=Math.max(isl.y,2)
+ player.position.set(q.x,0,q.z);player.rotation.y=isl.heading;yaw=isl.heading+PI;altitude=h;vy=0;vel.set(0,0,0);focus.copy(player.position);focus.y=h+1.65;followY=h
+}
+function pkHud(on){
+ let el=document.getElementById('pkHud')
+ if(!on){el?.remove();pk.hud=null;return}
+ if(!el){el=document.createElement('div');el.id='pkHud';el.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);text-align:center;font:900 22px/1.15 system-ui,sans-serif;color:#fff;text-shadow:0 2px 0 #1b2a6b,0 0 8px #1b2a6b;pointer-events:none;white-space:pre;z-index:9'
+  document.body.appendChild(el)}
+ pk.hud=el
+}
+function pkFmt(s){const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padStart(4,'0')}
+function pkStart(seed=PKG.seed){
+ if(pk.on)return
+ sim.equip?.(myId,0)
+ pk.on=true;pk.seed=seed;pk.segs=[];pk.entry={x:0,y:PK.midHeight,z:0,heading:0};pk.prev=null;pk.at=0;pk.splits=[];pk.falls=0;pk.clock=0;pk.lastCp=0
+ for(let n=0;n<PKG.ahead;n++)pkMakeSeg()
+ pk.cp=pk.segs[0];pkHud(true);pkSpawnAt(pk.segs[0])
+ // the first pad is the start: put the Toro at its start end, not the far end
+ const s0=pk.segs[0].pieces[0],q=pkWorld(s0);player.position.set(q.x-Math.sin(s0.heading)*(s0.l/2-1.2),0,q.z-Math.cos(s0.heading)*(s0.l/2-1.2))
+}
+function pkStop(){
+ if(!pk.on)return
+ for(const s of pk.segs)pkDrop(s)
+ pk.segs=[];pk.on=false;pkHud(false)
+}
+function pkFrame(dt){
+ if(!pk.on)return
+ pk.clock+=dt
+ const p=player.position,wx=p.x,wz=p.z,wy=p.y+altitude
+ const at=pkNearest(wx,wz,wy);if(at>pk.at)pk.at=at
+ // a checkpoint segment finished: the Toro is on a later segment
+ for(const s of pk.segs)if(s.checkpoint&&s.index<pk.at&&(!pk.cp||s.index>pk.cp.index)){pk.cp=s;pk.splits.push(+(pk.clock-pk.lastCp).toFixed(1));pk.lastCp=pk.clock}
+ while(pk.segs[pk.segs.length-1].index<pk.at+PKG.ahead)pkMakeSeg()
+ while(pk.segs[0].index<pk.at-PKG.behind){pkDrop(pk.segs.shift())}
+ // a fall: far below the lowest part of the course nearby (the sea), back to the last checkpoint
+ const lowest=Math.min(...pk.segs.map(s=>Math.min(...s.pieces.map(q=>q.y))))
+ if(wy<Math.max(1.2,lowest-PKG.fallBelow)||wy<-.6&&!p.y){pk.falls++;pkSpawnAt(pk.cp)}
+ if(pk.hud)pk.hud.textContent='CHECKPOINT '+(pk.splits.length)+'   '+pkFmt(pk.clock-pk.lastCp)+'\nSEGMENT '+pk.at+(pk.splits.length?'   LAST '+pkFmt(pk.splits[pk.splits.length-1]):'')+'   FALLS '+pk.falls
+}
+function pkGo(seed){playSolo();pkStart(seed)}
+window.toroParkour={start:pkGo,stop:()=>{pkStop();playSolo()},state:()=>({on:pk.on,at:pk.at,segs:pk.segs.map(s=>s.index+':'+s.type),cp:pk.cp&&pk.cp.index,splits:pk.splits,falls:pk.falls,pos:[player.position.x,player.position.y,altitude].map(n=>+n.toFixed(2))}),tp:i=>{const s=pk.segs.find(s=>s.index===i);if(s)pkSpawnAt(s);return !!s},sim:()=>sim.ledges.length}
 
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
 // Spring grab. The grabber's hands and the held Tora are joined by a damped spring; each client moves its own end.
@@ -11698,7 +11794,7 @@ function frame(now){
   else if(freeze>0)freeze-=dt
   else{const a=perf.on?performance.now():0;seatedIn?.drive?.(keys);while(dt>.000001){let h=min(dt,.005);seatStep(h);dt-=h;perf.steps++}if(perf.on)stepMs=performance.now()-a}
  }
- cartFrame(dt0)
+ cartFrame(dt0);pkFrame(dt0)
  if(!paused||editing||!localMode){const a=perf.on?performance.now():0;if(limbo.studio)studioPlaceFrame(dt0);else impacts.paint(render);if(perf.on)renderMs=performance.now()-a}   // the Studio stands in the pause place (studiomenu.js)
  studioMoshFrame(dt0)   // going into or out of the Studio
  if(limbo.live)liveMenuFrame()   // online Esc menu: drawn over the running game (limbo.js)
