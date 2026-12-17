@@ -7821,7 +7821,9 @@ function cartTp(x,z,yaw=0,speed=0){
 }
 // heightAt(x,z) drops a ray from 30 m up through the physics world and returns the height of the first surface (arena coordinates), or null.
 function cartHeight(x,z){const r=new C.RaycastResult();cart.world.raycastClosest(new C.Vec3(cartAt.x+x,cartAt.y+30,cartAt.z+z),new C.Vec3(cartAt.x+x,cartAt.y-5,cartAt.z+z),{skipBackfaces:false},r);return r.hasHit?+(r.hitPointWorld.y-cartAt.y).toFixed(2):null}
-window.toroCart={heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
+// dbg() reports each wheel (touching ground, spring length, push force, drive force) and the chassis tilt, for tuning.
+function cartDbg(){const c=cart.car,b=c.body,q=b.quaternion,e=new T.Euler().setFromQuaternion(new T.Quaternion(q.x,q.y,q.z,q.w),'YXZ');return {pitch:+e.x.toFixed(2),roll:+e.z.toFixed(2),yaw:+e.y.toFixed(2),vel:[b.velocity.x,b.velocity.y,b.velocity.z].map(n=>+n.toFixed(1)),wheels:c.vehicle.wheelInfos.map(w=>({hit:w.isInContact,len:+w.suspensionLength.toFixed(2),force:Math.round(w.suspensionForce),eng:w.engineForce,slip:+(w.skidInfo||0).toFixed(2)}))}}
+window.toroCart={dbg:cartDbg,heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
  press:(code,on=true)=>{cart.keys[code]=on},cars:CARS}
 
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
