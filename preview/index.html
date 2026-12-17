@@ -7910,7 +7910,7 @@ function hordeHurt(source,broken){
  horde.scratches=0;horde.hearts--;hint(horde.hearts?'Ouch: '+horde.hearts+' hearts left':'Overrun!',1800)
  if(!horde.hearts)horde.over=true
 }
-const gibs=[]
+const gibs=[],GIB_CAP=150
 function zombieDie(d){
  d.dead=true;horde.kills++
  const at=d.rig.position.clone()
@@ -7925,13 +7925,15 @@ function zombieDie(d){
    gibs.push({o:piece,v:out.multiplyScalar(3+3*Math.random()).add(new V(0,5+4*Math.random(),0)),w:new V(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(14),born:t})
   })
  }
+ // At most GIB_CAP pieces at once: a sweep through a crowd drops the oldest first.
+ while(gibs.length>GIB_CAP)scene.remove(gibs.shift().o)
  bloodPool(at.x,at.z,1.5);motes(at.clone().setY(at.y+1),26)
  scene.remove(d.rig,d.guard);sim.players.delete(d.id);trainees.delete(d.id)
  tone(180,60,.25,.09)
 }
 function updateGibs(dt){
  for(let i=gibs.length-1;i>=0;i--){
-  const g=gibs[i],o=g.o,floor=ground(o.position.x,o.position.z)+.15
+  const g=gibs[i],o=g.o,floor=aiGround(o.position.x,o.position.z)+.15
   if(o.position.y>floor||g.v.y>0){g.v.y-=22*dt;o.position.addScaledVector(g.v,dt);o.rotation.x+=g.w.x*dt;o.rotation.y+=g.w.y*dt;o.rotation.z+=g.w.z*dt}
   if(o.position.y<floor){o.position.y=floor;g.v.multiplyScalar(.3);g.v.y=abs(g.v.y)<1?0:-g.v.y*.3;g.w.multiplyScalar(.6)}
   const age=t-g.born
