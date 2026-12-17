@@ -8474,6 +8474,73 @@ function pkFrame(dt){
 function pkGo(seed){playSolo();pkStart(seed)}
 window.toroParkour={start:pkGo,stop:()=>{pkStop();playSolo()},state:()=>({on:pk.on,at:pk.at,segs:pk.segs.map(s=>s.index+':'+s.type),cp:pk.cp&&pk.cp.index,splits:pk.splits,falls:pk.falls,score:pk.score,chain:pk.chain,text:pk.text,scoreTable:PKSCORE,pos:[player.position.x,player.position.y,altitude].map(n=>+n.toFixed(2))}),tp:i=>{const s=pk.segs.find(s=>s.index===i);if(s)pkSpawnAt(s);return !!s},sim:()=>sim.ledges.length}
 
+// Grapple (Infinite Parkour, E while pk.on). Targets: course pieces of kind 'anchor' and 'balloon' ({x,y,z,radius,boost}
+// in course coordinates, world = pkWorld(piece), read live from pk.segs because the floating origin moves). The target is
+// the piece within HOOK_RANGE that is nearest the middle of the camera's view (inside HOOK_CONE); a ring marks it, so you
+// know what E will grab. Anchor: a rope pulls the Toro to just under it in about HOOK_TIME, then lets go with its speed
+// (a small lift on release so it carries on in an arc). Balloon: E pops it and the Toro gets vy += boost.
+const HOOK_RANGE=25,HOOK_CONE=Math.cos(.62),HOOK_TIME=.5,HOOK_HANG=1.5
+let hook=null,hookAim=null,hookKit=null
+function hookParts(){
+ if(hookKit)return hookKit
+ const rope=new T.Mesh(new T.CylinderGeometry(.055,.055,1,6).translate(0,.5,0).rotateX(PI/2),new T.MeshBasicMaterial({color:0xfff1c0}))
+ const ring=new T.Mesh(new T.RingGeometry(.9,1,40),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.9,side:T.DoubleSide,depthTest:false}))
+ rope.visible=ring.visible=false;ring.renderOrder=9;scene.add(rope,ring)
+ return hookKit={rope,ring}
+}
+// the Toro's feet in world coordinates
+const hookFeet=()=>new V(player.position.x,player.position.y+altitude,player.position.z)
+function hookTarget(){
+ if(!pk?.on)return null
+ const eye=camera.getWorldPosition(new V()),look=camera.getWorldDirection(new V()),me=hookFeet()
+ let best=null,bs=-1
+ for(const s of pk.segs)for(const p of s.pieces){
+  if((p.kind!=='anchor'&&p.kind!=='balloon')||p.popped)continue
+  const q=pkWorld(p),at=new V(q.x,q.y,q.z)
+  if(at.distanceTo(me)>HOOK_RANGE)continue
+  const c=at.clone().sub(eye).normalize().dot(look);if(c<HOOK_CONE||c<=bs)continue
+  bs=c;best={p,seg:s}
+ }
+ return best
+}
+// E (input.js, while the course runs)
+function hookFire(){
+ const tg=hookAim;if(!tg){hint('Nothing to grab: aim at a gold ball or a balloon',1200);return}
+ const q=pkWorld(tg.p)
+ if(tg.p.kind==='balloon'){tg.p.popped=true;hookPop(tg);vy=max(vy,0)+(tg.p.boost||12);tone(900,300,.12,.06);swish(.6);return}
+ const from=hookFeet(),to=new V(q.x,q.y-HOOK_HANG,q.z)
+ hook={p:tg.p,from,to,age:0,time:max(.25,min(.8,from.distanceTo(to)/30))*(HOOK_TIME/.5)};tone(300,700,.12,.05);swish(.7)
+}
+// the balloon's mesh: p.mesh if the course keeps it, else the sphere of the segment sitting at the piece's place
+function hookPop(tg){
+ const q=pkWorld(tg.p);let m=tg.p.mesh
+ if(!m)tg.seg.root?.traverse(o=>{if(!m&&o.isMesh&&Math.hypot(o.position.x-q.x,o.position.y-q.y,o.position.z-q.z)<.05)m=o})
+ if(m)m.visible=false
+ pixelBurst(new V(q.x,q.y,q.z),14,5,.22,.05)
+}
+// Every physics step (seatStep, input.js), before the Toro's own step: while hooked, the rope sets the velocity so the
+// Toro reaches the anchor point at the end of hook.time (ease-in: the pull speeds up), then lets go.
+function hookStep(h){
+ const H=hook;if(!H)return
+ if(!pk?.on||rag){hook=null;return}
+ H.age+=h
+ const me=hookFeet(),left=H.to.clone().sub(me),dist=left.length(),rest=max(.05,H.time-H.age)
+ if(dist<.6||H.age>=H.time+.15){hook=null;vy=max(vy,4);return}   // let go with the speed it has, a little lift
+ const v=left.multiplyScalar(min(45,dist/rest*1.15)/max(dist,1e-3))
+ vel.set(v.x,0,v.z);vy=v.y+.5*h*30
+ if(player.position.y<=0&&v.y>0)player.position.y=.02   // off the ground so the step treats it as flight
+}
+function hookFrame(){
+ const K=hookParts()
+ hookAim=pk?.on&&!hook?hookTarget():null
+ K.ring.visible=!!hookAim
+ if(hookAim){const q=pkWorld(hookAim.p),r=(hookAim.p.radius||.9)*1.35*(1+.08*sin(t*9));K.ring.position.set(q.x,q.y,q.z);K.ring.scale.setScalar(r);K.ring.quaternion.copy(camera.quaternion)
+  K.ring.material.color.set(hookAim.p.kind==='balloon'?0xffb3b8:0xffffff)}
+ K.rope.visible=!!hook
+ if(hook){const hand=sides[0].hand.getWorldPosition(new V()),q=pkWorld(hook.p),end=new V(q.x,q.y,q.z);hand.y+=altitude   // the rig's world position leaves out altitude (as in fx.js)
+  K.rope.position.copy(hand);K.rope.lookAt(end);K.rope.scale.set(1,1,hand.distanceTo(end))}
+}
+
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
 // Spring grab. The grabber's hands and the held Tora are joined by a damped spring; each client moves its own end.
 // hand: spring anchor distance in front of the grabber (m). stiffness: pull per metre of stretch (per unit mass).
@@ -12193,7 +12260,8 @@ function control(k){
  // Solo island play: Esc goes to the pause place (limbo.js); in a room it opens the same menu in the live world.
  if(k==='Escape'){if(captured())document.exitPointerLock();else if(performance.now()-lockLostAt>300){if(limboOk())limboEnter();else if(liveMenuOk())liveMenuOpen();else menu(true)}return}
  if(paused||rag||!k)return
- if(kitchen&&!kitchen.over){if(k==='grab'){kitchenPress('use');return}if(k==='primary')kitchenPress('chop')}   // Snack Panic: F uses the kitchen, a punch also chops (kitchen.js)
+ if(kitchen&&!kitchen.over){if(k==='grab'){kitchenPress('use');return}if(k==='primary')kitchenPress('chop')}
+ if(pk?.on&&k==='skill'){hookFire();return}   // Infinite Parkour: E is the grapple (grapple.js)   // Snack Panic: F uses the kitchen, a punch also chops (kitchen.js)
  if(seatedIn&&SEAT_KEYS.has(k)){keys[k]=true;if(k==='Space')seatSpace();return}   // seated: the key is the vehicle's (seatStep), no Toro action
  active=true;keys[k]=true
  if(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(k))autoFollow=true
@@ -12342,6 +12410,7 @@ function toggleSound(){enabled=!enabled;$('#waves').setAttribute('d',enabled?'M1
 let seatedIn=null
 const SEAT_KEYS=new Set(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'])
 function seatStep(h){
+ hookStep(h)   // the parkour grapple's pull, before the Toro's own step (grapple.js)
  if(!seatedIn)return step(h)
  const all=keys,sx=dx,sz=dz
  keys=Object.fromEntries(Object.entries(all).filter(([k])=>!SEAT_KEYS.has(k)));dx=dz=0   // the stick is the vehicle's too
@@ -12414,7 +12483,7 @@ function frame(now){
   else if(freeze>0)freeze-=dt
   else{const a=perf.on?performance.now():0;seatedIn?.drive?.(keys);while(dt>.000001){let h=min(dt,.005);seatStep(h);dt-=h;perf.steps++}if(perf.on)stepMs=performance.now()-a}
  }
- cartFrame(dt0);pkFrame(dt0)
+ cartFrame(dt0);pkFrame(dt0);hookFrame()
  if(!paused||editing||!localMode){const a=perf.on?performance.now():0;if(limbo.studio)studioPlaceFrame(dt0);else impacts.paint(render);if(perf.on)renderMs=performance.now()-a}   // the Studio stands in the pause place (studiomenu.js)
  studioMoshFrame(dt0)   // going into or out of the Studio
  if(limbo.live)liveMenuFrame()   // online Esc menu: drawn over the running game (limbo.js)
