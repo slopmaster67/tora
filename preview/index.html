@@ -9908,7 +9908,8 @@ function limboPanel(title,sub,w,h,opts={}){
   fragmentShader:`varying vec2 vUv;uniform sampler2D map;uniform float open,flick,fade,mul;
   void main(){gl_FragColor=texture2D(map,vUv)*open*flick*fade*mul;}`})
  const text=new T.Mesh(new T.PlaneGeometry(w,h),textMat(1))
- const echoes=[.2,.08].map((m,k)=>{const e=new T.Mesh(text.geometry,textMat(m));e.renderOrder=11-k;return e})
+ // Four copies: the first two always there, the last two only while pointed at (two extra faint layers on hover).
+ const echoes=[.2,.1,.07,.04].map((m,k)=>{const e=new T.Mesh(text.geometry,textMat(m));e.renderOrder=11-k;e.userData.mul=m;return e})
  // The thin line under the title is its own sheet, nearer the box: it moves less than the title (extra depth).
  const subCv=document.createElement('canvas');subCv.width=cv.width;subCv.height=cv.height
  const subTex=new T.CanvasTexture(subCv);subTex.premultiplyAlpha=true
@@ -10060,7 +10061,7 @@ function limboMenuFrame(){
   const j=p.jolt,boxZ=LIMBO_SLICES[2]*j   // the box sinks one slice back
   p.box.position.z=boxZ
   p.text.position.z=LIMBO_TEXT_Z+.13*j   // the text jumps out towards you
-  p.echoes.forEach((e,k)=>{e.position.z=p.text.position.z-(k+1)*(.012+.03*j)})
+  p.echoes.forEach((e,k)=>{e.position.z=p.text.position.z-(k+1)*(.012+.03*j);e.material.uniforms.mul.value=e.userData.mul*(k<2?1:max(0,min(1,j)))})
   p.subMesh.position.z=LIMBO_TEXT_Z*.6+.045*j   // the thin line moves about a third as far as the title
   // Press: squash flat (60 ms), spring back with a dim (250 ms).
   const pa=now-p.press,squash=pa<.06?ease(pa/.06):pa<.31?1-limboSpring((pa-.06)/.25*.3):0
