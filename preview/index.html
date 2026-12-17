@@ -2575,13 +2575,18 @@ return {caustics,coastRadius,ocean,sweep:(a,b)=>brush?.(a,b),sky,pool,sunlight,c
 // Reduced-resolution diffuse transport and ambient visibility. Alpha stores occlusion.
 function makeRadiance(T,source){
  const buffer=new T.WebGLRenderTarget(1,1,{depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter})
+ // GTAO is noisy by design (a few random directions per pixel). Standard cure: each frame's result goes to `raw`, then a temporal pass blends it with the previous
+ // frames' result reprojected to this frame's pixel (rejected where the depth no longer matches), and the existing depth-aware blur in illustration.js does the rest.
+ const raw=new T.WebGLRenderTarget(1,1,{depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter})
+ const hist=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter,type:T.HalfFloatType}))
+ let histAt=0,histValid=false,frameIdx=0,sizeKey='';const prevEye=new T.Matrix4()
  const scene=new T.Scene()
  const {paint,depthMap,clip,proj}=source.uniforms
- const uniforms={paint,depthMap,clip,proj,eyeWorld:{value:new T.Matrix4()},proxy:{value:[]},bounceColor:{value:[]},coastRadius:{value:0},waveClock:{value:0},causticMap:{value:null},causticCenter:{value:new T.Vector2()}}
+ const uniforms={frameIdx:{value:0},paint,depthMap,clip,proj,eyeWorld:{value:new T.Matrix4()},proxy:{value:[]},bounceColor:{value:[]},coastRadius:{value:0},waveClock:{value:0},causticMap:{value:null},causticCenter:{value:new T.Vector2()}}
  const shader=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,vertexShader:source.vertexShader,
  fragmentShader:`varying vec2 v;uniform sampler2D paint,depthMap;uniform vec2 clip;uniform mat4 proj,eyeWorld;
  float z(vec2 uv){return clip.x/(1.-texture2D(depthMap,uv).x*(1.-clip.x/clip.y));}
-  uniform vec4 proxy[10];uniform float coastRadius;uniform float waveClock;
+  uniform float frameIdx;uniform vec4 proxy[10];uniform float coastRadius;uniform float waveClock;
  uniform vec3 bounceColor[10];
  ${causticGLSL}
  vec3 gather(vec3 p,vec3 n){
@@ -2646,10 +2651,11 @@ function makeRadiance(T,source){
    vec3 V=normalize(-p);
    vec2 reach=vec2(proj[0][0],proj[1][1])*.5*radius/max(.3,-p.z);
    reach=min(reach,vec2(.16));
-   float turn=.37,push=.5;   // fixed pattern, no per-pixel noise: noise that does not move with the surface shimmers when the camera moves
+   float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));   // interleaved gradient noise (Jimenez), different every frame:
+   float turn=fract(ign+frameIdx*.618034),push=fract(ign*7.31+.37+frameIdx*.381966);   // the temporal pass below averages it out, the usual GTAO set-up
    float visible=0.;
-   for(int s=0;s<3;s++){
-    float phi=(float(s)+turn)*PI/3.;
+   for(int s=0;s<2;s++){
+    float phi=(float(s)+turn)*PI*.5;
     vec2 dir=vec2(cos(phi),sin(phi));
     vec3 slice=vec3(dir,0.),axis=normalize(cross(slice,V)),ortho=slice-dot(slice,V)*V;
     vec3 slab=n-axis*dot(n,axis);float flatLen=max(length(slab),1e-4);
@@ -2674,7 +2680,7 @@ function makeRadiance(T,source){
     float arc=.25*(-cos(2.*h1-gamma)+cg+2.*h1*sg)+.25*(-cos(2.*h2-gamma)+cg+2.*h2*sg);
     visible+=flatLen*arc;
    }
-   return 1.-clamp(visible/3.,0.,1.);
+   return 1.-clamp(visible*.5,0.,1.);
   }
   vec4 indirect(vec3 p){
    vec3 dx=dFdx(p),dy=dFdy(p),n=normalize(cross(dx,dy)+vec3(0.,0.,1e-8));
@@ -2691,15 +2697,44 @@ function makeRadiance(T,source){
   gl_FragColor=p.z< -76.?vec4(0.):indirect(p);
  }`})
  scene.add(new T.Mesh(new T.PlaneGeometry(2,2),shader))
+ const resolveUniforms={raw:{value:raw.texture},hist:{value:null},depthMap,clip,proj,eyeWorld:uniforms.eyeWorld,prevView:{value:new T.Matrix4()},valid:{value:0},mode:{value:0}}
+ const resolve=new T.ShaderMaterial({uniforms:resolveUniforms,depthTest:false,depthWrite:false,vertexShader:source.vertexShader,
+ fragmentShader:`varying vec2 v;uniform sampler2D raw,hist,depthMap;uniform vec2 clip;uniform mat4 proj,eyeWorld,prevView;uniform float valid,mode;
+ float z(vec2 uv){return clip.x/(1.-texture2D(depthMap,uv).x*(1.-clip.x/clip.y));}
+ void main(){
+  vec4 r=texture2D(raw,v);float d=z(v),acc=r.a;
+  if(d>76.){gl_FragColor=mode<.5?vec4(0.):vec4(0.,1.,0.,1.);return;}
+  if(valid>.5){
+   vec3 p=vec3((v*2.-1.)/vec2(proj[0][0],proj[1][1]),-1.)*d;
+   vec3 pp=(prevView*eyeWorld*vec4(p,1.)).xyz;
+   vec4 q=proj*vec4(pp,1.);vec2 uv=q.xy/max(q.w,.001)*.5+.5;
+   if(q.w>.001&&all(lessThan(abs(uv-.5),vec2(.499)))){
+    vec4 h=texture2D(hist,uv);
+    float keep=1.-smoothstep(.015,.05,abs(h.g*80.-(-pp.z))/max(1.,d));   // same surface as last frame?
+    keep*=1.-smoothstep(.25,.6,abs(h.r-r.a));                             // a big jump is a real change (something moved): trust the new frame
+    acc=mix(r.a,h.r,.88*keep);
+   }
+  }
+  gl_FragColor=mode<.5?vec4(r.rgb,acc):vec4(acc,min(d,79.)/80.,0.,1.);
+ }`})
+ const resolveScene=new T.Scene();resolveScene.add(new T.Mesh(new T.PlaneGeometry(2,2),resolve))
  source.uniforms.radiance.value=buffer.texture
  return (renderer,camera,ortho,size,lights)=>{
   const scale=Math.min(1/3,640/size.x)
   const w=Math.ceil(size.x*scale),h=Math.ceil(size.y*scale)
-  buffer.setSize(w,h);source.uniforms.lightPixel.value.set(1/w,1/h)
+  buffer.setSize(w,h);raw.setSize(w,h);source.uniforms.lightPixel.value.set(1/w,1/h)
+  if(sizeKey!==w+'x'+h){sizeKey=w+'x'+h;hist[0].setSize(w,h);hist[1].setSize(w,h);histValid=false}
   uniforms.eyeWorld.value.copy(camera.matrixWorld)
   for(const k of ['proxy','bounceColor','coastRadius','waveClock'])uniforms[k].value=lights[k].value
   uniforms.causticMap.value=lights.caustic.causticMap.value;uniforms.causticCenter.value.copy(lights.caustic.causticCenter.value)
-  renderer.setRenderTarget(buffer);renderer.render(scene,ortho)
+  uniforms.frameIdx.value=frameIdx=(frameIdx+1)%64
+  renderer.setRenderTarget(raw);renderer.render(scene,ortho)
+  // temporal: this frame's raw result + last frame's, reprojected
+  resolveUniforms.hist.value=hist[histAt].texture;resolveUniforms.valid.value=histValid?1:0
+  resolveUniforms.prevView.value.copy(prevEye).invert()
+  resolveUniforms.mode.value=0;renderer.setRenderTarget(buffer);renderer.render(resolveScene,ortho)
+  resolveUniforms.mode.value=1;renderer.setRenderTarget(hist[1-histAt]);renderer.render(resolveScene,ortho)
+  histAt=1-histAt;histValid=true;prevEye.copy(camera.matrixWorld)
  }
 }
 
