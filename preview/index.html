@@ -9403,9 +9403,9 @@ vec3 pic(sampler2D tex,vec2 uv,float block,float f,float amount,float toward,flo
 void main(){
  vec2 uv=vUv;
  float dark=pow(smoothstep(0.,.45,p),1.3)*(1.-.8*smoothstep(.45,.72,p));            // slow and dark, deepest just before it breaks, then it comes back in colour
- float k=smoothstep(.25,.8,p)*(1.-smoothstep(.88,1.,p));                              // how hard the noise pushes: builds, then dies as the pose settles
+ float k=smoothstep(.25,.68,p)*(1.-smoothstep(.72,.97,p));                              // how hard the noise pushes: builds, then dies as the pose settles
  float f=floor(time*20.);
- float block=max(1.,mix(2.,78.,pow(smoothstep(.28,.74,p),1.5))*(1.-smoothstep(.8,1.,p)));
+ float block=max(1.,mix(2.,78.,pow(smoothstep(.28,.74,p),1.5))*(1.-smoothstep(.7,.96,p)));
  vec2 dd=(uv-centre)*vec2(res.x/res.y,1.);float r=length(dd);
  float toward=k*.16*(1.-r*.4);
  float amount=k*.9;
@@ -9417,7 +9417,7 @@ void main(){
  o=mix(vec3(ol),o,1.-.75*dark)*(1.-.82*dark);
  // The new pose streams in, nearest the Toro first, with a noisy edge.
  vec2 bid=floor(uv*res/max(block,5.));
- float order=r*.8+hash(bid+floor(f*.5))*.6;float front=smoothstep(.5,.95,p)*1.75;
+ float order=r*.8+hash(bid+floor(f*.5))*.6;float front=smoothstep(.45,.86,p)*1.8;
  float use=step(order,front);
  float edge=use*(1.-smoothstep(0.,.1,front-order))*step(.01,k);
  vec3 col=mix(o,n,use);
@@ -9427,9 +9427,9 @@ void main(){
  float row=floor(uv.y*res.y/mix(3.,18.,hash(vec2(f,3.))));
  float on=step(1.-.35*k,hash(vec2(row,f)));
  vec3 bandCol=hsv(hash(vec2(row,f+1.)),.9,.4+.6*grain);
- col=mix(col,bandCol,on*k*.8);
+ col=mix(col,bandCol,on*k*.6);
  float lum=dot(col,vec3(.299,.587,.114));
- col=mix(col,hsv(r*1.5-time*.8+hash(bid)*.2,.9,.3+.9*lum),k*.3*(1.-use*.6));
+ col=mix(col,hsv(r*1.5-time*.8+hash(bid)*.2,.9,.3+.9*lum),k*.22*(1.-use*.8));
  col+=edge*vec3(1.,.97,.9)*.7;
  col+=vec3(.5)*exp(-pow((p-.88)*24.,2.))*step(.3,hash(vec2(f,9.)));                   // one white flicker as it locks
  col*=mix(1.,smoothstep(.95,.35,length((vUv-.5)*vec2(1.2,1.))),dark);
