@@ -99,7 +99,7 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 #wordmark:after{content:"";position:absolute;right:0;bottom:0;width:104px;height:14px;background:var(--check)}
 #menuName{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
 #menuName input{width:62%;max-width:none;font:800 14px Arial,sans-serif;padding:6px 8px}
-#mainMenu button{width:100%;padding:11px 12px;font:900 15px Arial,sans-serif;border:3px solid var(--ink);border-radius:0;background:var(--paper);color:var(--ink);box-shadow:4px 4px var(--ink)}
+#mainMenu button{padding:11px 12px;font:900 15px Arial,sans-serif;border:3px solid var(--ink);border-radius:0;background:var(--paper);color:var(--ink);box-shadow:4px 4px var(--ink)}
 #mainMenu button:hover,#mainMenu button:focus-visible{background:var(--red);color:white;transform:translate(-1px,-1px);outline:none}
 #mainMenu button:active{transform:translate(3px,3px);box-shadow:none}
 #mmPlay{background:var(--blue)!important;color:white!important;font-size:19px!important;padding:14px 12px!important}
@@ -109,7 +109,7 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 .mmRow{display:flex;gap:10px}.mmRow button{flex:1}
 #mmJoinRow{display:flex;gap:8px}#mmJoinRow input{flex:1;min-width:0;max-width:none;padding:7px;font:700 13px Arial,sans-serif}#mmJoinRow button{width:auto;padding:7px 14px}
 #menuCard small{text-align:center;font-size:11px;font-weight:700;opacity:.75}
-body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam{display:none}
+body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #help{display:none}
 @media(max-width:720px){#menuCard{left:50%;top:auto;bottom:10px;transform:translateX(-50%);width:min(340px,94vw);gap:8px}#wordmark b{font-size:40px}#mmPlay{padding:10px!important}}
 </style>
 <div id="mainMenu" hidden><div id="menuCard">
@@ -6894,7 +6894,7 @@ function panel(page){
  $('#practice').textContent=playing?'Restart practice':'Fruit practice'
  $('#help').style.opacity=0
  if(studio){editorYaw=0;editorPitch=.065;editorZoom=1;resetArena([]);editor()}
- if(inMenu){$('#menuNick').value=$('#nick').value;editorYaw=.5;editorPitch=.02;editorZoom=1.2;resetArena([])}
+ if(inMenu){$('#menuNick').value=$('#nick').value;editorYaw=.5;editorPitch=.02;editorZoom=1.05;resetArena([])}
 }
 // Closing with the Esc key must not lock the mouse in the same key press: Esc is also the browser's "release the
 // mouse" key, so the lock would drop at once and reopen the menu. The next click on the island locks it instead.
