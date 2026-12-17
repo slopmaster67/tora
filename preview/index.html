@@ -48,6 +48,12 @@ input,select{max-width:60%;font:inherit;accent-color:#4265df;border:2px solid #2
 </style>
 <style>
  #meters,#prompt{position:fixed;pointer-events:none;transform:translate(-50%,-100%);z-index:2}
+ /* Bowl scoreboard: top centre, two big numbers. */
+ #scoreboard{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:14px;pointer-events:none;font-weight:900;color:#fff;text-shadow:0 2px 0 #121027}
+ #scoreboard[hidden]{display:none}
+ #scoreboard span{font-size:40px;min-width:62px;text-align:center;padding:2px 10px;border-radius:10px}
+ #scoreboard .you{background:#3d8bff}#scoreboard .them{background:#ff6a4d}
+ #scoreboard small{font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.9}
  .meters{position:fixed;pointer-events:none;transform:translate(-50%,-100%);z-index:2;width:50px;height:50px;fill:none;stroke-width:6;stroke-linecap:butt;transition:opacity .2s}
  .meters circle{transition:stroke-dashoffset .12s linear,stroke .2s}
  .meters .track{stroke:#ffffff26}.meters .energy{stroke:#fff4dc}.meters .balance{stroke:#7cc8ff}.meters .notch{stroke:#fff}
@@ -87,7 +93,7 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
  <!-- Two flat rings touching: stamina outside, balance inside; white notch at half balance (the crack point). -->
  <svg id="meters" class="meters" viewBox="0 0 48 48" style="opacity:0"><g transform="rotate(-90 24 24)"><circle class="track" cx="24" cy="24" r="19.5"/><circle class="track" cx="24" cy="24" r="13.5"/><circle class="energy" cx="24" cy="24" r="19.5" pathLength="100" stroke-dasharray="100"/><circle class="balance" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="100"/><circle class="notch" cx="24" cy="24" r="13.5" pathLength="100" stroke-dasharray="1.4 98.6" stroke-dashoffset="-49.3"/></g></svg>
  <kbd id="prompt" hidden>E</kbd>
- <div id="status" hidden></div><div id="help">Click island to play &nbsp; · &nbsp; Esc for controls and rooms</div>
+ <div id="status" hidden></div><div id="scoreboard" hidden><span class="you">0</span><small>first to 5</small><span class="them">0</span></div><div id="help">Click island to play &nbsp; · &nbsp; Esc for controls and rooms</div>
 <style>
 /* Main menu: the island fills the screen, Tora stands on the right (the Studio's orbit camera), the menu card sits on the left. */
 #mainMenu{position:fixed;inset:0;z-index:6;pointer-events:none;background:linear-gradient(90deg,#0d1f4d73,#0d1f4d00 52%)}
@@ -341,11 +347,18 @@ function basinFloor(x,z){
 }
 const oceanBottom=-38
 // Bowl ball arena (offline mode): a big grassy crater. The arena radius BOWL_RADIUS tells every terrain function to use the crater.
-const BOWL_RADIUS=90
-const bowlShape={flat:36,rim:72,height:11,goalZ:30,goalHalf:12,goalHeight:8.5,goalDepth:5,ballRadius:1.5,netHeight:24}
+const BOWL_RADIUS=130
+// goalHalf: half the gap between the uprights; goalHeight: the crossbar; postTop: the uprights' tops. pond: the two ponds
+// behind the side walls (centre x, half sizes, depth).
+const bowlShape={flat:54,rim:108,height:15,goalZ:46,goalHalf:9,goalHeight:5,postTop:17,pond:{x:47,ax:6,az:15,depth:3.4},ballRadius:1.5,netHeight:24}
 function bowlHeight(x,z){
- const {flat,rim,height}=bowlShape,r=Math.hypot(x,z)
- if(r<=flat)return 0
+ const {flat,rim,height,pond}=bowlShape,r=Math.hypot(x,z)
+ if(r<=flat){
+  // Pond dips (the sea level shows as water where the floor goes under it).
+  const dx=(Math.abs(x)-pond.x)/pond.ax,dz=z/pond.az,d=1-dx*dx-dz*dz
+  if(d<=0)return 0
+  const f=Math.min(1,d/.4);return -pond.depth*f*f*(3-2*f)
+ }
  if(r<=rim)return height*(1-Math.cos(Math.PI/2*(r-flat)/(rim-flat)))
  // Outside: a ridge cresting 2 m past the rim, a long slope down (24 m) to a 6 m flat beach, then the shelf into the sea.
  const d=r-rim
@@ -419,16 +432,18 @@ function installFloor(C,make,radius){
 }
 // Bowl furniture that only the ball feels: the net around the rim and the two goals (back, sides, roof).
 function installBowl(C,make){
- const {rim,goalZ,goalHalf,goalHeight,goalDepth,netHeight}=bowlShape,V=C.Vec3
+ const {rim,goalZ,goalHalf,goalHeight,postTop,netHeight}=bowlShape,V=C.Vec3
  const N=48,base=bowlHeight(rim,0)
  for(let i=0;i<N;i++){
   const a=2*Math.PI*i/N,b=make(0,new C.Box(new V(Math.PI*rim/N*1.06,netHeight/2+6,.4)),Math.sin(a)*(rim+.4),base+netHeight/2-6,Math.cos(a)*(rim+.4))
   b.quaternion.setFromEuler(0,a,0)
  }
+ // American-football goalposts: a support pole behind, an arm to the crossbar, two uprights.
  for(const s of [-1,1]){
-  make(0,new C.Box(new V(goalHalf+.3,goalHeight/2,.25)),0,goalHeight/2,s*(goalZ+goalDepth))
-  for(const x of [-1,1])make(0,new C.Box(new V(.25,goalHeight/2,goalDepth/2)),x*goalHalf,goalHeight/2,s*(goalZ+goalDepth/2))
-  make(0,new C.Box(new V(goalHalf+.3,.25,goalDepth/2+.3)),0,goalHeight+.25,s*(goalZ+goalDepth/2))
+  make(0,new C.Box(new V(.25,goalHeight/2,.25)),0,goalHeight/2,s*(goalZ+1.6))
+  make(0,new C.Box(new V(.2,.2,.8)),0,goalHeight,s*(goalZ+.8))
+  make(0,new C.Box(new V(goalHalf+.2,.2,.2)),0,goalHeight,s*goalZ)
+  for(const x of [-1,1])make(0,new C.Box(new V(.2,(postTop-goalHeight)/2,.2)),x*goalHalf,(goalHeight+postTop)/2,s*goalZ)
  }
 }
 function createLayout(C,make,count,radius,baseRadius){
@@ -456,14 +471,13 @@ function createLayout(C,make,count,radius,baseRadius){
   faces.push(base,top.reverse())
   make(0,new C.ConvexPolyhedron({vertices,faces}),x,h/2,z).quaternion.setFromEuler(0,a,0)
  }
- // Bowl: two corner pillars, two long walls inset from the rim, and a step beside each wall (tops are heights above y=0).
+ // Bowl: six pillars all the same size, and a wall each side with a pond behind it (tops are heights above y=0).
  if(radius===BOWL_RADIUS){
-  const up=(x,z,h)=>bowlHeight(x,z)+h
-  slab(22,-22,0,2.6,2.6,up(22,-22,13));slab(-22,22,0,2.6,2.6,up(-22,22,13))
+  const pillar=(x,z)=>slab(x,z,0,2.2,2.2,7)
+  pillar(30,-30);pillar(-30,30)
   for(const s of [-1,1]){
-   slab(s*34,0,0,1.7,13,up(s*34,0,7.5))
-   slab(s*29,-10*s,0,1.9,2.3,up(s*29,-10*s,3))
-   slab(s*29,13*s,0,1.9,2.3,up(s*29,13*s,4.8))
+   slab(s*38,0,0,1.3,9,5)
+   pillar(s*28,-17*s);pillar(s*28,19*s)
   }
   return {ledges,platform}
  }
@@ -598,7 +612,7 @@ function belowTarget(p,candidates){
 // mode 'bowl': the low-gravity ball arena (offline). Otherwise the island.
 function arena(C,count=0,mode=''){
  const bowl=mode==='bowl',radius=bowl?BOWL_RADIUS:2*(38.9+Math.max(0,count-2)*8),extra=radius-24.9,baseRadius=bowl?40:count?radius*.61:23.09
- const gravityScale=bowl?1/3:1
+ const gravityScale=bowl?1/2:1
  const V=C.Vec3,world=new C.World({gravity:new V(0,-19*gravityScale,0),allowSleep:true})
  world.broadphase=new C.SAPBroadphase(world)
  world.solver.iterations=16
@@ -616,7 +630,16 @@ function arena(C,count=0,mode=''){
  const platform=(x,z)=>ledgeAt(x,z)||swimFloor(x,z,radius)
  const bRad=bowl?bowlShape.ballRadius:ballRadius
  const ball=bowl?make(1,new C.Sphere(bRad),0,bRad+.1,0,rubber):make(.66,new C.Sphere(ballRadius),7,.72,0,rubber),blocks=[],teams=[],fruit=[],scores=bowl?[0,0]:[],stock=[],items=[ball]
- ball.linearDamping=.19;ball.angularDamping=.45
+ ball.linearDamping=bowl?.32:.19;ball.angularDamping=.45
+ // Bowl ball meter (heat 0..100): each hit fills it; hits are speed-capped by it (11 m/s cold, up to 20), and the
+ // hit that fills it is the big one (28 m/s), then it resets. Cools after 1.5 s without a hit.
+ function ballStrike(){
+  const v=ball.velocity,sp=v.length(),h=ball.heat||0,next=h+12+Math.min(38,sp)*1.1
+  let cap
+  if(next>=100){cap=28;ball.heat=0;ball.burstAt=clock}else{cap=11+9*h/100;ball.heat=next}
+  if(sp>cap)v.scale(cap/sp,v)
+  ball.lastStrike=clock
+ }
  function respawn(i){
   let b=fruit[i],a=teams[i]
   b.quaternion.set(0,0,0,1);b.position.set(a[0],support(b,0,-1,0)+.018,a[1]);b.aabbNeedsUpdate=true;b.velocity.setZero();b.angularVelocity.setZero();b.wakeUp()
@@ -986,6 +1009,7 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
    b.wakeUp();b.velocity.set(vx*shove,item===6&&special?15:4+strength*4+.18*shove,vz*shove)
    b.angularVelocity.set(.64*shove*vz,3+4*lateral,-.64*shove*vx)
   }
+  if(bowl&&struck===ball)ballStrike()
   for(const b of blocks){
    if(!(item&&sweep?intersectsProp(sweep,item,p,b,contact):near(b.position,ram?3.3:2.61)))continue
    if(item&&sweep){struck=b;transferProp(b);continue}
@@ -1187,10 +1211,13 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   world.step(dt)
 
   if(bowl&&!scores.some(n=>n>=5)){
-   // Goal: the ball's centre is inside a goal box. The ball restarts in the middle after a short pause.
-   const bp=ball.position,{goalZ,goalHalf,goalHeight}=bowlShape
-   if(ball.kickoff){if(clock>=ball.kickoff){ball.kickoff=0;ball.position.set(0,bRad+2,0);ball.velocity.setZero();ball.angularVelocity.setZero();ball.wakeUp()}}
-   else if(Math.abs(bp.x)<goalHalf&&bp.y<goalHeight&&Math.abs(bp.z)>goalZ+1){scores[bp.z>0?0:1]++;ball.kickoff=clock+2.2}
+   // Goal: the ball's centre crosses a goal line outward, between the uprights and above the crossbar. Then it
+   // restarts in the middle after a short pause.
+   const bp=ball.position,{goalZ,goalHalf,goalHeight}=bowlShape,pz=ball.prevZ??bp.z
+   if(ball.kickoff){if(clock>=ball.kickoff){ball.kickoff=0;ball.position.set(0,bRad+2,0);ball.velocity.setZero();ball.angularVelocity.setZero();ball.heat=0;ball.wakeUp()}}
+   else if(Math.abs(pz)<=goalZ&&Math.abs(bp.z)>goalZ&&Math.abs(bp.x)<goalHalf&&bp.y>goalHeight){scores[bp.z>0?0:1]++;ball.kickoff=clock+2.2}
+   ball.prevZ=bp.z
+   if(ball.heat&&clock-ball.lastStrike>1.5)ball.heat=Math.max(0,ball.heat-dt*25)
   }
   for(const b of [...items,...blocks]){
    const r=Math.hypot(b.position.x,b.position.z)
@@ -2337,7 +2364,17 @@ function meadow(blade){
  float tuftShade=.5+.27*sin(p.x*.39+p.y*.19)+.23*cos(p.y*.61-p.x*.08);
  col+=(tuftShade-.5)*vec3(.087,.052,.015)+light*vec3(.93,.86,.47);
  float shore=min((fromPool-1.)*7.,24.9+shoreSize-length(p));
- if(world.y<.6)col=mix(vec3(.88,.74,.53),col,smoothstep(.04,1.85+.84*tuftShade,shore+.24*sin(p.x*3.+p.y)*smoothstep(.0,.75,shore)));
+ if(world.y<.6){
+  float sandW=1.-smoothstep(.04,1.85+.84*tuftShade,shore+.24*sin(p.x*3.+p.y)*smoothstep(.0,.75,shore));
+  col=mix(col,vec3(.88,.74,.53),sandW);
+  // Sand glints: tiny flakes, each a facet tilted its own way; it flashes only when the sun's reflection lines up
+  // with the eye, so specks twinkle as the camera moves. Fades out with distance and under water.
+  vec2 cell=floor(p*9.);vec2 h2=fract(sin(vec2(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3))))*43758.5453);
+  vec2 inCell=fract(p*9.)-.5-(h2-.5)*.6;float flake=1.-smoothstep(.07,.15,length(inCell));
+  vec3 facet=normalize(vec3((h2.x-.5)*1.4,1.,(h2.y-.5)*1.4)),toEye=normalize(cameraPosition-world);
+  float glint=pow(max(0.,dot(facet,normalize(normalize(vec3(-.68,.55,.48))+toEye))),120.)*flake*step(.45,fract(h2.x*7.3));
+  col+=vec3(1.,.95,.8)*2.2*glint*sandW*(1.-smoothstep(12.,40.,distance(cameraPosition,world)))*smoothstep(-1.,-.6,world.y);
+ }
  float seaBed=smoothstep(.12,3.,-world.y);
  vec2 driftBed=p+.97*sin(p.yx*.31)+3.4*cos(p.yx*.12);float reef=.48+.14*sin(.17*driftBed.x+.09*driftBed.y)+.08*cos(.08*driftBed.y);
  vec3 sand=mix(vec3(.36,.66,.61),vec3(.67,.76,.64),smoothstep(.2,.74,reef));
@@ -2364,8 +2401,9 @@ const lawn=mesh(grass,meadow(true),scene);field.receiveShadow=lawn.receiveShadow
 const bowlLawn=mesh(new T.BufferGeometry(),meadow(true),scene);bowlLawn.visible=false;bowlLawn.frustumCulled=false;bowlLawn.receiveShadow=true
 function buildBowlLawn(){
  const pts=[],tips=[],ground=[]
- for(let i=0;i<300000;i++){
+ for(let i=0;i<420000;i++){
   const a=rand()*PI*2,r=(bowlShape.rim+6)*Math.sqrt(rand()),x=sin(a)*r,z=-cos(a)*r,gy=bowlHeight(x,z),n=pts.length
+  if(gy<-.75)continue
   addBlade(pts,tips,x,z,rand)
   for(let k=1;k<9;k+=3)pts[n+k]+=gy
   ground.push(gy,gy,gy)
@@ -2436,9 +2474,9 @@ function cliff(root,slab,neighbors){
 
 }
 let brush
-// The bowl's net all round the rim, and the two goals (posts, crossbar and netting).
+// The bowl's net all round the rim, and the two goalposts (American football: pole, arm, crossbar, uprights).
 function bowlFurniture(sim,parent){
- const {rim,goalZ,goalHalf,goalHeight,goalDepth,netHeight}=sim.bowl,pts=[]
+ const {rim,goalZ,goalHalf,goalHeight,postTop,netHeight}=sim.bowl,pts=[]
  const line=(a,b)=>pts.push(...a,...b)
  const base=bowlHeight(rim,0),N=160
  for(let i=0;i<N;i++){
@@ -2446,18 +2484,12 @@ function bowlFurniture(sim,parent){
   line([x0,base,z0],[x0,base+netHeight,z0])
   for(let y=2;y<=netHeight;y+=2)line([x0,base+y,z0],[x1,base+y,z1])
  }
- const panel=(o,u,v,nu,nv)=>{
-  for(let i=0;i<=nu;i++){const f=i/nu,p=[o[0]+u[0]*f,o[1]+u[1]*f,o[2]+u[2]*f];line(p,[p[0]+v[0],p[1]+v[1],p[2]+v[2]])}
-  for(let j=0;j<=nv;j++){const f=j/nv,p=[o[0]+v[0]*f,o[1]+v[1]*f,o[2]+v[2]*f];line(p,[p[0]+u[0],p[1]+u[1],p[2]+u[2]])}
- }
+ const yellow=lit(0xffd23c),bar=(len,x,y,z,axis)=>{const m=mesh(new T.CylinderGeometry(.2,.2,len,10),yellow,parent,x,y,z);if(axis==='x')m.rotation.z=PI/2;if(axis==='z')m.rotation.x=PI/2;return m}
  for(const s of [-1,1]){
-  const z0=s*goalZ,D=s*goalDepth,W=2*goalHalf
-  panel([-goalHalf,0,z0+D],[W,0,0],[0,goalHeight,0],W,6)
-  for(const x of [-goalHalf,goalHalf])panel([x,0,z0],[0,0,D],[0,goalHeight,0],goalDepth,6)
-  panel([-goalHalf,goalHeight,z0],[W,0,0],[0,0,D],W,goalDepth)
-  const white=lit(0xffffff)
-  for(const x of [-goalHalf,goalHalf])mesh(new T.CylinderGeometry(.22,.22,goalHeight,10),white,parent,x,goalHeight/2,z0)
-  const bar=mesh(new T.CylinderGeometry(.22,.22,W,10),white,parent,0,goalHeight,z0);bar.rotation.z=PI/2
+  bar(goalHeight,0,goalHeight/2,s*(goalZ+1.6))
+  bar(1.6,0,goalHeight,s*(goalZ+.8),'z')
+  bar(2*goalHalf+.4,0,goalHeight,s*goalZ,'x')
+  for(const x of [-goalHalf,goalHalf])bar(postTop-goalHeight,x,(goalHeight+postTop)/2,s*goalZ)
  }
  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(pts,3))
  const net=new T.LineSegments(g,new T.LineBasicMaterial({color:0xf4fbff,transparent:true,opacity:.62}));net.frustumCulled=false;parent.add(net)
@@ -4657,6 +4689,8 @@ function physics(dt,impact,power){
  const b=ball.position
  spot.visible=ground(b.x,b.z)>-.83&&camera.position.y> -1.03
  spot.position.set(b.x,ground(b.x,b.z)+.086,b.z);spot.material.opacity=.45/max(.7,b.y+.3)
+ const board=$('#scoreboard');board.hidden=!sim.bowl
+ if(sim.bowl){board.querySelector('.you').textContent=sim.scores[0];board.querySelector('.them').textContent=sim.scores[1]}
  if(horde){
   const msg=hordeStatus()
   if($('#status').textContent!==msg)$('#status').textContent=msg
@@ -5890,13 +5924,15 @@ function reflectLake(){
   m[2]=clip.x;m[6]=clip.y;m[10]=clip.z+1;m[14]=clip.w
   mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert()
  }
+ // Hidden for the lake reflection, then shown again; the island lawn and lake keep what they were (the bowl hides them).
+ const shown=[pool,lawn].map(o=>o.visible)
  pool.visible=sea.visible=field.visible=lawn.visible=false
  renderer.shadowMap.autoUpdate=false;renderer.setRenderTarget(lakeTarget)
  const hidden=sim.ledges.filter(s=>s.opacity<1&&s.mesh.visible)
  for(const slab of hidden)slab.mesh.visible=false
  renderer.render(scene,mirror);renderer.setRenderTarget(null);renderer.shadowMap.autoUpdate=true
  for(const slab of hidden)slab.mesh.visible=true
- pool.visible=sea.visible=field.visible=lawn.visible=true
+ sea.visible=field.visible=true;pool.visible=shown[0];lawn.visible=shown[1]
 }
 
 // Trace diffuse hemisphere samples against dynamic analytic proxies for the nearby bounce surfaces.
@@ -6229,6 +6265,7 @@ const offTrail=ribbon(0x9af7ff,.16,.134)
 let boostUntil=0,upper=false
 let altId=0,altAt=0,altTick=0,surgeUntil=0,vault=null,cutUntil=0,cutStart=0,altReady=0
 const recoil=spring(19,7),phantoms=[]
+let greatTipPrev=null,greatSent=false
 function cancelAlt(){
  if(altId===4||altId===6||altId===8)action('unguard')
  altId=0;charging=-1
@@ -6410,7 +6447,7 @@ function weaponPose(dt,dir){
    const lateral=dir.x*cos(yaw)-dir.z*sin(yaw)
    swingSide=abs(lateral)>.35?-Math.sign(lateral):swingAge>1.2?1:-swingSide
   }else swingSide*=-1
-  contactPath.clear();swingRequest=false;swingAge=0
+  contactPath.clear();swingRequest=false;swingAge=0;greatTipPrev=null;greatSent=false
  }
  const prev=swingAge/duration
  swingAge+=dt*(1+power*[0,0,.46,.48,.59,.22,.31,.33,.42][i])
@@ -6467,7 +6504,7 @@ function weaponPose(dt,dir){
   rx+=(1.47-rx)*env+(vertical?1.89*(cut-.82)*env:.41*angle*swingSide)
   ry+=vertical?.13:angle*1.2;rz+=vertical?0:.42*angle
   twist=angle*(heavy?.99:.65);lean=(heavy?.35:.15)*reach
-  hit=activeSwing&&!special&&prev<mark&&u>=mark
+  hit=activeSwing&&!special&&prev<mark&&u>=mark&&!heavy
   if(i===4&&activeSwing&&!special){
    const slash=swingSide*(ease((u-.08)/.6)*2-1),reach=cos(1.38*slash)
    X=-.49+.85*slash*env;Y=1.05-.41*slash*env;Z=.46+.87*reach*env
@@ -6725,6 +6762,15 @@ function weaponPose(dt,dir){
   if(rigDrive.speed>4&&dir.lengthSq()<.04)surgeUntil=max(surgeUntil,t+.056)
  }
  obj.position.copy(hand.getWorldPosition(new V()));obj.quaternion.copy(hand.getWorldQuaternion(new T.Quaternion()))
+// Greatsword: the heavy blade lags well behind the hand, so the hit goes out when its tip actually sweeps across the
+ // aim line (toward the target, else straight ahead), not at a fixed point; a late fallback if it never crosses.
+ if(i===6&&activeSwing&&!special&&!greatSent){
+  const tip=obj.localToWorld(new V(0,obj.userData.len,0)),p=player.position
+  const aim=strikeTarget?Math.atan2(strikeTarget.x-p.x,strikeTarget.z-p.z):sweepHeading
+  const rel=Math.atan2(sin(Math.atan2(tip.x-p.x,tip.z-p.z)-aim),cos(Math.atan2(tip.x-p.x,tip.z-p.z)-aim))
+  if(greatTipPrev!=null&&u>.3&&(greatTipPrev<0)!==(rel<0)&&abs(rel)<1.2||u>=.86){hit=true;greatSent=true}
+  greatTipPrev=rel
+ }
  if(hit){
   if([3,4,7,8].includes(i)&&player.position.y>.1&&!special&&vy<3){
    vy=max(vy,i===8?4:i===7?3.4:1.8);boostUntil=t+.16
@@ -8287,9 +8333,21 @@ function paintMeter(el,m){
 }
 // The same meter over every practice dummy / zombie / attacker, so you can see what your hits do.
 const traineeMeters=new Map()
+// The bowl ball's meter: only the inner ring, emptying as the ball heats up; the hit that fills it is the big launch.
+let ballMeter=null,ballBurst=0
+function displayBallMeter(){
+ if(!sim.bowl||editing||paused){if(ballMeter)ballMeter.style.display='none';return}
+ if(!ballMeter){ballMeter=$('#meters').cloneNode(true);ballMeter.removeAttribute('id');for(const o of ballMeter.querySelectorAll('.energy,.track'))o.style.display='none';document.body.appendChild(ballMeter)}
+ ballMeter.style.display='block'
+ const b=sim.ball,heat=b.heat||0
+ paintMeter(ballMeter,{energy:125,balance:heat*2});ballMeter.style.opacity=heat?.95:0
+ screenAnchor(ballMeter,ball.position.clone().add(new V(0,b.shapes[0].radius+.9,0)))
+ if(b.burstAt&&b.burstAt!==ballBurst){ballBurst=b.burstAt;ringAt(ball.position.clone(),3,0xffe7a6,true);tone(90,40,.3,.1)}
+}
 function displayTraineeMeters(){
  for(const [id,el] of traineeMeters)if(!trainees.has(id)||!localMode){el.remove();traineeMeters.delete(id)}
  if(!localMode)return
+ displayBallMeter()
  for(const [id,d] of trainees){
   let el=traineeMeters.get(id)
   if(!el){el=$('#meters').cloneNode(true);el.removeAttribute('id');document.body.appendChild(el);traineeMeters.set(id,el)}
