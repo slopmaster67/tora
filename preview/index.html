@@ -2760,9 +2760,9 @@ function celLight(shader,tinted=false){
  float sun=lit*visibility;
  // The glow line belongs on the light/dark terminator of the surface only. It used to also follow the edge of CAST shadows (sun*(1-sun)), which drew a light band
  // wherever one body part's shadow ends on another: round the neck, at the ears, at every joint, so it looked like light leaking through the head.
- float glowLine=warm+lit*(1.-lit)*2.*visibility;
  float rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.2);
  float warm=visibility*(1.-smoothstep(.0,.092+aa,abs(d+.095)));
+ float glowLine=warm+lit*(1.-lit)*2.*visibility;
  vec3 hue=diffuseColor.rgb/max(max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)),.001);
 ${tinted?`
  // Characters with a colour (skin, fur): the shadow, the glow on the terminator and the rim light all follow how light or dark the colour is,
