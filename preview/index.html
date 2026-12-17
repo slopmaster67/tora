@@ -7629,6 +7629,107 @@ window.toroGearDebug={show(rotY=0,tilt=0,only=-1){
  window.toroGearDebug.list=shown;return shown.length
 },hide(){for(const o of window.toroGearDebug.list||[])scene.remove(o);window.toroGearDebug.list=[]}}
 
+// Toro Cart car models. Every car is built here from soft rounded shapes (side outlines pushed out into 3D with a bevel), glass, lights and detailed wheels, in the car's
+// own space: +z is forward, +x is the car's left, y is up, and the origin sits at the height of the wheel hubs (the ground is at -(wheelRadius + spring rest length)).
+// Original designs, not copies of any real vehicle. Each builder gets the car's group, its settings row, and returns nothing.
+function cartRR(u0,v0,u1,v1,r,n=5){   // a rounded rectangle outline as a list of (forward, up) points
+ const p=[];const corner=(cu,cv,a0)=>{for(let i=0;i<=n;i++){const a=a0+i/n*PI/2;p.push([cu+r*cos(a),cv+r*sin(a)])}}
+ corner(u1-r,v1-r,0);corner(u0+r,v1-r,PI/2);corner(u0+r,v0+r,PI);corner(u1-r,v0+r,PI*1.5);return p
+}
+// Pushes an outline (forward, up) out sideways to the given width, softened by a bevel, and adds it to the car.
+function cartExtrude(parent,pts,width,mat,x=0,y=0,z=0,bevel=.07){
+ const sh=new T.Shape();pts.forEach(([u,v],i)=>i?sh.lineTo(u,v):sh.moveTo(u,v));sh.closePath()
+ const depth=Math.max(.01,width-2*bevel)
+ const g=new T.ExtrudeGeometry(sh,{depth,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,bevelSegments:3,curveSegments:4})
+ g.translate(0,0,-depth/2);g.rotateY(-PI/2)
+ const m=new T.Mesh(g,mat);parent.add(m);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;return m
+}
+function cartMaterials(def){
+ const glass=new T.MeshStandardMaterial({color:0x1d2a36,roughness:.12,metalness:.5});glass.side=T.DoubleSide
+ const chrome=new T.MeshStandardMaterial({color:0xe7ebf1,roughness:.25,metalness:.8})
+ const m={body:lit(def.body),cab:lit(def.cab),trim:lit(def.trim),glass,chrome,lamp:new T.MeshStandardMaterial({color:0xfff2b0,emissive:0xffe9a0,emissiveIntensity:.5,roughness:.4}),
+  tail:new T.MeshStandardMaterial({color:0xd9302b,emissive:0x8a1210,emissiveIntensity:.5,roughness:.5}),seat:lit(0xc98d52),black:lit(0x1c1d22),tyre:lit(0x202128),rim:chrome}
+ for(const k in m)m[k].side=T.DoubleSide
+ return m
+}
+function cartBox(p,m,x,y,z,a,b,c){const o=shape(p,cube,m,x,y,z,a,b,c);o.castShadow=o.receiveShadow=true;return o}
+function cartLamp(p,m,x,y,z,r,sx=1,sy=1,sz=.55){const o=shape(p,sphere,m,x,y,z,r*sx,r*sy,r*sz);return o}
+// A tilted pane of glass: from (u0,v0) to (u1,v1) in the car's side outline, width across.
+function cartPane(p,m,u0,v0,u1,v1,width,x=0,out=.03){
+ const du=u1-u0,dv=v1-v0,len=Math.hypot(du,dv),ang=Math.atan2(dv,du)
+ const o=cartBox(p,m,x,(v0+v1)/2+out*Math.cos(ang),(u0+u1)/2-out*Math.sin(ang),width,.05,len);o.rotation.x=-(PI/2-ang)+PI/2-PI/2;o.rotation.x=-Math.atan2(dv,du);return o
+}
+const CART_MODELS={
+ // The old pickup: round teal body, cream cab with a big windscreen, open bed with a tailgate, chrome bumpers, round lights.
+ pickup(g,d,m,scale=1){
+  const w=1.9
+  cartExtrude(g,cartRR(-2.05,-.34,2.1,.36,.2),w,m.body)                               // lower body, hood and bed floor in one soft shape
+  cartExtrude(g,[[-.38,.3],[-.3,1.02],[-.1,1.2],[.4,1.26],[.62,1.2],[1.15,.62],[1.2,.3]],1.62,m.cab)   // cab
+  cartExtrude(g,[[-.26,.62],[-.2,1.02],[-.04,1.12],[.38,1.17],[.58,1.12],[.98,.66]],1.66,m.glass)   // side windows (a band that pokes out of the cab sides a little)
+  cartPane(g,m.glass,.66,1.16,1.1,.68,1.4)                                            // windscreen
+  cartBox(g,m.glass,0,.72,-.34,1.35,.4,.05)                                           // rear window
+  for(const s of [-1,1]){
+   cartExtrude(g,cartRR(-2.0,.3,-.52,.78,.06,3),.14,m.body,s*.9)                      // bed sides
+   cartBox(g,m.body,s*.97,.48,1.45,.3,.1,1.2)                                         // front fender flare
+   cartBox(g,m.body,s*.97,.48,-1.3,.3,.1,1.25)                                        // rear fender flare
+   cartLamp(g,m.lamp,s*.7,.13,2.12,.2,1,1,.45)                                        // headlight
+   cartBox(g,m.tail,s*.84,.28,-2.07,.3,.22,.08)                                       // taillight
+   cartBox(g,m.chrome,s*1.0,.78,.5,.05,.1,.1)                                         // mirror arm
+   cartBox(g,m.body,s*1.08,.8,.52,.08,.2,.18)                                         // mirror
+  }
+  cartBox(g,m.body,0,.62,-2.0,1.78,.42,.1)                                            // tailgate
+  cartBox(g,m.black,0,.1,2.14,.9,.3,.06)                                              // grille
+  for(const i of [-1,0,1])cartBox(g,m.chrome,i*.22,.1,2.18,.04,.28,.03)
+  cartBox(g,m.chrome,0,-.2,2.22,2.0,.16,.18);cartBox(g,m.chrome,0,-.2,-2.1,2.0,.16,.18)   // bumpers
+  const pipe=mesh(new T.CylinderGeometry(.06,.06,.5,8),m.chrome,g,-.7,-.38,-2.0);pipe.rotation.x=PI/2
+ },
+ // The roadster: low and wide, two seats, folded soft top, round lights, a roll bar and a short tail.
+ roadster(g,d,m){
+  const w=1.68
+  cartExtrude(g,cartRR(-1.95,-.3,1.95,.18,.2),w,m.body)
+  cartExtrude(g,[[.5,.16],[1.0,.2],[1.8,.12],[1.9,.02],[1.95,-.2],[.5,-.2]],w+.01,m.body)   // long hood
+  cartExtrude(g,[[-1.9,.1],[-1.5,.28],[-.9,.28],[-.9,.1]],w-.1,m.body)                       // rear deck
+  cartBox(g,m.black,0,.2,-.15,1.15,.08,1.3)                                                   // cockpit floor
+  for(const s of [-1,1]){
+   cartExtrude(g,cartRR(-.12,.1,.5,.62,.1),.42,m.seat,s*.4,0,-.5)                           // seat base+back
+   cartBox(g,m.body,s*(w/2-.05),.26,-.2,.1,.18,1.5)                                          // door line
+   cartLamp(g,m.lamp,s*.6,.2,1.7,.2,1,1,.7)                                                  // headlight
+   cartBox(g,m.tail,s*.62,.12,-1.95,.34,.12,.08)                                             // taillight
+   const pillar=mesh(new T.CylinderGeometry(.03,.03,.42,6),m.black,g,s*.74,.4,.66);pillar.rotation.x=-.5
+   const bar=mesh(new T.CylinderGeometry(.045,.045,.6,8),m.chrome,g,s*.45,.55,-.95)           // roll bar
+  }
+  cartPane(g,m.glass,.58,.2,.8,.58,1.5)                                                       // low windscreen
+  cartBox(g,m.chrome,0,.6,-.95,1.0,.06,.07)
+  cartExtrude(g,[[-1.2,.28],[-.9,.28],[-.9,.46],[-1.2,.4]],1.3,m.trim)                       // folded soft top
+  cartBox(g,m.chrome,0,-.2,1.98,1.5,.14,.14);cartBox(g,m.chrome,0,-.2,-1.98,1.5,.14,.14)
+  cartBox(g,m.black,0,.0,1.98,.7,.14,.05)
+ },
+ // The monster: the pickup body lifted high on a visible frame with axles, shocks, a roll cage, light bar and exhaust stacks.
+ monster(g,d,m){
+  const body=group(g,0,1.35,0);CART_MODELS.pickup(body,d,m)
+  body.scale.setScalar(1.12);body.position.y=1.5
+  cartBox(g,m.black,0,.35,0,.5,.3,3.6)                                                         // frame rails
+  cartBox(g,m.black,0,.35,0,1.8,.25,.35)
+  for(const z of [d.front,d.rear]){
+   cartBox(g,m.black,0,0,z,d.track*2,.22,.3)                                                   // axle
+   for(const s of [-1,1]){const sh=mesh(new T.CylinderGeometry(.09,.09,1.0,8),m.chrome,g,s*(d.track-.4),.55,z);sh.rotation.z=s*.35;cartBox(g,m.black,s*(d.track-.6),.9,z,.3,.12,.3)}   // shocks
+  }
+  cartBox(g,m.glass,0,2.95,.2,1.45,.2,.1);for(let i=-2;i<=2;i++)cartLamp(g,m.lamp,i*.29,2.95,.28,.1,1,1,.5)   // light bar
+  for(const s of [-1,1]){const st=mesh(new T.CylinderGeometry(.08,.08,1.2,8),m.chrome,g,s*.95,2.2,-1.05);const cap=mesh(new T.CylinderGeometry(.11,.08,.1,8),m.black,g,s*.95,2.82,-1.05)}
+ }
+}
+// One wheel: tyre, rim with lugs; monster tyres get tread blocks. Axis along x.
+function cartWheel(parent,def,m){
+ const g=group(parent),r=def.wheelRadius,wd=def.wheelWidth
+ const tyre=mesh(new T.CylinderGeometry(r,r,wd,24),m.tyre,g);tyre.rotation.z=PI/2
+ const rim=mesh(new T.CylinderGeometry(r*.62,r*.62,wd+.03,20),m.rim,g);rim.rotation.z=PI/2
+ const dish=mesh(new T.CylinderGeometry(r*.4,r*.4,wd+.06,16),m.black,g);dish.rotation.z=PI/2
+ for(let i=0;i<5;i++){const a=i/5*PI*2,lug=mesh(new T.SphereGeometry(r*.06,6,4),m.chrome,g,0,sin(a)*r*.26,cos(a)*r*.26);lug.position.x=wd/2+.045;const l2=lug.clone();l2.position.x=-wd/2-.045;g.add(l2)}
+ if(def.tread)for(let i=0;i<20;i++){const a=i/20*PI*2,b=mesh(new T.BoxGeometry(wd*1.04,r*.16,r*.2),m.tyre,g,0,sin(a)*r*1.0,cos(a)*r*1.0);b.rotation.x=-a}
+ g.traverse(n=>{if(n.isMesh)n.castShadow=n.receiveShadow=true})
+ return g
+}
+
 // Toro Cart, layer 1 (PLAN_toro_cart.md): one drivable pickup on a flat test field with its own small cannon world, far from the island (nothing here touches the
 // island's simulation). toroCart.start() drops the truck and takes over the camera and the keys, toroCart.stop() gives them back.
 // Drive: W/S throttle and reverse, A/D steer, Space handbrake, R put the truck back on its wheels.
@@ -7640,13 +7741,29 @@ const CARS={
   rest:.42,travel:.38,stiffness:30,compress:4.4,relax:2.4,       // suspension: rest length, how far it may move, spring stiffness, damping in and out
   roll:.12,grip:2.6,                                              // body roll (0 = none, higher = leans more in turns), tyre grip
   engine:3200,reverse:1600,brake:60,handbrake:36,steerMax:.52,steerAtSpeed:.2,top:30,   // engine push, reverse push, brakes, steering angle (full at rest, less when fast), top speed m/s
-  body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a
+  body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a,model:'pickup',seats:4
+ },
+ roadster:{
+  mass:380,size:[1.55,.36,3.4],comY:-.3,
+  wheelRadius:.38,wheelWidth:.26,front:1.2,rear:-1.18,track:.8,
+  rest:.32,travel:.28,stiffness:40,compress:5,relax:2.9,
+  roll:.07,grip:3.3,
+  engine:2700,reverse:1300,brake:60,handbrake:40,steerMax:.62,steerAtSpeed:.24,top:36,
+  body:0xd9483b,cab:0xe9e2d0,trim:0x2a2b31,model:'roadster',seats:2
+ },
+ monster:{
+  mass:1100,size:[2.3,.9,4.5],comY:-1.2,
+  wheelRadius:1.0,wheelWidth:.8,front:2.0,rear:-1.9,track:1.55,tread:true,
+  rest:.8,travel:.65,stiffness:19,compress:3.3,relax:1.8,
+  roll:.07,grip:3.0,
+  engine:9500,reverse:4500,brake:130,handbrake:80,steerMax:.46,steerAtSpeed:.2,top:26,
+  body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
  }
 }
 const cart={on:false,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
 const cartAt=new V(3000,6,3000)   // the test field sits far from the island and 6 m up, clear of the sea
 function cartBuildCar(C,def){
- const world=cart.world,body=new C.Body({mass:def.mass,position:new C.Vec3(cartAt.x,cartAt.y+1.4,cartAt.z-82),allowSleep:false})
+ const world=cart.world,body=new C.Body({mass:def.mass,position:new C.Vec3(cartAt.x,cartAt.y+def.wheelRadius+def.rest+.5,cartAt.z-82),allowSleep:false})
  body.addShape(new C.Box(new C.Vec3(def.size[0]/2,def.size[1]/2,def.size[2]/2)),new C.Vec3(0,-def.comY,0))
  body.angularDamping=.35;body.linearDamping=.03
  const vehicle=new C.RaycastVehicle({chassisBody:body,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2})
@@ -7655,19 +7772,10 @@ function cartBuildCar(C,def){
   customSlidingRotationalSpeed:-30,useCustomSlidingRotationalSpeed:true}
  for(const [x,z] of [[-def.track,def.front],[def.track,def.front],[-def.track,def.rear],[def.track,def.rear]])vehicle.addWheel({...opt,chassisConnectionPointLocal:new C.Vec3(x,0,z)})
  vehicle.addToWorld(world)
- // Look: low body, cab, bed with side walls, fenders, bumpers, round headlights; wheels are cylinders turned onto their side.
- const root=group(scene),vis=group(root)
- const mBody=lit(def.body),mCab=lit(def.cab),mTrim=lit(def.trim),mLamp=flat(0xfff2b0),mWheel=lit(0x23242b),mHub=lit(0xd9dde4)
- for(const m of [mBody,mCab,mTrim,mWheel,mHub])m.side=T.DoubleSide
- const parts=[[mBody,0,.02,.15,1.9,.46,4.3],[mCab,0,.52,.55,1.7,.62,1.55],[mTrim,0,.86,.55,1.62,.06,1.45],[mBody,-.88,.34,-1.2,.12,.34,1.7],[mBody,.88,.34,-1.2,.12,.34,1.7],
-  [mBody,0,.34,-2.05,1.9,.34,.12],[mTrim,0,-.1,2.28,2.0,.16,.2],[mTrim,0,-.1,-2.28,2.0,.16,.2],[mBody,0,.15,2.1,1.6,.3,.1]]
- for(const [m,x,y,z,a,b,c] of parts)shape(vis,cube,m,x,y,z,a,b,c)
- for(const x of [-.68,.68])shape(vis,sphere,mLamp,x,.12,2.17,.17,.17,.08)
- const wheels=vehicle.wheelInfos.map((w,i)=>{
-  const g=group(root),tyre=mesh(new T.CylinderGeometry(def.wheelRadius,def.wheelRadius,def.wheelWidth,18),mWheel,g),hub=mesh(new T.CylinderGeometry(def.wheelRadius*.55,def.wheelRadius*.55,def.wheelWidth+.02,12),mHub,g)
-  tyre.rotation.z=hub.rotation.z=PI/2
-  return g
- })
+ // Look: built in cartmodels.js from the car's settings row; the wheels are separate so the physics can move them.
+ const root=group(scene),vis=group(root),mats=cartMaterials(def)
+ CART_MODELS[def.model](vis,def,mats)
+ const wheels=vehicle.wheelInfos.map(()=>cartWheel(root,def,mats))
  for(const o of [root])o.traverse(n=>{if(n.isMesh)n.castShadow=n.receiveShadow=true})
  return {def,body,vehicle,root,wheels,vis,roll:0}
 }
@@ -7756,10 +7864,10 @@ function cartField(C){
  }
  return root
 }
-function cartStart(){
+function cartStart(name='pickup'){
  if(cart.on)return
  cart.world=new C.World({gravity:new C.Vec3(0,-19,0)});cart.world.defaultContactMaterial.friction=.4
- cart.field=cartField(C);cart.car=cartBuildCar(C,CARS.pickup);cart.on=true
+ cart.field=cartField(C);cart.car=cartBuildCar(C,CARS[name]||CARS.pickup);cart.on=true
  cart.heading=new V(0,0,1);cart.snap=true
 }
 function cartStop(){
