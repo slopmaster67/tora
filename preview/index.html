@@ -7637,7 +7637,7 @@ $('#mmHost').onclick=()=>$('#hostMatch').click()
 $('#mmJoin').onclick=()=>{const row=$('#mmJoinRow');row.hidden=!row.hidden;if(!row.hidden)$('#mmCode').focus()}
 $('#mmJoinGo').onclick=()=>{const code=$('#mmCode').value.trim();if(code){$('#code').value=code;$('#joinGo').click()}else{$('#mmCode').placeholder='Paste the invite link first';$('#mmCode').focus()}}
 $('#mmCode').onkeydown=e=>{if(e.code==='Enter')$('#mmJoinGo').click()}
-$('#mmBowl').onclick=()=>{localMode=true;myId=0;panel('');resetArena([],'bowl');player.position.set(0,0,-12);player.rotation.y=0;altitude=0;followY=0;focus.copy(player.position);focus.y=1.65;practice();resumeMouse()}
+$('#mmBowl').onclick=()=>{localMode=true;myId=0;panel('');resetArena([],'bowl');player.position.set(0,0,-12);player.rotation.y=0;yaw=PI;altitude=0;followY=0;focus.copy(player.position);focus.y=1.65;practice();resumeMouse()}
 $('#mmPractice').onclick=()=>{panel('');$('#practice').click()}
 $('#mmEdit').onclick=()=>{studioFrom='menu';panel('editor')}
 $('#mmSettings').onclick=()=>panel('home')
