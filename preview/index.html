@@ -10736,6 +10736,8 @@ function limboMenuBuild(){
    row('Roadster',{sub:'Toro Cart',click:go(()=>cartGo('roadster'))}),
    row('Monster truck',{sub:'Toro Cart',click:go(()=>cartGo('monster'))}),
    row('Leave Toro Cart',{sub:'or Space twice quickly',showIf:()=>cart.on,click:go(cartStop)}),
+   row('Infinite Parkour',{sub:'endless islands',click:go(()=>{modeStop();pkGo()})}),
+   row('Leave Infinite Parkour',{sub:'back to the island',showIf:()=>pk.on,click:go(()=>{pkStop();playSolo()})}),
    row('Island',{sub:'play solo',click:go(modeGo(playSolo))}),
    row('Fruit practice',{sub:'with practice dummies',click:go(modeGo(playPractice))}),
    row('Bowl ball',{sub:'low gravity',click:go(modeGo(playBowl))}),
@@ -11350,8 +11352,9 @@ function limboShoreDraw(dt){
 function smoothstep(a,b,x){const t=max(0,min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
 // Modes from the menu: any mode first ends the Toro Cart if one is running; a cart needs the solo game running, so it
 // starts that the way Island does, then the cart (cart.js).
-const modeGo=fn=>()=>{if(cart.on)cartStop();fn()}
-function cartGo(name){if(cart.on)cartStop();playSolo();cartStart(name)}
+const modeGo=fn=>()=>{modeStop();fn()}
+function modeStop(){if(cart.on)cartStop();pkStop()}   // pkStop is safe when the course is not on
+function cartGo(name){modeStop();playSolo();cartStart(name)}
 
 // Toro Studio menu: the same boxes as the pause menu (limbo.js), standing round your Toro in the pause place (the Studio
 // is drawn there: see 'the Studio stands in the pause place' below). Replaces the old side panel.
