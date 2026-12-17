@@ -7761,7 +7761,10 @@ const CARS={
   seatAt:[[.5,1.9,-.1],[-.5,1.9,-.1],[.5,2.0,-1.1],[-.5,2.0,-1.1]],groundSpin:.35,airSpin:.6,body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
  }
 }
-const cart={on:false,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
+// Tricks (layer 5): in the air W/S pitch the car (S = backflip), A/D roll it (side flip), Q/E spin it. Landing on the wheels after enough air scores; flips and spins multiply it;
+// landing again within chainWindow seconds raises the chain. Landing on the roof or side is a crash: nothing scores and the chain is lost.
+const TRICKS={minAir:.55,spinRate:5.5,spinAccel:16,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.22,crashUp:.25}
+const cart={on:false,trick:null,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
 const cartAt=new V(3000,6,3000)   // the test field sits far from the island and 6 m up, clear of the sea
 function cartBuildCar(C,def){
  const world=cart.world,body=new C.Body({mass:def.mass,position:new C.Vec3(cartAt.x,cartAt.y+def.wheelRadius+def.rest+.5,cartAt.z-82),allowSleep:false})
@@ -7869,15 +7872,62 @@ function cartField(C){
 function cartStart(name='pickup'){
  if(cart.on)return
  cart.world=new C.World({gravity:new C.Vec3(0,-19,0)});cart.world.defaultContactMaterial.friction=.4
- cart.field=cartField(C);cart.car=cartBuildCar(C,CARS[name]||CARS.pickup);cart.on=true
+ cart.field=cartField(C);cart.car=cartBuildCar(C,CARS[name]||CARS.pickup);cart.on=true;cartTrickReset();cartHud(true)
  cart.heading=new V(0,0,1);cart.snap=true
 }
 function cartStop(){
  if(!cart.on)return
- cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.car=null;cart.world=null;cart.cam=null
+ cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.car=null;cart.world=null;cart.cam=null;cartHud(false)
 }
-addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
-addEventListener('keyup',e=>{cart.keys[e.code]=false;if(!cart.on)return;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft'].includes(e.code)){e.stopImmediatePropagation()}},true)
+addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
+addEventListener('keyup',e=>{cart.keys[e.code]=false;if(!cart.on)return;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE'].includes(e.code)){e.stopImmediatePropagation()}},true)
+function cartTrickReset(){cart.trick={air:0,flying:false,pitch:0,roll:0,yaw:0,chain:0,lastLand:-99,score:0,best:0,text:'',textAt:-99,clock:0,landed:[]}}
+function cartHud(on){
+ let el=document.getElementById('cartHud')
+ if(!on){el?.remove();return}
+ if(!el){el=document.createElement('div');el.id='cartHud';el.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);text-align:center;font:900 26px/1.1 system-ui,sans-serif;color:#fff;text-shadow:0 2px 0 #1b2a6b,0 0 10px rgba(0,0,0,.5);pointer-events:none;z-index:20;white-space:pre';document.body.append(el)}
+ cart.hud=el
+}
+function cartTrickDraw(){
+ const k=cart.trick;if(!cart.hud||!k)return
+ const fresh=k.clock-k.textAt<2.6
+ cart.hud.textContent='SCORE '+k.score+(k.chain>1?'   x'+(1+(k.chain-1)*TRICKS.chainBonus).toFixed(1)+' CHAIN':'')+(k.flying?'\nAIR '+k.air.toFixed(1)+'s':'')+(fresh?'\n'+k.text:'')
+}
+// Called every physics step. Air rotation is added up around the car's own axes while no wheel touches the ground.
+function cartTricks(dt){
+ const k=cart.trick,c=cart.car,b=c.body,v=c.vehicle;k.clock+=dt
+ const grounded=v.wheelInfos.some(w=>w.isInContact),ax=(x,y,z)=>{const r=new C.Vec3();b.quaternion.vmult(new C.Vec3(x,y,z),r);return r}
+ const right=ax(1,0,0),fwd=ax(0,0,1),up=ax(0,1,0)
+ if(!grounded){
+  k.air+=dt
+  if(k.air>.12&&!k.flying){k.flying=true;k.pitch=k.roll=k.yaw=0}
+  if(k.flying){
+   const w=b.angularVelocity,keys=cart.keys,a=TRICKS.spinAccel*dt,cap=TRICKS.spinRate
+   const push=(axis,amount)=>{const along=w.x*axis.x+w.y*axis.y+w.z*axis.z;const next=Math.max(-cap,Math.min(cap,along+amount));const d=next-along;w.x+=axis.x*d;w.y+=axis.y*d;w.z+=axis.z*d}
+   if(keys.KeyW)push(right,a);if(keys.KeyS)push(right,-a)        // positive turn about the car's left side tips the nose down
+   if(keys.KeyD)push(fwd,a);if(keys.KeyA)push(fwd,-a)
+   if(keys.KeyQ)push(up,a);if(keys.KeyE)push(up,-a)
+   k.pitch+=(w.x*right.x+w.y*right.y+w.z*right.z)*dt;k.roll+=(w.x*fwd.x+w.y*fwd.y+w.z*fwd.z)*dt;k.yaw+=(w.x*up.x+w.y*up.y+w.z*up.z)*dt
+  }
+ }else if(k.air>0){
+  const landed=k.air,upright=up.y>TRICKS.crashUp
+  if(k.flying&&landed>=TRICKS.minAir){
+   if(!upright){k.chain=0;k.text='CRASH';k.textAt=k.clock}
+   else{
+    const n=(a)=>Math.floor(Math.abs(a)/(2*PI)+TRICKS.tolerance),back=n(k.pitch)&&k.pitch<0,fp=n(k.pitch),fr=n(k.roll),sp=n(k.yaw)
+    const names=[];if(fp)names.push((k.pitch<0?'BACKFLIP':'FRONTFLIP')+(fp>1?' x'+fp:''));if(fr)names.push('SIDE FLIP'+(fr>1?' x'+fr:''));if(sp)names.push('SPIN'+(sp>1?' x'+sp:'')+' '+sp*360)
+    let pts=Math.round(landed*TRICKS.pointsPerAirSecond)+fp*(k.pitch<0?TRICKS.backflip:TRICKS.frontflip)+fr*TRICKS.sideflip+sp*TRICKS.spin
+    k.chain=k.clock-k.lastLand<=TRICKS.chainWindow+landed?k.chain+1:1
+    const mult=1+(k.chain-1)*TRICKS.chainBonus;pts=Math.round(pts*mult)
+    k.score+=pts;k.best=Math.max(k.best,pts);k.lastLand=k.clock
+    k.text=(names.length?names.join(' + ')+'  ':'AIR  ')+'+'+pts;k.textAt=k.clock
+    k.landed.push({air:+landed.toFixed(2),pitch:+k.pitch.toFixed(2),roll:+k.roll.toFixed(2),yaw:+k.yaw.toFixed(2),pts,names:names.join(' + ')})
+   }
+  }
+  k.air=0;k.flying=false
+ }
+ if(k.chain&&k.clock-k.lastLand>TRICKS.chainWindow+1&&!k.flying)k.chain=0
+}
 function cartFrame(dt,headless=false){
  if(!cart.on)return
  const c=cart.car,d=c.def,v=c.vehicle,k=cart.keys,body=c.body
@@ -7902,7 +7952,9 @@ function cartFrame(dt,headless=false){
  // In the air the car turns slowly (a high damping on its spin); on the ground it can lean and roll freely. airSpin is per car in the table.
  body.angularDamping=v.wheelInfos.some(w=>w.isInContact)?d.groundSpin:d.airSpin
  cart.world.step(1/60,dt,4)
+ cartTricks(dt)
  if(headless){cart.speed=speed;return}
+ cartTrickDraw()
  // Copy the physics onto the look.
  c.root.position.set(body.position.x,body.position.y,body.position.z);c.root.quaternion.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w)
  v.wheelInfos.forEach((w,i)=>{
@@ -7943,7 +7995,7 @@ function cartHeight(x,z){const r=new C.RaycastResult();cart.world.raycastClosest
 function cartDbg(){const c=cart.car,b=c.body,q=b.quaternion,e=new T.Euler().setFromQuaternion(new T.Quaternion(q.x,q.y,q.z,q.w),'YXZ');const hits=cart.world.contacts.filter(k=>k.bi===b||k.bj===b).map(k=>{const o=k.bi===b?k.bj:k.bi;return [+(o.position.x-cartAt.x).toFixed(1),+(o.position.y-cartAt.y).toFixed(1),+(o.position.z-cartAt.z).toFixed(1)].join('/')});return {pos:[b.position.x-cartAt.x,b.position.y-cartAt.y,b.position.z-cartAt.z].map(n=>+n.toFixed(2)),hits,pitch:+e.x.toFixed(2),roll:+e.z.toFixed(2),yaw:+e.y.toFixed(2),vel:[b.velocity.x,b.velocity.y,b.velocity.z].map(n=>+n.toFixed(1)),wheels:c.vehicle.wheelInfos.map(w=>({hit:w.isInContact,len:+w.suspensionLength.toFixed(2),force:Math.round(w.suspensionForce),eng:w.engineForce,slip:+(w.skidInfo||0).toFixed(2)}))}}
 // bodies(z0,z1) lists the static pieces whose centre is in that z range of the arena: centre, half sizes, tilt.
 function cartBodies(z0,z1){return cart.world.bodies.filter(b=>b.mass===0&&b.shapes[0]instanceof C.Box&&b.position.z-cartAt.z>=z0&&b.position.z-cartAt.z<=z1).map(b=>{const h=b.shapes[0].halfExtents,q=b.quaternion,e=new T.Euler().setFromQuaternion(new T.Quaternion(q.x,q.y,q.z,q.w),'YXZ');return [+(b.position.x-cartAt.x).toFixed(1),+(b.position.y-cartAt.y).toFixed(2),+(b.position.z-cartAt.z).toFixed(1),'half',+h.x.toFixed(1),+h.y.toFixed(2),+h.z.toFixed(1),'pitch',+e.x.toFixed(2)].join(' ')})}
-window.toroCart={noToro:v=>{cart.noToro=v},bodies:cartBodies,dbg:cartDbg,heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
+window.toroCart={tricks:()=>cart.trick,trickTable:TRICKS,noToro:v=>{cart.noToro=v},bodies:cartBodies,dbg:cartDbg,heightAt:cartHeight,simulate:cartSimulate,tp:cartTp,look:(p,t)=>{cart.look=p?{p:new V(cartAt.x+p[0],cartAt.y+p[1],cartAt.z+p[2]),t:new V(cartAt.x+t[0],cartAt.y+t[1],cartAt.z+t[2])}:null},start:cartStart,stop:cartStop,state:()=>cart.on?{pos:cart.car.root.position.toArray().map(n=>+n.toFixed(2)),speed:+(cart.speed||0).toFixed(1),y:+cart.car.body.position.y.toFixed(2)}:null,
  press:(code,on=true)=>{cart.keys[code]=on},cars:CARS}
 
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
