@@ -2300,6 +2300,7 @@ function shrubField(T,sim,root,clock,sun){
 function createWorld({T,night,scene,renderer,player,clock,radius,group,mesh,flat,lit,shape,geometry,cube,rand}){
 const {sin,cos,PI,abs,max,min}=Math
 function point(a,r,h){return [sin(a)*r,h,-cos(a)*r]}
+const caustics=makeCaustics(T,renderer,clock)
 const {sky,clouds}=buildSky(T,scene,clock,night)
 const coastRadius={value:0},shoreSize={value:0},pads={value:Array.from({length:4},()=>new T.Vector2(1000,1000))},teamCount={value:0},windAction={value:new T.Vector4()},wake={value:new T.Vector3()}
 const poolAtU={value:new T.Vector2(26,0)}   // the lake basin; moved far away in the bowl
@@ -2331,7 +2332,6 @@ function rebuildTerrain(radius){
  field.geometry.dispose();field.geometry=g;fieldRadius=radius
 }
 const {sea,pool,ocean}=createWater(T,scene,clock,shoreSize,night)
-const caustics=makeCaustics(T,renderer,clock)
 
 const blades=[],tips=[]
 for(let i=0;i<268000;i++){
