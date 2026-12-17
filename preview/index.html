@@ -9291,7 +9291,7 @@ function gearPrevFrame(){
 // The shore foam is the base island's (water.js: the minimal flat-white look the owner likes), taken out of the shader as settings so it is not hardcoded in GLSL.
 // Same numbers as the island: the front hugs the waterline (edge..reach), a second thin band rolls behind it (at bandAt, width bandOuter..bandInner), a few patches
 // sit in the shallows (below shallow), pattern = how much the foam texture and noise bend the front.
-const pauseFoam={edge:.014,reach:.136,bandAt:.26,bandOuter:.008,bandInner:.049,bandMix:.65,pattern:.21,shallow:.57,color:[.89,1,.98]}
+const pauseFoam={edge:.014,reach:.136,bandAt:.26,bandOuter:.008,bandInner:.049,bandMix:.65,pattern:.21,shallow:.57,color:[.94,.94,.94]}   // the island's foam is a minty white (.89, 1, .98); here it is neutral so the pause place has no colour cast
 const pauseShoreFog=0x040405,pauseShoreSun=[-82,97,59]   // sun direction: the same one celLight (illustration.js) shades by, so the cel-shaded Toro agrees with the sand
 // Beach profile along z: 1 unit of height per 10 m of beach, flattening inland and dropping away into a deeper seabed offshore (the water's depth drives foam and opacity).
 // pauseShoreGroundGLSL below must stay the same function (the sand mesh uses the JS one, the water shader the GLSL one).
