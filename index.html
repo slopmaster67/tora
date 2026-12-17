@@ -2320,7 +2320,8 @@ function waterLight(T,source){
 }
 
 // Warm paper highlights and a single cool shadow shape, with optional bounce.
-function celLight(shader){
+// tinted: character fur that is not white. The warm terminator line, rim and bounce then use the material's own hue instead of the fixed orange-brown, which muddies coloured fur.
+function celLight(shader,tinted=false){
  shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',`#include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>`).replace('#include <opaque_fragment>',`
  vec3 wn=inverseTransformDirection(normal,viewMatrix);
@@ -2337,10 +2338,11 @@ function celLight(shader){
  float sun=smoothstep(-.095-aa,-.095+aa,d)*visibility;
  float rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.2);
  float warm=visibility*(1.-smoothstep(.0,.092+aa,abs(d+.095)));
+ vec3 hue=diffuseColor.rgb/max(max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)),.001);
  vec3 fill=mix(vec3(.39,.39,.61),vec3(1.02,.987,.96),sun);
  outgoingLight=diffuseColor.rgb*fill+clamp(outgoingLight-diffuseColor.rgb,vec3(-.45),vec3(.45))*.092;
- outgoingLight+=vec3(.22,.106,.04)*(warm+sun*(1.-sun)*2.)+vec3(.26,.21,.11)*rim*(.17+.83*sun);
- outgoingLight+=diffuseColor.rgb*vec3(.125,.11,.045)*max(0.,-wn.y)*(1.-sun);
+ outgoingLight+=${tinted?'diffuseColor.rgb*.42':'vec3(.22,.106,.04)'}*(warm+sun*(1.-sun)*2.)+${tinted?'mix(hue,vec3(1.),.35)*.2':'vec3(.26,.21,.11)'}*rim*(.17+.83*sun);
+ outgoingLight+=diffuseColor.rgb*${tinted?'diffuseColor.rgb*.2':'vec3(.125,.11,.045)'}*max(0.,-wn.y)*(1.-sun);
  #include <opaque_fragment>`)
 }
 function createInk(T,renderer,night){
@@ -3423,11 +3425,11 @@ const tailMesh=mesh(styles[0].tail,white,torso)
 const speciesPrefix=['','','','frog-','capi-']
 const roleAnchor={head:[0,1.68,0],torso:[0,.789,0],ears:[.30,2.15,0],hand:[.62,.73,-.036],feet:[.28,.2,.07],face:[0,1.68,0],snout:[0,1.68,0],mouth:[0,1.68,0],pupils:[.30,2.15,0]}
 const speciesCache=new Map(),inkMaterial=new T.MeshBasicMaterial({color:0x352632,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
-// Fur colours: Cat has five (cfg[13]: Gray, White, Black, Orange, Brown), Devil is a calm red, Capi a calm brown with a darker muzzle.
-const catColors=[0x9a9ea6,0xfffaf0,0x3b3b44,0xe8943a,0x8a5a3c],devilColor=0xc8645c,capiColor=0x9a6b4a
+// Fur colours: Cat has five (cfg[13]: Gray, White, Black, Orange, Brown), Devil a vivid-but-calm red, Frog a calm green, Capi a calm brown with a darker muzzle.
+const catColors=[0x9a9ea6,0xfffaf0,0x3b3b44,0xe8943a,0x8a5a3c],devilColor=0xdc4f45,capiColor=0x9a6b4a,frogColor=0x78a864
 const skinCache=new Map(),skinSet=new Set([white]),snoutMaterial=lit(0x7e5638)
 function skinMaterial(style,color){
- const hex=style===1?catColors[color]??catColors[1]:style===2?devilColor:style===4?capiColor:0xfffaf0
+ const hex=style===1?catColors[color]??catColors[1]:style===2?devilColor:style===3?frogColor:style===4?capiColor:0xfffaf0
  if(hex===0xfffaf0)return white
  let m=skinCache.get(hex)
  if(!m){m=lit(hex);skinCache.set(hex,m);skinSet.add(m)}
@@ -5025,9 +5027,13 @@ function toggleLight(){
 }
 function updateLight(){
  const roots=[player,ruins,ball,drops,...Array.from(trainees.values(),d=>d.rig),...Array.from(remote.values(),g=>g.root)]
+ const characters=new Set([player,...Array.from(trainees.values(),d=>d.rig),...Array.from(remote.values(),g=>g.root)])
+ const tintedLight=shader=>celLight(shader,true)
  for(const root of roots)root.traverse(o=>{
   for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m?.isMeshStandardMaterial||m.userData.bounce===ultra)continue
-  m.userData.bounce=ultra;m.onBeforeCompile=celLight;m.needsUpdate=true}
+  // Coloured character materials get the hue-following light; white keeps the original warm line.
+  const {r,g,b}=m.color,top=max(r,g,b),tint=characters.has(root)&&!((top-min(r,g,b))/max(top,.001)<.1&&top>.85)
+  m.userData.bounce=ultra;m.onBeforeCompile=tint?tintedLight:celLight;m.needsUpdate=true}
  })
  if(!ultra)return
  let j=0
