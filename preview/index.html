@@ -1,6 +1,7 @@
 <!doctype html><html lang="en"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Super Toro</title>
 <style>
 *{box-sizing:border-box;user-select:none;touch-action:none}
+html:not(.booted) body{background:#0b0c0c}html:not(.booted) :is(nav,header,footer,#help,#panel){visibility:hidden}
 body{margin:0;overflow:hidden;background:#5989ea;color:#202942;font: bold 14px Tahoma,"Segoe UI",sans-serif}
 canvas{display:block;cursor:grab}
 header,nav,footer,#panel{position:fixed;display:flex;align-items:center;gap:6px}
@@ -10726,10 +10727,19 @@ function updatePrompt(){
  v.y=box.max.y+.22;el.textContent=gamepad?'B':'F';screenAnchor(el,v)
 }
 // Main menu: the name tag floats above Tora's head (above the ears or hat) and the Edit Tora button sits under the feet.
+// With a part picked, the camera eases its aim toward it (most of the way); while a depth handle is dragged it swings
+// about 55 degrees round to the side you are on, so the depth axis runs across the screen and you can see how far it goes,
+// and swings back when you let go.
+const editorView={pivot:null,swing:0,last:0}
 function orbitEditor(){
- const pivot=new V(0,1.43+.4*(cfg[1]-1)+.52*(cfg[4]-1),0)
+ const now=performance.now()/1000,dt=min(.1,now-(editorView.last||now));editorView.last=now
+ const base=new V(0,1.43+.4*(cfg[1]-1)+.52*(cfg[4]-1),0),poi=gizmo.part&&gizmo.group?.visible&&gizmo.at?base.clone().lerp(gizmo.at,.75):base
+ editorView.pivot=editorView.pivot?editorView.pivot.lerp(poi,1-exp(-dt*4)):poi.clone()
+ const d=gizmo.drag,depth=d&&d.axis==='z'
+ editorView.swing+=((depth?d.side*.95:0)-editorView.swing)*(1-exp(-dt*5))
+ const pivot=editorView.pivot,yaw=editorYaw+editorView.swing
  const r=max(4.1,6.15*editorZoom*max(1,1.18/camera.aspect))
- camera.position.set(sin(editorYaw)*cos(editorPitch),sin(editorPitch),cos(editorYaw)*cos(editorPitch)).multiplyScalar(r).add(pivot)
+ camera.position.set(sin(yaw)*cos(editorPitch),sin(editorPitch),cos(yaw)*cos(editorPitch)).multiplyScalar(r).add(pivot)
  camera.lookAt(pivot)
 }
 const help=$('#help')
@@ -10808,7 +10818,7 @@ const gizmoSlots={Body:[0,1,2],Head:[3,4,5]} // Hands/Feet/Ears are one value ea
 const gizmoSingle={Hands:CFG_HAND_SIZE,Feet:CFG_FOOT_SIZE,Ears:CFG_EAR_SIZE}
 // Move mode (Free proportions only): drag arrows to place parts. Torso: up/down. Head: anywhere. Arms and legs: spacing left/right.
 const gizmoMoveSlots={Body:{y:CFG_TORSO_Y},Head:{x:CFG_HEAD_X,y:CFG_HEAD_Y,z:CFG_HEAD_Z},Hands:{x:CFG_ARM_X},Feet:{x:CFG_LEG_X}}
-const gizmo={mode:'scale',part:null,group:null,handles:[],drag:null,deselect:null,ray:new T.Raycaster,hover:null,ui:null}
+const gizmo={mode:'scale',part:null,group:null,handles:[],drag:null,deselect:null,ray:new T.Raycaster,hover:null,ui:null,born:0,at:null,size:0,frame:null,last:0,closing:0}
 const GIZMO_HOT=0xe3e8e8   // the handle you point at or drag: the menu's white text colour
 // Names on every handle (the menu's rule: everything says what it does): stretch names, and move names per part
 const GIZMO_NAMES={scale:{x:'Width',y:'Height',z:'Depth',u:'Size'},move:{x:'Left / right',y:'Up / down',z:'Forward / back'}}
@@ -10825,17 +10835,25 @@ function gizmoBuild(){
   const line=new T.Mesh(new T.CylinderGeometry(.06,.06,1,6),mat(c,0)),tip=new T.Mesh(new T.BoxGeometry(.2,.2,.2),mat(c,0))
   line.position.copy(v).multiplyScalar(.5);tip.position.copy(v)
   if(axis==='x')line.rotation.z=PI/2;if(axis==='z')line.rotation.x=PI/2
-  tag(line,new T.Mesh(new T.CylinderGeometry(.008,.008,1,4)),axis,c);Object.assign(tag(tip,square(.11),axis,c).userData,{only:'scale',label:true})
+  Object.assign(tag(line,new T.Mesh(new T.CylinderGeometry(.008,.008,1,4)),axis,c).userData,{dir:v,kind:'line',order:0})
+  Object.assign(tag(tip,square(.11),axis,c).userData,{only:'scale',label:true,dir:v,kind:'tip',order:{x:1,y:2,z:3}[axis]})
   const cone=new T.Mesh(new T.ConeGeometry(.14,.36,8),mat(c,0));cone.position.copy(v).multiplyScalar(1.08)
-  cone.quaternion.setFromUnitVectors(new V(0,1,0),v);Object.assign(tag(cone,new T.Mesh(new T.ConeGeometry(.05,.2,12)),axis,c).userData,{only:'move',label:true})
+  cone.quaternion.setFromUnitVectors(new V(0,1,0),v);Object.assign(tag(cone,new T.Mesh(new T.ConeGeometry(.05,.2,12)),axis,c).userData,{only:'move',label:true,dir:v,kind:'cone',order:{x:1,y:2,z:3}[axis]})
  }
- Object.assign(tag(new T.Mesh(new T.BoxGeometry(.22,.22,.22),mat(0xffffff,0)),square(.1),'u',0xffffff).userData,{only:'scale',label:true})
+ Object.assign(tag(new T.Mesh(new T.BoxGeometry(.22,.22,.22),mat(0xffffff,0)),square(.1),'u',0xffffff).userData,{only:'scale',label:true,kind:'centre',order:0})
  scene.add(g)
 }
 function gizmoSelect(part){
+ if(part!==gizmo.part||!gizmo.group?.visible||gizmo.closing)gizmo.born=performance.now()/1000   // a new part: the start-up plays
+ gizmo.closing=0
  gizmo.part=part
  if(!gizmo.group)gizmoBuild()
 }
+// Start-up, in the menu's timing (a box unfolds in 90 + 110 ms, its corner squares pop a beat apart): the hairlines grow
+// out of the middle (90 ms), then the end squares / arrows pop in one after another (x, y, z, 30 ms apart, 110 ms each),
+// the names unfold sideways as each end arrives, and the corner frame opens from the middle.
+const gizmoGrow=age=>ease(max(0,min(1,age/.09)))
+const gizmoPop=(age,order)=>ease(max(0,min(1,(age-.07-order*.03)/.11)))
 function gizmoCentre(){
  const box=new T.Box3()
  for(const o of partMeshes(gizmo.part))if(o.visible)box.expandByObject(o)
@@ -10848,15 +10866,29 @@ function gizmoFrame(){
  const c=on?gizmoCentre():null
  g.visible=!!c
  if(!c){if(!on)gizmo.part=null;if(gizmo.ui)gizmo.ui.root.hidden=true;return}
- g.position.copy(c);g.quaternion.copy(player.getWorldQuaternion(new T.Quaternion))
+ const now=performance.now()/1000,dt=min(.1,now-(gizmo.last||now));gizmo.last=now
+ // follows the part on a spring (smooth through a stretch or a move); a fresh part jumps there at once
+ if(!gizmo.at||now-gizmo.born<.02)gizmo.at=c.clone();else gizmo.at.lerp(c,1-exp(-dt*(gizmo.drag?6:12)))
+ g.position.copy(gizmo.at);g.quaternion.copy(player.getWorldQuaternion(new T.Quaternion))
  const allowed=gizmo.mode==='move'?gizmoMoveSlots[gizmo.part]||{}:{x:1,y:1,z:1,u:1}
  for(const h of gizmo.handles){const o=h.userData;h.visible=(!o.only||o.only===gizmo.mode)&&!!allowed[o.axis]}
  if(gizmo.mode==='move'&&!Object.keys(allowed).length)g.visible=false
- g.scale.setScalar(camera.position.distanceTo(c)*.115)
- gizmoHoverFrame();gizmoUi()
+ const size=camera.position.distanceTo(gizmo.at)*.115;gizmo.size=gizmo.size?gizmo.size+(size-gizmo.size)*(1-exp(-dt*9)):size
+ g.scale.setScalar(gizmo.size)
+ // closing (clicked off): the start-up played backwards at twice the speed, then the gizmo is gone
+ let age=now-gizmo.born
+ if(gizmo.closing){const c=(now-gizmo.closing)*2;if(c>=.26){gizmo.closing=0;gizmo.part=null;g.visible=false;if(gizmo.ui)gizmo.ui.root.hidden=true;return}age=min(age,.26-c)}
+ gizmoHoverFrame();gizmoStartup(age);gizmoUi(age,dt)
 }
 // Pointing at a handle: it turns white and pops a little bigger on a stiff spring (like a menu box's jolt), and its
 // name tag lights up. The pointer is the Studio's (limbo.mouse).
+function gizmoStartup(age){
+ for(const h of gizmo.handles){const o=h.userData,grow=gizmoGrow(age),pop=gizmoPop(age,o.order)
+  if(o.kind==='line'){h.position.copy(o.dir).multiplyScalar(.5*grow);h.scale.y*=max(.001,grow)}
+  else if(o.kind==='tip'||o.kind==='cone'){h.position.copy(o.dir).multiplyScalar((o.kind==='cone'?1.08:1)*grow);h.scale.multiplyScalar(max(.001,pop))}
+  else h.scale.multiplyScalar(max(.001,gizmoPop(age,0)))
+ }
+}
 function gizmoHoverFrame(){
  const g=gizmo.group,dragAxis=gizmo.drag?.axis
  gizmo.hover=null
@@ -10866,7 +10898,7 @@ function gizmoHoverFrame(){
 }
 // The gizmo's words and frame, drawn over the picture in the menu's look (DM Sans, a cyan diamond before each name, thin
 // light lines with small corner squares): a name at each handle, the value while you drag, corners round the part.
-function gizmoUi(){
+function gizmoUi(age=9,dt=.016){
  const g=gizmo.group
  if(!gizmo.ui){
   const css=document.createElement('style');css.textContent=`
@@ -10887,7 +10919,9 @@ function gizmoUi(){
  const box=new T.Box3();for(const o of partMeshes(gizmo.part))if(o.visible)box.expandByObject(o)
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9
  for(let k=0;k<8;k++){const [x,y]=scr(new V(k&1?box.max.x:box.min.x,k&2?box.max.y:box.min.y,k&4?box.max.z:box.min.z));x0=min(x0,x);y0=min(y0,y);x1=max(x1,x);y1=max(y1,y)}
- Object.assign(U.frame.style,{left:x0-8+'px',top:y0-8+'px',width:x1-x0+16+'px',height:y1-y0+16+'px'})
+ const f=gizmo.frame=gizmo.frame&&age>.02?gizmo.frame.map((v,k)=>v+([x0,y0,x1,y1][k]-v)*(1-exp(-dt*9))):[x0,y0,x1,y1]
+ const open=gizmoPop(age,1),cx=(f[0]+f[2])/2,cy=(f[1]+f[3])/2,hw=(f[2]-f[0])/2*open+8,hh=(f[3]-f[1])/2*open+8
+ Object.assign(U.frame.style,{left:cx-hw+'px',top:cy-hh+'px',width:2*hw+'px',height:2*hh+'px',opacity:open})
  // names at the handle ends
  const hot=gizmo.drag?.axis??gizmo.hover,names=GIZMO_NAMES[gizmo.mode]
  for(const h of gizmo.handles){const o=h.userData;if(!o.label)continue
@@ -10895,6 +10929,7 @@ function gizmoUi(){
   el.hidden=!h.visible;if(!h.visible)continue
   el.textContent=gizmo.mode==='move'&&o.axis==='x'&&GIZMO_SPREAD[gizmo.part]||names[o.axis]
   const [x,y]=scr(h.getWorldPosition(new V));el.style.left=x+'px';el.style.top=y+'px';el.classList.toggle('hot',o.axis===hot)
+  const unf=gizmoPop(age-.05,o.order);el.style.clipPath=unf<1?`inset(0 ${(1-unf)*100}% 0 0)`:'';el.style.opacity=unf<1?unf*.8:''
   // an axis pointing at the camera ends on the middle: its name would sit on the Size name, so it shows only when pointed at
   if(o.axis!=='u'&&o.axis!==hot){const [cx,cy]=scr(g.position);el.hidden=Math.hypot(x-cx,y-cy)<36}
  }
@@ -10909,7 +10944,7 @@ function gizmoNdc(e){const r=canvas.getBoundingClientRect();return new T.Vector2
 function gizmoDown(e){
  if(!editing)return false
  gizmo.ray.setFromCamera(gizmoNdc(e),camera)
- if(gizmo.group?.visible){
+ if(gizmo.group?.visible&&!gizmo.closing){
   const hit=gizmo.ray.intersectObjects(gizmo.handles.filter(h=>h.visible),false)[0]
   if(hit)return gizmoStart(e,hit.object.userData.axis)
  }
@@ -10942,21 +10977,23 @@ function gizmoStart(e,axis){
  }
  for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.axis===axis?GIZMO_HOT:h.userData.base)
  studioCheckpoint('cfg',false)
- gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,axis,slots,single:single!==undefined,start:slots.map(i=>cfg[i]),dir,len}
+ gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,axis,slots,single:single!==undefined,start:slots.map(i=>cfg[i]),dir,len,acc:0,side:Math.sign(sin(editorYaw))||1}
  try{canvas.setPointerCapture(e.pointerId)}catch{}
  return true
 }
 function gizmoMove(e){
  const d=gizmo.drag
  if(d&&d.move&&d.id===e.pointerId){
-  const m=new T.Vector2(e.clientX-d.x,e.clientY-d.y),[lo,hi]=sliderRange(d.slot,true)
-  cfg[d.slot]=Math.max(lo,Math.min(hi,d.start+m.dot(d.dir)*d.perPixel));last=''
+  const m=new T.Vector2(e.clientX-d.x,e.clientY-d.y),[lo,hi]=sliderRange(d.slot,true);d.x=e.clientX;d.y=e.clientY
+  const [dir,len]=gizmoScreenAxis(d.axis,30),world=gizmo.group.scale.x;d.acc+=m.dot(dir)*world/len/bodySize()
+  cfg[d.slot]=Math.max(lo,Math.min(hi,d.start+d.acc));last=''
   return true
  }
  if(gizmo.deselect&&Math.hypot(e.clientX-gizmo.deselect.x,e.clientY-gizmo.deselect.y)>5)gizmo.deselect=null
  if(!d||d.id!==e.pointerId)return false
- const move=new T.Vector2(e.clientX-d.x,e.clientY-d.y)
- const factor=Math.max(.2,1+move.dot(d.dir)/d.len)
+ const move=new T.Vector2(e.clientX-d.x,e.clientY-d.y);d.x=e.clientX;d.y=e.clientY
+ const [dir,len]=gizmoScreenAxis(d.axis,d.len);d.acc+=move.dot(dir)/len
+ const factor=Math.max(.2,1+d.acc)
  const free=cfg[CFG_FREE]===1
  // One axis changes one slot; a single-value part (or the centre cube) scales everything it owns.
  const which=d.single||d.axis==='u'?d.slots.map((_,k)=>k):[{x:0,y:1,z:2}[d.axis]]
@@ -10970,7 +11007,7 @@ function gizmoMove(e){
  return true
 }
 function gizmoUp(e){
- if(gizmo.deselect&&e.type==='pointerup'){gizmo.part=null;if(gizmo.group)gizmo.group.visible=false;studioMenuPart(null)}
+ if(gizmo.deselect&&e.type==='pointerup'){if(gizmo.part&&gizmo.group?.visible)gizmo.closing=performance.now()/1000;else gizmo.part=null;studioMenuPart(null)}
  gizmo.deselect=null
  if(!gizmo.drag||gizmo.drag.id!==e.pointerId)return false
  gizmo.drag=null
@@ -10978,6 +11015,14 @@ function gizmoUp(e){
  return true
 }
 
+// An axis's direction on the screen now (unit) and its length in pixels (at least minLen); the whole-part square
+// pulls up-right.
+function gizmoScreenAxis(axis,minLen){
+ if(axis==='u')return [new T.Vector2(1,-1).normalize(),90]
+ const r=canvas.getBoundingClientRect(),g=gizmo.group,project=v=>{const p=v.clone().project(camera);return new T.Vector2((p.x+1)/2*r.width,(1-p.y)/2*r.height)}
+ const o=project(g.position),tip=project(g.position.clone().add(new V(...{x:[1,0,0],y:[0,1,0],z:[0,0,1]}[axis]).applyQuaternion(g.quaternion).multiplyScalar(g.scale.x)))
+ const dir=tip.sub(o),len=Math.max(minLen,dir.length());return [dir.normalize(),len]
+}
 // Move mode: the pointer movement along the arrow, in metres on screen, becomes the offset (in the body's own units).
 function gizmoMoveStart(e,axis){
  const slot=gizmoMoveSlots[gizmo.part]?.[axis]
@@ -10991,7 +11036,7 @@ function gizmoMoveStart(e,axis){
  const dir=tip.clone().sub(o),len=Math.max(30,dir.length());dir.normalize()
  studioCheckpoint('cfg',false)
  for(const h of gizmo.handles)h.userData.look.color.setHex(h.userData.axis===axis?GIZMO_HOT:h.userData.base)
- gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,move:true,axis,slot,start:cfg[slot],dir,len,perPixel:world/len/bodySize()}
+ gizmo.drag={id:e.pointerId,x:e.clientX,y:e.clientY,move:true,axis,slot,start:cfg[slot],dir,len,acc:0,side:Math.sign(sin(editorYaw))||1}
  try{canvas.setPointerCapture(e.pointerId)}catch{}
  return true
 }
@@ -11352,7 +11397,6 @@ void main(){
  float gx=-tl-2.*lf-bl+tr+2.*rt+br,gy=-tl-2.*t-tr+bl+2.*b+br;
  float e=smoothstep(.1,.35,length(vec2(gx,gy)));                       // outlines: wherever the picture changes sharply
  vec3 d=c*(1.-dark*.95)*vec3(.8,.9,1.1);                               // dark and a little cold
- d=mix(d,vec3(dot(d,vec3(.299,.587,.114))),dark*.75);                  // mono, so the smeared (mono) area and the live picture around it match: no visible patch
  d=mix(d,c,dark*smoothstep(.8,1.,l)*.85);                              // the brightest highlights survive
  d=mix(d,vec3(1.),e*edge);
  gl_FragColor=vec4(d,1.);
@@ -11368,10 +11412,7 @@ void main(){
  vec2 h=texture2D(held,vUv).xy;
  gl_FragColor=vec4(length(bd)>.75?bd:h*.97,0.,1.);                   // real motion, kept going when it stops (the decoder keeps applying the last vectors)
 }`
-const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,push,reveal,gain,seed,step60;
-float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
-float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
-float fbm(vec2 p){return .55*vnoise(p)+.3*vnoise(p*2.1+7.)+.15*vnoise(p*4.3+13.);}
+const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,push,reveal,gain,seed,step60,stretch;
 void main(){
  vec2 px=floor(vUv*res),asp=vec2(res.x/res.y,1.);
  vec3 live=texture2D(now,vUv).rgb,col=live;
@@ -11381,15 +11422,15 @@ void main(){
   vec2 v=texture2D(mv,vUv).xy*gain*step60;
   // 2. Drag the last output along those vectors, over and over: it smears and stretches by itself. The colour channels separate slightly (the only colour added),
   //    and what is left is mostly mono.
-  vec2 o=px-v;vec2 sh=vec2(2.,0.);
-  vec3 fb=vec3(texture2D(prevOut,(o+sh+.5)/res).r,texture2D(prevOut,(o+.5)/res).g,texture2D(prevOut,(o-sh+.5)/res).b);
-  fb=mix(fb,vec3(dot(fb,vec3(.299,.587,.114))),.75);
+  vec2 o=px-v;
+  // The data ran out: the last decoded row smeared downward. No line: the pull toward the anchor row fades in smoothly with distance, so streaks grow, nothing sweeps.
+  float anchor=res.y*.5;o.y+=(anchor-o.y)*stretch*step60*smoothstep(.55,.0,vUv.y)*(1.-smoothstep(.0,.4,vUv.y)*0.);
+  vec3 fb=texture2D(prevOut,(o+.5)/res).rgb;
   col=mix(live,fb,lost);
  }
  // 3. The new keyframe does not cut in: it arrives through the smear, in different places at different times (a smooth noise field, swept by "reveal"), and the
  //    push is already easing out so the smear settles as the shore resolves.
- float n=fbm(vUv*asp*2.4+seed*1.7+31.);
- float k=smoothstep(n,n+.22,reveal*1.5-.25);
+ float k=smoothstep(.0,1.,reveal);   // the whole picture eases from the smear to the shore together: no scan, no noise
  col=mix(col,texture2D(key,vUv).rgb,k);
  gl_FragColor=vec4(col,1.);
 }`
@@ -11399,6 +11440,7 @@ function moshParams(p,out={}){
  out.dark=.8*ss(0,.42,p)*(1-ss(.78,.95,p))                        // properly dark, with the white outlines and ring for contrast
  out.edge=ss(.03,.2,p)*(1-.4*ss(.82,.97,p))
  out.ring=0
+ out.stretch=.05*ss(.5,.72,p)*(1-ss(.84,.96,p))
  out.lost=ss(.46,.56,p)                                      // from here the decoder has lost the keyframe
  out.push=0
  out.reveal=ss(.58,.97,p)                                         // the shore arrives through the smear, everywhere by p .97
@@ -11415,7 +11457,7 @@ function moshBuild(renderer){
  const mats={
   grade:mat(moshGradeFragment,{tex:U(null),res:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),dark:U(0),edge:U(0),ring:U(0)}),
   motion:mat(moshMotionFragment,{now:U(null),prev:U(null),held:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2)}),
-  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),lost:U(0),push:U(0),reveal:U(0),gain:U(1),seed:U(0),step60:U(1)}),
+  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),stretch:U(0),lost:U(0),push:U(0),reveal:U(0),gain:U(1),seed:U(0),step60:U(1)}),
   copy:mat(moshCopyFragment,{tex:U(null)})
  }
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),mats.copy),scene=new T.Scene,cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
@@ -11440,7 +11482,7 @@ function moshBuild(renderer){
   draw(mats.motion,m.mv[1-m.mvCur])
   const u=mats.mosh.uniforms
   u.prevOut.value=m.out[1-m.cur].texture;u.now.value=m.graded.texture;u.key.value=keyTex;u.mv.value=m.mv[1-m.mvCur].texture
-  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.push.value=params.push;u.reveal.value=params.reveal;u.gain.value=params.gain;u.seed.value=m.seed;u.step60.value=Math.max(.25,Math.min(4,(time-(m.lastT||time))*60||1));m.lastT=time
+  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.stretch.value=params.stretch||0;u.push.value=params.push;u.reveal.value=params.reveal;u.gain.value=params.gain;u.seed.value=m.seed;u.step60.value=Math.max(.25,Math.min(4,(time-(m.lastT||time))*60||1));m.lastT=time
   draw(mats.mosh,m.out[m.cur])
   mats.copy.uniforms.tex.value=m.graded.texture;draw(mats.copy,m.prevGraded)
   mats.copy.uniforms.tex.value=keyTex;draw(mats.copy,m.prevKey)
@@ -11459,7 +11501,7 @@ function moshBuild(renderer){
   const ss=(a,c,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(c-a)));return t*t*(3-2*t)}
   const p=m.params
   p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=4.2
-  p.lost=ss(.04,.2,u);p.push=0;p.useKey=1;p.reveal=ss(.45,.95,u)
+  p.stretch=.05*ss(.1,.4,u)*(1-ss(.6,.9,u));p.lost=ss(.04,.2,u);p.push=0;p.useKey=1;p.reveal=ss(.45,.95,u)
   return p
  }
  m.burstNow=()=>{m.burst.t=-1;m.burst.wait=0}
@@ -12468,9 +12510,13 @@ function limboBlend(p,dt){
 // leans with the pointer (parallax between the Toro and the boxes), orbits slowly, and pans to the hand side for the weapon list.
 function limboCamera(dt){
  if(menuToro.on){menuToroCamera(dt,limbo.cam);limboMenuPlace();return}   // main menu: the beach camera, boxes pinned to it
- const cam=limbo.cam,v=limbo.menuView,now=limbo.real
+ const cam=limbo.cam,v=limbo.menuView
  cam.aspect=innerWidth/innerHeight
- limbo.look.lerp(limbo.state==='meadow'?limbo.mouse.clone().clampScalar(-1,1):new T.Vector2,1-exp(-dt*5))
+ // Steady while you use the menu (the pointer on a box, or a list open): the lean, the slow orbit and the bob hold
+ // where they are, so the box under the pointer never slides out from under it; they carry on when you let go.
+ const steady=!!(limbo.hover||limbo.open)
+ limbo.calm=(limbo.calm||0)+(steady?0:dt);const now=limbo.calm
+ if(!steady)limbo.look.lerp(limbo.state==='meadow'?limbo.mouse.clone().clampScalar(-1,1):new T.Vector2,1-exp(-dt*5))
  const right=new V().subVectors(v.pos,v.centre).cross(new V(0,1,0)).normalize().negate()
  const menuPos=v.pos.clone().addScaledVector(right,(.38+.28*limbo.look.x)*v.s).add(new V(0,.16*v.s*limbo.look.y+.04*v.s*sin(now*.6),0))
  const menuLook=v.centre.clone().addScaledVector(right,(.38+.1*limbo.look.x)*v.s)   // framed a little right: the Toro sits left of centre, the list has room
@@ -12500,6 +12546,9 @@ function limboCamera(dt){
   }
   for(const p of limbo.framed)take(p.mesh.position,p.w/2*v.s,p.h/2*v.s)
   take(v.centre,.5*v.s,.85*v.s)   // and the Toro itself, whole
+  // the frame is re-measured only while the pointer is off the boxes (equipping a longer weapon moved the whole list
+  // under the pointer); it eases to a new measure
+  const fit=[x0,y0,x1,y1];limbo.fit=!limbo.fit||limbo.fk<.01?fit:limbo.hover?limbo.fit:limbo.fit.map((q,j)=>q+(fit[j]-q)*(1-exp(-dt*3)));[x0,y0,x1,y1]=limbo.fit
   const k=ease(limbo.fk),mid=R.clone().multiplyScalar((x0+x1)/2).addScaledVector(U,(y0+y1)/2)
   menuLook.addScaledVector(mid,k);menuPos.addScaledVector(mid,k)
   const tanV=Math.tan(46*PI/360),need=max((x1-x0)/2*1.15/(tanV*cam.aspect),(y1-y0)/2*1.22/tanV)
@@ -13439,6 +13488,9 @@ function frame(now){
  if(perf.on)perfFrame(now,stepMs,renderMs)
  requestAnimationFrame(frame)
 }
+// Startup is done: from here the game decides what shows (index.html keeps the page dark and the old HTML bar and hint
+// hidden until now, so loading never flashes the old blue page).
+document.documentElement.classList.add('booted')
 requestAnimationFrame(frame)
 
 </script>
