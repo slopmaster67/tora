@@ -4824,18 +4824,19 @@ const PIXEL_TEX=[0,1,2,3].map(v=>{const c=document.createElement('canvas');c.wid
  for(let i=0;i<8;i++)for(let j=0;j<8;j++){const edge=i==0||j==0||i==7||j==7,s=(edge?.62:.78)+.22*Math.random()+(v===3&&i>2&&i<6&&j>2&&j<6?.1:0);x.fillStyle=`rgb(${255*min(1,s)|0},${255*min(1,s)|0},${255*min(1,s)|0})`;x.fillRect(i,j,1,1)}
  const t=new T.CanvasTexture(c);t.magFilter=t.minFilter=T.NearestFilter;t.generateMipmaps=false;t.colorSpace=T.SRGBColorSpace;return t})
 const PIXEL_HEAT=[[0,new T.Color(0xfff3c4)],[.05,new T.Color(0xffc23a)],[.13,new T.Color(0xff6a1e)],[.24,new T.Color(0xb5321c)],[.45,new T.Color(0x3a3540)],[9,new T.Color(0x1d1a21)]]
-function pixelHeat(out,age){for(let k=1;k<PIXEL_HEAT.length;k++)if(age<PIXEL_HEAT[k][0]){const [a,ca]=PIXEL_HEAT[k-1],[b,cb]=PIXEL_HEAT[k];return out.copy(ca).lerp(cb,(age-a)/(b-a))}return out.copy(PIXEL_HEAT.at(-1)[1])}
+const PIXEL_GREYS=[0x181818,0x2c2c2c,0x484848,0x181818,0x2c2c2c,0x484848,0x666666].map(c=>new T.Color(c))
+function pixelHeat(out,age,grey){if(age>=.45)return out.copy(grey);for(let k=1;k<PIXEL_HEAT.length;k++)if(age<PIXEL_HEAT[k][0]){const [a,ca]=PIXEL_HEAT[k-1],[b,cb]=PIXEL_HEAT[k];return out.copy(ca).lerp(k===4?grey:cb,(age-a)/(b-a))}return out.copy(grey)}
 // hot: seconds of heat already gone at birth (0 = fresh from the blast; later pops start cooler)
 function pixelSpawn(at,v,size,life,hot=0,spark=false,trail=false){
  const s=new T.Sprite(new T.SpriteMaterial({map:PIXEL_TEX[Math.random()*4|0],transparent:true,depthWrite:false}))
  s.position.copy(at);s.material.rotation=(Math.random()*4|0)*PI/2;scene.add(s)
- pixelsLive.push({s,v,size,age:0,hot,life,rise:spark?0:.5+.8*Math.random(),wob:Math.random()*6,spark,trail,dropAt:0})
+ pixelsLive.push({s,v,size,grey:PIXEL_GREYS[Math.random()*7|0],age:0,hot,life,rise:spark?0:.5+.8*Math.random(),wob:Math.random()*6,spark,trail,dropAt:0})
 }
 function pixelBurst(at,n,speed,size,hot=0){
  for(let k=0;k<n;k++){
-  const a=Math.random()*6.283,low=Math.random()<.45,up=low?.05+.25*Math.random():.45+.55*Math.random(),side=Math.sqrt(1-up*up)
-  const f=.35+.75*Math.random(),sp=speed*f*(low?1.35:1)
-  pixelSpawn(at,new V(cos(a)*side,up,sin(a)*side).multiplyScalar(sp),size*(1.5-.8*f)*(.8+.4*Math.random()),1.8+1.2*Math.random(),hot,false,low&&f>.75)
+  const a=Math.random()*6.283,low=Math.random()<.25
+  const f=.3+.8*Math.random(),sp=speed*f*(low?1.35:1),upK=low?.05+.25*Math.random():.6+.4*Math.random()
+  pixelSpawn(at,new V(cos(a)*sp,upK*sp,sin(a)*sp),size*(1.75-1.3*f)*(.85+.3*Math.random()),1.8+1.2*Math.random(),hot,false,low&&f>.75)   // size 0.3x (fast, far out) to 1.6x (slow, centre)
  }
  if(!hot)for(let k=0;k<n/4;k++){const a=Math.random()*6.283,up=.15+.7*Math.random(),side=Math.sqrt(1-up*up)
   pixelSpawn(at,new V(cos(a)*side,up,sin(a)*side).multiplyScalar(speed*(1.4+.8*Math.random())),size*.35,.5+.4*Math.random(),0,true)}
@@ -4844,13 +4845,13 @@ const pixelCol=new T.Color()
 function pixelFrame(dt){
  for(let i=pixelsLive.length-1;i>=0;i--){
   const p=pixelsLive[i],u=p.age+=dt,s=p.s
-  if(p.spark){p.v.y-=9*dt;p.v.multiplyScalar(Math.exp(-1.5*dt))}else p.v.multiplyScalar(Math.exp(-5.5*dt))
+  if(p.spark){p.v.y-=9*dt;p.v.multiplyScalar(Math.exp(-1.5*dt))}else p.v.multiplyScalar(Math.exp(-3.5*dt))
   s.position.addScaledVector(p.v,dt)
   s.position.y+=p.rise*dt*min(1,u*1.5);s.position.x+=.25*sin(u*2.2+p.wob)*dt
   if(p.trail&&u<.35&&u>=p.dropAt){p.dropAt=u+.035;pixelSpawn(s.position.clone(),new V(),p.size*.45,.45+.3*Math.random(),p.hot+u)}
   const left=1-u/p.life,step=Math.ceil(max(0,left)*4)/4          // shrink in 4 steps: pixel look
   s.scale.setScalar(p.size*step);s.material.opacity=min(1,left*2.2)
-  s.material.color.copy(p.spark?pixelCol.set(u<.25?0xffe27a:0xff7a1e):pixelHeat(pixelCol,p.hot+u))
+  s.material.color.copy(p.spark?pixelCol.set(u<.25?0xffe27a:0xff7a1e):pixelHeat(pixelCol,p.hot+u,p.grey))
   if(u>=p.life){scene.remove(s);s.material.dispose();pixelsLive.splice(i,1)}
  }
 }
