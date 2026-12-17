@@ -7896,7 +7896,8 @@ function cartTrickDraw(){
 // Called every physics step. Air rotation is added up around the car's own axes while no wheel touches the ground.
 function cartTricks(dt){
  const k=cart.trick,c=cart.car,b=c.body,v=c.vehicle;k.clock+=dt
- const grounded=v.wheelInfos.some(w=>w.isInContact),ax=(x,y,z)=>{const r=new C.Vec3();b.quaternion.vmult(new C.Vec3(x,y,z),r);return r}
+ // Down means a wheel is on the ground, or the body itself rests on something (a car on its roof has no wheel down but has landed).
+ const grounded=v.wheelInfos.some(w=>w.isInContact)||cart.world.contacts.some(q=>(q.bi===b||q.bj===b)),ax=(x,y,z)=>{const r=new C.Vec3();b.quaternion.vmult(new C.Vec3(x,y,z),r);return r}
  const right=ax(1,0,0),fwd=ax(0,0,1),up=ax(0,1,0)
  if(!grounded){
   k.air+=dt
