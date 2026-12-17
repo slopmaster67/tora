@@ -11448,11 +11448,13 @@ addEventListener('pointerup',()=>{limbo.drag=null})
 function limboType(p){
  const f=limbo.field??=Object.assign(document.createElement('input'),{type:'text',spellcheck:false,autocomplete:'off',className:'limboField'})
  if(!f.isConnected){Object.assign(f.style,{position:'fixed',left:'-9999px',top:'0',opacity:0});document.body.append(f)}
- f.value=p.start?.()??'';limbo.typing=p;f.focus()
- const close=()=>{limbo.typing=null;f.onkeydown=f.onblur=f.oninput=null;p.drawn='';f.blur()}
+ f.value=p.start?.()??'';limbo.typing=p
+ const close=()=>{if(limbo.typing===p)limbo.typing=null;f.onkeydown=f.onblur=f.oninput=null;p.drawn='';f.blur()}
  f.oninput=()=>{p.drawn=''}
  f.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){const v=f.value.trim();close();if(v)p.done(v)}else if(e.key==='Escape')close()}
- f.onblur=close
+ // focus after the click is over: this runs inside the mouse-down, and the browser's own mouse-down step then moves focus
+ // to the page, which would blur the box (and close it) at once
+ setTimeout(()=>{if(limbo.typing!==p)return;f.focus();f.onblur=close},0)
 }
 // The game title: SUPER TORO in green (Black Italic) over a white outline layer, no box. The outline flickers a little and
 // a drifting noise field over it drives the glow (bloom) and how far the green floats in front of the outline (parallax).
@@ -11646,6 +11648,8 @@ function limboStage(){
  const s=limbo.scene
  if(limbo.figure)s.remove(limbo.figure)
  const fig=limbo.figure=player.clone(true)
+ // node pairs (real Toro -> copy), made before anything is added to the copy: on the main menu the copy idles (limboIdle)
+ limbo.pairs=[];(function walk(a,b){limbo.pairs.push([a,b]);a.children.forEach((c,k)=>{if(b.children[k])walk(c,b.children[k])})})(player,fig);limbo.pairs.shift()
  // Frozen mid-motion, at the same height above the ground as on the island.
  fig.position.set(0,limbo.shore.groundY(0,0)+player.position.y,0)
  limbo.hand=[gearTwin(player,fig,sides[0].hand),gearTwin(player,fig,sides[1].hand)]
@@ -11663,6 +11667,14 @@ function limboStage(){
  limbo.cam.position.copy(limbo.from.pos);limbo.cam.quaternion.copy(limbo.from.quat)
  limbo.layout={centre,s:s3,pos:limbo.menuView.pos.clone()}   // where the boxes are laid out from; follows the camera (limboCamera)
  limboMenuPlace()
+}
+// Main menu only: the Toro idles (breathing, ears, blinks) instead of standing frozen. The real Toro takes its usual steps
+// with no keys held, off screen on the reset island, and its pose is copied onto the copy here. A pause mid-match stays
+// frozen; the Studio has the real Toro and holds it still only while painting (main.js).
+function limboIdle(dt){
+ if(!limbo.main||!limbo.pairs)return
+ clearKeys();let d=min(dt,.05);while(d>1e-6){const h=min(d,.005);step(h);d-=h}
+ for(const [a,b] of limbo.pairs){b.position.copy(a.position);b.quaternion.copy(a.quaternion);b.scale.copy(a.scale)}
 }
 function limboHold(i,flash){
  limbo.held=[]
@@ -11861,6 +11873,7 @@ function limboFrame(dt){
   return
  }
  if(st==='meadow'||st==='back'){
+  limboIdle(dt)
   limboShoreDraw(dt)
   if(st==='back'&&limbo.t>=LIMBO_GLIDE*.8){limbo.state='out';limbo.t=0}
   return
