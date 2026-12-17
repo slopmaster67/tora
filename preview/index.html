@@ -4602,7 +4602,14 @@ function swish(weight=.5,side=0,contact=false){
  src.connect(filter).connect(gain).connect(pan).connect(a.destination)
  src.start(n,Math.random()*.55);src.stop(n+d)
 }
-let soundscape
+let soundscape,soundSlowK=1
+// The island sounds follow the world's time scale (k 1 = normal, 0 = stopped): pitch and speed fall and the filters close, like a tape stopping.
+function soundSlow(k){
+ soundSlowK=Math.max(0,Math.min(1,k))
+ if(!audio||!soundscape)return
+ const n=audio.currentTime
+ soundscape.forEach(([,,source],i)=>source.playbackRate.setTargetAtTime((.73+.173*i)*Math.max(.03,soundSlowK),n,.05))
+}
 function mixIsland(){
  if(!audio||!soundscape)return
  const n=audio.currentTime,wet=ease((-camera.position.y-.82)/.75)
@@ -4613,7 +4620,7 @@ function mixIsland(){
  const gains=[(.014+shore*.085*swell)*(1-wet),wet*.129,(.013+.031*min(1,vel.length()/21))*(1-wet),.058*rush*(1+.16*sin(t*7.3)+.1*sin(t*11.9))*(1-wet)]
  soundscape.forEach(([g,f],i)=>{
   g.gain.setTargetAtTime(enabled&&!document.hidden?gains[i]*(paused?.24:1):0,n,.13)
-  f.frequency.setTargetAtTime([410+980*swell,168+55*swell,780+15*vel.length(),480+1700*rush+120*sin(t*5.1)][i],n,.19)
+  f.frequency.setTargetAtTime([410+980*swell,168+55*swell,780+15*vel.length(),480+1700*rush+120*sin(t*5.1)][i]*(.25+.75*soundSlowK),n,.19)
  })
 }
 function unlockAudio(){
@@ -4628,7 +4635,7 @@ function unlockAudio(){
    source.buffer=bed;source.loop=true;source.playbackRate.value=.73+.173*i
    filter.type=i===1?'lowpass':'bandpass';filter.Q.value=.69;volume.gain.value=0;stereo.pan.value=pan
    source.connect(filter).connect(volume).connect(stereo).connect(audio.destination);source.start(0,i)
-   return [volume,filter]
+   return [volume,filter,source]
   })
   document.addEventListener('visibilitychange',mixIsland)
  }
@@ -9407,84 +9414,154 @@ window.toroPauseShoreDebug={
  hide(){this.stop?.();this.stop=null}
 }
 
-// Pixel-warp transition for the Esc pause place. Drop-in for the screen shader in limbo.js: same uniforms (world, shore, p, time, res, centre).
-// p runs 0 -> 1 on the way in (1 -> 0 on the way out). The frozen frame is dragged into the new pose by static noise:
-//   .1 .. .5   the picture only darkens and drains of colour (the world is slowing to a stop, see tvTimeScale)
-//   .25 .. .85 blocks of static noise (changing 20x a second, two sizes) push the pixels of the old frame around and pull them toward the Toro; the blocks
-//              grow while red, green and blue are pushed by different amounts (rainbow fringes); coloured static bands tear through
-//   .5 .. .95  the new pose's pixels stream in along the same noise (nearest the Toro first), the blocks shrink back to sharp and the push dies away
-const tvGlitchFragment=`varying vec2 vUv;uniform sampler2D world,shore;uniform float p,time;uniform vec2 centre,res;
-float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
-vec3 hsv(float h,float s,float v){vec3 k=clamp(abs(fract(h+vec3(0.,.6667,.3333))*6.-3.)-1.,0.,1.);return v*mix(vec3(1.),k,s);}
-// Static noise as a push: a vector per block, from two block sizes, re-rolled 20 times a second.
-vec2 push(vec2 uv,float block,float f){
- vec2 a=floor(uv*res/block),b=floor(uv*res/(block*6.));
- vec2 n1=vec2(hash(a+f*1.7),hash(a.yx+f*2.3+9.))-.5;
- vec2 n2=vec2(hash(b+f*3.1+4.),hash(b.yx+f*1.3+2.))-.5;
- return n1*.55+n2*1.1;
-}
-// One picture sampled on its own block grid, pushed by the noise and pulled toward the Toro.
-vec3 pic(sampler2D tex,vec2 uv,float block,float f,float amount,float toward,float sign_){
- vec2 snap=(floor(uv*res/block)+.5)*block/res;
- vec2 d=push(uv,block,f)*vec2(1.,res.x/res.y)*amount*.5+(centre-snap)*toward;
- return texture2D(tex,snap+d*sign_).rgb;
-}
+// Esc transition for the pause place: TIME STOP, then a real DATAMOSH, then the shore.
+//
+// 1. Time stop (p 0 .. .4): the world slows (tvTimeScale) while a white shockwave ring runs out from the Toro and the picture goes properly dark: colour
+//    drains, only the brightest highlights survive, and every edge in the scene is drawn as a thin white outline, so the dark frame keeps its contrast.
+// 2. Datamosh (p .3 .. .9). Only the two things a broken video decoder really does, nothing layered on top:
+//      - it lost the keyframe: it keeps applying motion vectors to the LAST picture it had, so old pixels get dragged along the motion (the picture "marches"
+//        and the pixels become a texture on whatever is moving). The vectors are real: block matching between consecutive frames, held when the motion stops.
+//        Before the shore appears they come from the world, after that from the shore (the incoming scene drags the old picture along, as in real datamosh edits).
+//      - the data ran out partway down the frame: the last decoded row is repeated downward (the vertical stretch).
+//    Lines are on 16 px macroblock rows. Then the keyframe (the shore) arrives from the top down, the decoder catching up, and below it the old smear is still there
+//    until the line passes. Nothing is random.
+// 3. p = 1: clean shore.
+// Three passes per frame: grade (time stop), motion (vectors), mosh (feedback). Idle: rare short bursts on the pause place itself (burstStep).
+const moshVertex='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}'
+const moshGradeFragment=`varying vec2 vUv;uniform sampler2D tex;uniform vec2 res,centre;uniform float dark,edge,ring;
+float L(vec2 uv){return dot(texture2D(tex,uv).rgb,vec3(.299,.587,.114));}
 void main(){
- vec2 uv=vUv;
- float dark=pow(smoothstep(.1,.52,p),1.8)*(1.-.8*smoothstep(.5,.72,p));            // slow and dark, deepest just before it breaks, then it comes back in colour
- float k=smoothstep(.25,.68,p)*(1.-smoothstep(.72,.97,p));                              // how hard the noise pushes: builds, then dies as the pose settles
- float f=floor(time*20.);
- float block=max(1.,mix(2.,78.,pow(smoothstep(.28,.74,p),1.5))*(1.-smoothstep(.7,.96,p)));
- vec2 dd=(uv-centre)*vec2(res.x/res.y,1.);float r=length(dd);
- float toward=k*.16*(1.-r*.4);
- float amount=k*.9;
- // Red, green and blue are pushed by different amounts: every edge fringes into a rainbow.
- float spread=.35*k;
- vec3 o=vec3(pic(world,uv,block,f,amount*(1.+spread),toward,1.).r,pic(world,uv,block,f,amount,toward,1.).g,pic(world,uv,block,f,amount*(1.-spread),toward,1.).b);
- vec3 n=vec3(pic(shore,uv,block,f,amount*(1.+spread),toward,-1.).r,pic(shore,uv,block,f,amount,toward,-1.).g,pic(shore,uv,block,f,amount*(1.-spread),toward,-1.).b);
- float ol=dot(o,vec3(.299,.587,.114));
- o=mix(vec3(ol),o,1.-.75*dark)*(1.-.82*dark);
- // The new pose streams in, nearest the Toro first, with a noisy edge.
- vec2 bid=floor(uv*res/max(block,5.));
- float order=r*.8+hash(bid+floor(f*.5))*.6;float front=smoothstep(.45,.86,p)*1.8;
- float use=step(order,front);
- float edge=use*(1.-smoothstep(0.,.1,front-order))*step(.01,k);
- vec3 col=mix(o,n,use);
- // Static: fine grain, plus bands of coloured static that tear across the picture at the worst of it.
- float grain=hash(uv*res+f*7.1);
- col=mix(col,vec3(grain*.9+.05),k*.18);
- float row=floor(uv.y*res.y/mix(3.,18.,hash(vec2(f,3.))));
- float on=step(1.-.35*k,hash(vec2(row,f)));
- vec3 bandCol=hsv(hash(vec2(row,f+1.)),.9,.4+.6*grain);
- col=mix(col,bandCol,on*k*.6);
- float lum=dot(col,vec3(.299,.587,.114));
- col=mix(col,hsv(r*1.5-time*.8+hash(bid)*.2,.9,.3+.9*lum),k*.22*(1.-use*.8));
- col+=edge*vec3(1.,.97,.9)*.7;
- col+=vec3(.5)*exp(-pow((p-.88)*24.,2.))*step(.3,hash(vec2(f,9.)));                   // one white flicker as it locks
- col*=mix(1.,smoothstep(.95,.35,length((vUv-.5)*vec2(1.2,1.))),dark);
+ vec2 px=1.6/res;vec3 c=texture2D(tex,vUv).rgb;float l=dot(c,vec3(.299,.587,.114));
+ float tl=L(vUv+vec2(-px.x,px.y)),t=L(vUv+vec2(0.,px.y)),tr=L(vUv+px),lf=L(vUv-vec2(px.x,0.)),rt=L(vUv+vec2(px.x,0.)),bl=L(vUv-px),b=L(vUv-vec2(0.,px.y)),br=L(vUv+vec2(px.x,-px.y));
+ float gx=-tl-2.*lf-bl+tr+2.*rt+br,gy=-tl-2.*t-tr+bl+2.*b+br;
+ float e=smoothstep(.1,.35,length(vec2(gx,gy)));                       // outlines: wherever the picture changes sharply
+ vec3 d=c*(1.-dark*.95)*vec3(.8,.9,1.1);                               // dark and a little cold
+ d=mix(d,c,dark*smoothstep(.8,1.,l)*.85);                              // the brightest highlights survive
+ d=mix(d,vec3(1.),e*edge);
+ float r=length((vUv-centre)*vec2(res.x/res.y,1.));
+ d+=vec3(exp(-pow((r-ring)*34.,2.)))*step(.001,ring)*.95;              // shockwave ring from the Toro
+ gl_FragColor=vec4(d,1.);
+}`
+const moshMotionFragment=`varying vec2 vUv;uniform sampler2D now,prev,held;uniform vec2 res,blocks;
+float L(sampler2D t,vec2 px){return dot(texture2D(t,px/res).rgb,vec3(.299,.587,.114));}
+float cost(vec2 c0,vec2 d){float s=0.;for(int y=0;y<4;y++)for(int x=0;x<4;x++){vec2 q=c0+vec2(float(x)-1.5,float(y)-1.5)*4.;s+=abs(L(now,q)-L(prev,q-d));}return s+length(d)*.004;}
+void main(){
+ vec2 b=floor(vUv*blocks),c0=b*16.+8.;float best=1e9;vec2 bd=vec2(0.);
+ for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){vec2 d=vec2(float(i),float(j))*4.;float c=cost(c0,d);if(c<best){best=c;bd=d;}}
+ vec2 coarse=bd;
+ for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 d=coarse+vec2(float(i),float(j));float c=cost(c0,d);if(c<best){best=c;bd=d;}}
+ vec2 h=texture2D(held,vUv).xy;
+ gl_FragColor=vec4(length(bd)>.75?bd:h*.97,0.,1.);                   // real motion, kept going when it stops (the decoder keeps applying the last vectors)
+}`
+const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks;uniform float cutStale,cutStretch,cutKey,gain;
+void main(){
+ vec2 px=floor(vUv*res);float q=16./res.y;
+ float yc=floor(cutStale/q)*q,yt=floor(cutStretch/q)*q,yk=floor(cutKey/q)*q;
+ vec3 col;
+ if(vUv.y>yk)col=texture2D(key,vUv).rgb;                                  // the new keyframe, decoded from the top
+ else if(vUv.y>=yc)col=texture2D(now,vUv).rgb;                           // still receiving: the live picture
+ else if(vUv.y<yt)col=texture2D(prevOut,vec2(vUv.x,yt+q*.5)).rgb;        // the data ran out: the last decoded row, repeated down
+ else col=texture2D(prevOut,(px-texture2D(mv,(floor(px/16.)+.5)/blocks).xy*gain+.5)/res).rgb;   // no keyframe: last picture dragged by the motion vectors
  gl_FragColor=vec4(col,1.);
 }`
-// Time scale for the world while the picture darkens: s = 0..1 across the slow-down. Gentle at first, then it winds down hard
-// and stops (a record player cut off), so the slowdown itself builds instead of snapping.
+const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_FragColor=vec4(texture2D(tex,vUv).rgb,1.);}'
+function moshParams(p,out={}){
+ const ss=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
+ out.dark=.92*ss(0,.4,p)*(1-ss(.62,.85,p))                        // properly dark, with the white outlines and ring for contrast
+ out.edge=ss(.03,.2,p)*(1-.6*ss(.5,.75,p))
+ out.ring=p>.02&&p<.34?p/.34*1.5:0
+ out.cutStale=1.2*ss(.3,.42,p)                                    // from here no new picture reaches the rows below: the line sweeps up
+ out.cutStretch=.55*ss(.4,.62,p)                                  // and the data runs out lower down: the stretch grows up from the bottom
+ out.cutKey=p>=.985?-.3:1-1.1*ss(.56,.9,p)                        // the keyframe (shore), top down
+ out.gain=1.6
+ out.useKey=p>.45?1:0                                             // which picture's motion drags the old one
+ return out
+}
+// Time scale for the world during the time stop: s = 0..1 across the slow-down. Gentle at first, then it winds down hard and stops (a record player cut off).
 function tvTimeScale(s){s=Math.max(0,Math.min(1,s));return Math.pow(1-s*s*(3-2*s),1.4)}
-// Debug: toroTvGlitchDebug.show(p) holds p; .play(seconds) runs 0..1; .hide(). Stand-in pictures (a "game" and a "shore"), own canvas, island untouched.
-window.toroTvGlitchDebug={
- show(p=.5){
+function moshBuild(renderer){
+ const m={w:0,h:0,out:[null,null],cur:0,graded:null,prevGraded:null,prevKey:null,mv:[null,null],mvCur:0,params:{},burst:{wait:14+Math.random()*16,t:-1,len:1,cut:.5},fresh:true}
+ const mat=(fragment,uniforms)=>new T.ShaderMaterial({vertexShader:moshVertex,fragmentShader:fragment,uniforms,depthTest:false,depthWrite:false})
+ const U=v=>({value:v})
+ const mats={
+  grade:mat(moshGradeFragment,{tex:U(null),res:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),dark:U(0),edge:U(0),ring:U(0)}),
+  motion:mat(moshMotionFragment,{now:U(null),prev:U(null),held:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2)}),
+  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),cutStale:U(0),cutStretch:U(0),cutKey:U(1),gain:U(1)}),
+  copy:mat(moshCopyFragment,{tex:U(null)})
+ }
+ const quad=new T.Mesh(new T.PlaneGeometry(2,2),mats.copy),scene=new T.Scene,cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ scene.add(quad)
+ const target=(w,h,half)=>new T.WebGLRenderTarget(w,h,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthBuffer:false,type:half?T.HalfFloatType:T.UnsignedByteType})
+ const draw=(material,to)=>{quad.material=material;renderer.setRenderTarget(to);renderer.render(scene,cam)}
+ function ensure(){
+  const s=renderer.getDrawingBufferSize(new T.Vector2())
+  if(s.x===m.w&&s.y===m.h)return
+  for(const r of [...m.out,m.graded,m.prevGraded,m.prevKey,...m.mv])r?.dispose()
+  m.w=s.x;m.h=s.y;m.out=[target(s.x,s.y),target(s.x,s.y)];m.graded=target(s.x,s.y);m.prevGraded=target(s.x,s.y);m.prevKey=target(s.x,s.y)
+  m.mv=[target(Math.ceil(s.x/16),Math.ceil(s.y/16),true),target(Math.ceil(s.x/16),Math.ceil(s.y/16),true)];m.fresh=true
+ }
+ // worldTex = the live picture, keyTex = the new keyframe (the shore; on an idle burst, the same live picture), params from moshParams or a burst.
+ m.render=(worldTex,keyTex,params,time,centre)=>{
+  ensure()
+  const blocks=new T.Vector2(Math.ceil(m.w/16),Math.ceil(m.h/16)),res=new T.Vector2(m.w,m.h)
+  const g=mats.grade.uniforms;g.tex.value=worldTex;g.res.value.copy(res);g.centre.value.copy(centre);g.dark.value=params.dark||0;g.edge.value=params.edge||0;g.ring.value=params.ring||0
+  draw(mats.grade,m.graded)
+  const useKey=params.useKey>.5,mo=mats.motion.uniforms,nowTex=useKey?keyTex:m.graded.texture,prevTex=useKey?m.prevKey.texture:m.prevGraded.texture
+  mo.now.value=nowTex;mo.prev.value=m.fresh?nowTex:prevTex;mo.held.value=m.mv[m.mvCur].texture;mo.res.value.copy(res);mo.blocks.value.copy(blocks)
+  draw(mats.motion,m.mv[1-m.mvCur])
+  const u=mats.mosh.uniforms
+  u.prevOut.value=m.out[1-m.cur].texture;u.now.value=m.graded.texture;u.key.value=keyTex;u.mv.value=m.mv[1-m.mvCur].texture
+  u.res.value.copy(res);u.blocks.value.copy(blocks);u.cutStale.value=params.cutStale;u.cutStretch.value=params.cutStretch;u.cutKey.value=params.cutKey;u.gain.value=params.gain
+  draw(mats.mosh,m.out[m.cur])
+  mats.copy.uniforms.tex.value=m.graded.texture;draw(mats.copy,m.prevGraded)
+  mats.copy.uniforms.tex.value=keyTex;draw(mats.copy,m.prevKey)
+  mats.copy.uniforms.tex.value=m.out[m.cur].texture;draw(mats.copy,null)
+  m.cur=1-m.cur;m.mvCur=1-m.mvCur;m.fresh=false
+ }
+ m.reseed=()=>{m.fresh=true}
+ // Rare bursts while idle in the pause place: the decoder loses the keyframe for about a second (the same two mechanisms: marching on the real motion of the scene,
+ // and the last row stretched down), then a keyframe sweeps down and it is back. Returns the params for this frame, or null. 25-70 s between bursts (the first after 14-30 s).
+ m.burstStep=dt=>{
+  const b=m.burst
+  if(b.t<0){b.wait-=dt;if(b.wait>0)return null;b.t=0;b.len=.9+Math.random()*.8;b.cut=.25+Math.random()*.5;m.fresh=true}
+  else b.t+=dt
+  const u=b.t/b.len
+  if(u>=1){b.t=-1;b.wait=25+Math.random()*45;return null}
+  const ss=(a,c,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(c-a)));return t*t*(3-2*t)}
+  const p=m.params
+  p.dark=0;p.edge=0;p.ring=0;p.useKey=0;p.gain=2.2
+  p.cutStale=1.2*ss(0,.15,u)*b.cut/.5;p.cutStretch=b.cut*.7*ss(.1,.4,u);p.cutKey=u>.9?-.3:1-1.1*ss(.55,.9,u)
+  return p
+ }
+ m.burstNow=()=>{m.burst.t=-1;m.burst.wait=0}
+ return m
+}
+// Debug: toroMoshDebug.play(seconds) runs the transition on stand-in pictures with motion (a Toro blob running in circles, waves, a walking Toro in the shore);
+// .burst() shows an idle burst; .hold(p) shows one p (the pictures keep moving); .hide().
+window.toroMoshDebug={
+ show(){
   this.hide()
-  const r=new T.WebGLRenderer({antialias:false});r.setSize(innerWidth,innerHeight);const c=r.domElement;c.style.cssText='position:fixed;inset:0;z-index:99999';document.body.appendChild(c)
-  const pic=draw=>{const k=document.createElement('canvas');k.width=960;k.height=540;draw(k.getContext('2d'),960,540);return new T.CanvasTexture(k)}
-  const world=pic((x,w,h)=>{let g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#2e7bf0');g.addColorStop(.55,'#bfe4ff');g.addColorStop(.56,'#3fbf4a');g.addColorStop(1,'#23802f');x.fillStyle=g;x.fillRect(0,0,w,h)
-   for(let i=0;i<9;i++){x.fillStyle=['#ffd23f','#e8453c','#7a5cff','#fff'][i%4];x.fillRect(40+i*100,300+(i%3)*50,70,22)}
-   x.fillStyle='#fff';x.beginPath();x.ellipse(w/2,h*.62,70,100,0,0,7);x.fill();x.fillStyle='#222';x.fillRect(w/2-30,h*.55,10,10);x.fillRect(w/2+20,h*.55,10,10);x.fillStyle='#ffd23f';x.fillRect(60,40,180,40);x.fillStyle='#e8453c';x.fillRect(w-260,60,200,24)
-   x.fillStyle='#fff';x.font='bold 54px sans-serif';x.fillText('GAME',100,150);x.strokeStyle='#000';x.lineWidth=4;x.strokeRect(20,20,w-40,h-40)})
-  const shore=pic((x,w,h)=>{let g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#7da0d6');g.addColorStop(.42,'#bccbd8');g.addColorStop(.43,'#0a1018');g.addColorStop(.62,'#1b2733');g.addColorStop(.64,'#f2eee4');g.addColorStop(1,'#e6e0d2');x.fillStyle=g;x.fillRect(0,0,w,h)
-   x.fillStyle='#fff';x.beginPath();x.ellipse(w/2,h*.7,70,100,0,0,7);x.fill();x.strokeStyle='#888';x.lineWidth=3;x.strokeRect(20,20,w-40,h-40)})
-  const m=new T.ShaderMaterial({uniforms:{world:{value:world},shore:{value:shore},p:{value:p},time:{value:0},centre:{value:new T.Vector2(.5,.5)},res:{value:new T.Vector2(innerWidth,innerHeight)}},
-   vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:tvGlitchFragment,depthTest:false})
-  const s=new T.Scene();s.add(new T.Mesh(new T.PlaneGeometry(2,2),m));const cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
-  let on=true,t0=performance.now(),play=0;this.m=m
-  this.play=sec=>{play=sec;t0=performance.now()};this.stop=()=>{on=false;c.remove();r.dispose()}
-  const loop=()=>{if(!on)return;const t=(performance.now()-t0)/1000;m.uniforms.time.value=t;if(play)m.uniforms.p.value=Math.min(1,t/play);r.render(s,cam);requestAnimationFrame(loop)}
+  const r=new T.WebGLRenderer({antialias:false});r.setSize(innerWidth,innerHeight);r.setPixelRatio(1);const c=r.domElement;c.style.cssText='position:fixed;inset:0;z-index:99999';document.body.appendChild(c)
+  const cv=()=>{const k=document.createElement('canvas');k.width=960;k.height=540;return {x:k.getContext('2d'),t:new T.CanvasTexture(k)}}
+  const A=cv(),B=cv(),mosh=moshBuild(r),params={}
+  const drawWorld=t=>{const x=A.x,w=960,h=540;let g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#2e7bf0');g.addColorStop(.55,'#bfe4ff');g.addColorStop(.56,'#3fbf4a');g.addColorStop(1,'#23802f');x.fillStyle=g;x.fillRect(0,0,w,h)
+   for(let i=0;i<10;i++){x.fillStyle=['#ffd23f','#e8453c','#7a5cff','#fff'][i%4];x.fillRect(((i*110+t*60)%1100)-80,320+(i%3)*50,70,22)}
+   const bx=w/2+Math.cos(t*1.3)*160,by=h*.62+Math.sin(t*1.3)*40;x.fillStyle='#fff';x.beginPath();x.ellipse(bx,by,60,88,0,0,7);x.fill();x.fillStyle='#222';x.fillRect(bx-26,by-44,9,9);x.fillRect(bx+17,by-44,9,9);x.fillStyle='#e8453c';x.fillRect(bx-14,by-110,28,20)
+   x.fillStyle='#fff';x.font='bold 54px sans-serif';x.fillText('GAME',60,120);A.t.needsUpdate=true}
+  const drawShore=t=>{const x=B.x,w=960,h=540;let g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#8a96a8');g.addColorStop(.42,'#b2b9c1');g.addColorStop(.43,'#05080c');g.addColorStop(.62,'#121a22');g.addColorStop(.64,'#d3d0c8');g.addColorStop(1,'#c8c4ba');x.fillStyle=g;x.fillRect(0,0,w,h)
+   x.fillStyle='#e8eef2';for(let i=0;i<14;i++)x.fillRect((i*90+t*40)%1000-40,h*.45+(i%4)*14,60,3)
+   x.fillStyle='#fff';x.beginPath();x.ellipse(w/2+Math.sin(t*1.1)*30,h*.7+Math.sin(t*2)*6,60,88,0,0,7);x.fill();B.t.needsUpdate=true}
+  let on=true,t0=performance.now(),play=0,last=t0,burst=false,hold=-1;const centre=new T.Vector2(.5,.4)
+  this.stop=()=>{on=false;c.remove();r.dispose()};this.play=s=>{play=s;burst=false;hold=-1;t0=performance.now();mosh.reseed()};this.hold=p=>{hold=p;play=0;burst=false};this.burst=()=>{play=0;hold=-1;burst=true;mosh.burstNow()}
+  const loop=()=>{if(!on)return;const now=performance.now(),t=(now-t0)/1000,dt=Math.min(.1,(now-last)/1000);last=now
+   drawWorld(now/1000);drawShore(now/1000)
+   let p=null,key=B.t
+   if(play)p=moshParams(Math.min(1,t/play),params)
+   else if(hold>=0)p=moshParams(hold,params)
+   else if(burst){p=mosh.burstStep(dt);key=A.t;if(!p)burst=false}
+   if(p)mosh.render(A.t,key,p,now/1000,centre)
+   else{p=moshParams(0,params);mosh.render(A.t,B.t,p,now/1000,centre)}
+   requestAnimationFrame(loop)}
   loop();return 'shown'
  },
  hide(){this.stop?.();this.stop=null}
@@ -9533,36 +9610,37 @@ function pauseSoundEnter(){
  const a=audio,n=a.currentTime
  if(!pauseSoundBed)pauseSoundBed=pauseSoundOcean()
  pauseSoundBed.out.gain.cancelScheduledValues(n);pauseSoundBed.out.gain.setValueAtTime(pauseSoundBed.out.gain.value,n);pauseSoundBed.out.gain.linearRampToValueAtTime(.0001,n+.01)
- pauseSoundBed.out.gain.setValueAtTime(.0001,n+.02);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.001,n+1.2);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.55,n+3.4)   // the sea comes up late, under the glitch
+ pauseSoundBed.out.gain.setValueAtTime(.0001,n+.02);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.001,n+.7);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.55,n+2.2)   // the sea comes up late, under the glitch
  // Tape stop: a saw falls from a low note to nothing while a lowpass shuts, plus a sub thump as the world halts.
  const o=a.createOscillator(),f=a.createBiquadFilter(),g=a.createGain()
- o.type='sawtooth';o.frequency.setValueAtTime(196,n);o.frequency.exponentialRampToValueAtTime(34,n+1.55)
- f.type='lowpass';f.frequency.setValueAtTime(2600,n);f.frequency.exponentialRampToValueAtTime(90,n+1.55)
- g.gain.setValueAtTime(.0001,n);g.gain.linearRampToValueAtTime(.07,n+.12);g.gain.exponentialRampToValueAtTime(.0001,n+1.7)
- o.connect(f).connect(g).connect(a.destination);pauseSoundSend(g,.4);o.start(n);o.stop(n+1.8)
- const k=a.createOscillator(),kg=a.createGain();k.frequency.setValueAtTime(70,n+1.35);k.frequency.exponentialRampToValueAtTime(30,n+1.9)
- kg.gain.setValueAtTime(.0001,n+1.35);kg.gain.linearRampToValueAtTime(.2,n+1.38);kg.gain.exponentialRampToValueAtTime(.0001,n+2);k.connect(kg).connect(a.destination);k.start(n+1.35);k.stop(n+2.1)
+ o.type='sawtooth';o.frequency.setValueAtTime(196,n);o.frequency.exponentialRampToValueAtTime(34,n+.9)
+ f.type='lowpass';f.frequency.setValueAtTime(2600,n);f.frequency.exponentialRampToValueAtTime(90,n+.9)
+ g.gain.setValueAtTime(.0001,n);g.gain.linearRampToValueAtTime(.07,n+.12);g.gain.exponentialRampToValueAtTime(.0001,n+1)
+ o.connect(f).connect(g).connect(a.destination);pauseSoundSend(g,.4);o.start(n);o.stop(n+1.1)
+ const k=a.createOscillator(),kg=a.createGain();k.frequency.setValueAtTime(70,n+.8);k.frequency.exponentialRampToValueAtTime(30,n+1.3)
+ kg.gain.setValueAtTime(.0001,n+.8);kg.gain.linearRampToValueAtTime(.2,n+.83);kg.gain.exponentialRampToValueAtTime(.0001,n+1.4);k.connect(kg).connect(a.destination);k.start(n+.8);k.stop(n+1.5)
 }
 // The glitch: while p rises, digital static ticks (short noise bursts and square chirps at random pitches), more and louder the higher p gets, with a dull
 // crackle underneath; the colour-bar peak (p about .6-.85) is the loudest. When p passes .9 on the way in, one soft lock-in chord rises out of it.
 function pauseSoundGlitch(p,dt){
  if(!pauseSoundReady())return
- const a=audio,n=a.currentTime,k=max(0,min(1,(p-.28)/.55))*(1-max(0,min(1,(p-.86)/.12)))
+ const a=audio,n=a.currentTime,k=max(0,min(1,(p-.3)/.25))*(1-max(0,min(1,(p-.7)/.2)))
+ // Datamosh sound: a stuck buffer. A short digital blip is caught and repeated 3-6 times at the same pitch (the decoder replaying the same slice), each repeat a
+ // little lower and rougher, more often and louder as the mosh builds; under it a low "dropped frames" thud now and then.
  pauseSoundTick-=dt
- const rate=6+70*k*k
  while(k>.02&&pauseSoundTick<=0){
-  pauseSoundTick+=1/rate*(.5+Math.random())
-  const t=n+Math.random()*.03,len=.008+.05*Math.random()*(.4+k)
-  if(Math.random()<.55){
-   const s=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain(),st=a.createStereoPanner()
-   s.buffer=pauseSoundNoise;f.type='bandpass';f.frequency.value=300+Math.random()*5200;f.Q.value=1.5+Math.random()*5;st.pan.value=Math.random()*1.6-.8
-   g.gain.setValueAtTime(.02+.1*k*Math.random(),t);g.gain.exponentialRampToValueAtTime(.0001,t+len)
-   s.connect(f).connect(g).connect(st).connect(a.destination);s.start(t,Math.random()*2);s.stop(t+len+.01)
-  }else{
-   const o=a.createOscillator(),g=a.createGain(),st=a.createStereoPanner();o.type=Math.random()<.5?'square':'sawtooth'
-   const f=110*Math.pow(2,Math.floor(Math.random()*30)/6);o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*(Math.random()<.5?.25:3),t+len)
-   st.pan.value=Math.random()*1.6-.8;g.gain.setValueAtTime(.012+.045*k,t);g.gain.exponentialRampToValueAtTime(.0001,t+len)
-   o.connect(g).connect(st).connect(a.destination);o.start(t);o.stop(t+len+.01)
+  pauseSoundTick+=(.55-.4*k)*(.6+Math.random()*.8)
+  const t0=n+Math.random()*.03,f=110*Math.pow(2,Math.floor(Math.random()*24)/6),reps=3+Math.floor(Math.random()*4),gap=.03+Math.random()*.03,pan=Math.random()*1.4-.7
+  const shaper=a.createWaveShaper();const curve=new Float32Array(256);for(let i=0;i<256;i++){const x=i/127.5-1;curve[i]=Math.round(x*5)/5}shaper.curve=curve   // bit-crush
+  for(let i=0;i<reps;i++){
+   const t=t0+i*gap,o=a.createOscillator(),g=a.createGain(),st=a.createStereoPanner()
+   o.type='square';o.frequency.value=f*(1-i*.04);st.pan.value=pan
+   g.gain.setValueAtTime(.012+.04*k,t);g.gain.exponentialRampToValueAtTime(.0001,t+gap*.9)
+   o.connect(shaper).connect(g).connect(st).connect(a.destination);o.start(t);o.stop(t+gap)
+  }
+  if(Math.random()<.25*k){
+   const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.setValueAtTime(90,t0);o.frequency.exponentialRampToValueAtTime(38,t0+.12)
+   g.gain.setValueAtTime(.0001,t0);g.gain.linearRampToValueAtTime(.12*k,t0+.01);g.gain.exponentialRampToValueAtTime(.0001,t0+.15);o.connect(g).connect(a.destination);o.start(t0);o.stop(t0+.16)
   }
  }
  // The lock-in: once, as p crosses .9 going in (and once, backwards, going out) a quiet open fifth blooms and fades in the room.
@@ -9635,16 +9713,16 @@ window.toroPauseSoundDebug={
  stop(){pauseSoundStop()}
 }
 
-// Pause place (Esc during solo island play). The world slows to a stop and darkens, then a glitch transition (owned by
-// the helper session) carries the frozen frame into a quiet shore: dull blue sky, white sand, black water rolling in, mist
-// (pauseshore.js; a plain stand-in is used if it is missing).
+// Pause place (Esc during solo island play). The world slows to a stop and darkens, then a pixel warp (tvglitch.js)
+// pushes the frozen frame into a quiet shore: dull blue sky, white sand, black water rolling in, mist (pauseshore.js;
+// a plain stand-in is used if it is missing).
 // Your Toro comes along frozen mid-motion at its height above the ground, seen from the same camera, then the camera
 // eases round to the menu view and the menu unfolds in 3D around it: see-through black boxes with a soft rim and faint
 // glowing, flickering text. Pointing at a box outlines the part of the Toro it changes (a screen-space outline of only the
 // visible pixels of that part, so anything in front still covers it). Weapon: pick from the list; the one in the hand flashes
 // white, bursts into pixel sparkles that drift up and fade, and the new one pops in white and settles into its colours.
 // Online rooms keep the old Esc menu: time can't stop there.
-const LIMBO_SLOW=1.6,LIMBO_IN=2.2,LIMBO_OUT=.9,LIMBO_RAMP=.3,LIMBO_SHORE_FROM=.4,LIMBO_GLIDE=.55   // seconds; the pixel warp (tvglitch.js) owns the whole p curve, the shore is drawn from p .4
+const LIMBO_SLOW=1,LIMBO_IN=1.5,LIMBO_OUT=.9,LIMBO_RAMP=.3,LIMBO_SHORE_FROM=.3,LIMBO_GLIDE=.55   // seconds; the pixel warp (tvglitch.js) owns the whole p curve, the shore is drawn from p .4
 const LIMBO_OUTLINE_LAYER=5
 const limbo={state:'',t:0,real:0,scene:null,cam:null,figure:null,hand:[],held:[],leaving:null,pending:null,current:0,shown:0,pan:0,
  sparks:null,quad:null,quadScene:null,quadCam:null,world:null,shoreTex:null,ray:new T.Raycaster,mouse:new T.Vector2(9,9),look:new T.Vector2,
@@ -9678,12 +9756,8 @@ function limboBuild(){
  limbo.white=new T.MeshBasicMaterial({color:0xffffff,transparent:true,fog:false})
  // Screen pass for the way in and out.
  limbo.quadCam=new T.OrthographicCamera(-1,1,1,-1,0,1)
- limbo.quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,
-  uniforms:{world:{value:null},shore:{value:null},p:{value:0},centre:{value:new T.Vector2(.5,.5)},res:{value:new T.Vector2(1,1)},time:{value:0}},
-  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  // The pixel warp (client/tvglitch.js): darkens, static noise pushes the frozen frame into the shore, which clears at p 1.
-  fragmentShader:tvGlitchFragment}))
- limbo.quadScene=new T.Scene;limbo.quadScene.add(limbo.quad)
+ // The way in and out is a datamosh (client/datamosh.js): feedback targets + block motion, so it needs the renderer, not a screen quad.
+ limbo.mosh=moshBuild(renderer);limbo.params={};limbo.centre=new T.Vector2(.5,.45)
  // Outline: a mask of the outlined part's visible pixels (the scene's depth first, then the part with depth test
  // less-or-equal), then a ring drawn just outside the mask, added over the picture.
  limbo.outline={target:new T.WebGLRenderTarget(1,1),black:new T.MeshBasicMaterial({color:0,fog:false}),
@@ -9718,57 +9792,40 @@ for(const [url,weight,style] of [['data:font/ttf;base64,AAEAAAAQAQAABAAAR0RFRiBT
 const LIMBO_COL={green:0x29d635,red:0xd64329,yellow:0xe3ca27,cyan:0x27b7e3,dark:0x2d2e2e,text:0xe3e8e8}
 const limboHex=c=>'#'+c.toString(16).padStart(6,'0')
 const limboVert='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}'
-// One box: glass-like black (more see-through towards the bottom) with a black edge, a thin stripe of its colour down the
-// left side, a faint highlight along the top and now and then a light sweep across the glass. Its text + icon float in
-// front of it, with two fainter copies of the letters stepping back (the letters' own parallax). At each corner a stack of
-// tiny black squares on depth slices (one in front, the box's own, three behind), like a file in a rack: the square on the
-// slice the box sits on is the darkest, the others fade with distance. Pointed at, the box jolts back a slice (the dark
-// square follows) and the text jolts out towards you, its copies spreading. Pressed, it squashes flat and dims.
-const LIMBO_SLICES=[.1,0,-.1,-.2,-.3],LIMBO_BOLT=.03,LIMBO_TEXT_Z=.045
+// One box: glass-like black (more see-through towards the bottom), a black edge that gets denser at the border, its text +
+// icon on a sheet floating a little in front of it, and a tiny black square at each corner, each on an invisible rod: three
+// sit behind the box at different depths, one in front, so the frame looks bolted to phantom sticks as the view moves.
+const LIMBO_BOLTS=[[-1,1,-.1],[1,1,-.05],[1,-1,-.16],[-1,-1,.06]],LIMBO_BOLT=.022
 function limboPanel(title,sub,w,h,opts={}){
  const accent=opts.accent??LIMBO_COL.cyan
  const cv=document.createElement('canvas');cv.width=1024;cv.height=max(64,Math.round(1024*h/w))
  const tex=new T.CanvasTexture(cv);tex.premultiplyAlpha=true   // no dark fringe from the clear canvas pixels
  const box=new T.Mesh(new T.PlaneGeometry(w,h),new T.ShaderMaterial({transparent:true,depthWrite:false,premultipliedAlpha:true,fog:false,
-  uniforms:{openX:{value:0},openY:{value:0},fade:{value:1},time:{value:0},seed:{value:Math.random()*9},size:{value:new T.Vector2(w,h)},accent:{value:new T.Color(accent)}},
+  uniforms:{openX:{value:0},openY:{value:0},hover:{value:0},size:{value:new T.Vector2(w,h)},accent:{value:new T.Color(accent)}},
   vertexShader:limboVert,
-  fragmentShader:`varying vec2 vUv;uniform float openX,openY,fade,time,seed;uniform vec2 size;uniform vec3 accent;
+  fragmentShader:`varying vec2 vUv;uniform float openX,openY,hover;uniform vec2 size;uniform vec3 accent;
   void main(){
    vec2 c=abs(vUv-.5)*2.;
    if(c.x>openX||c.y>max(openY,.06))discard;
    vec2 e=(vec2(openX,max(openY,.06))-c)*size*.5;float d=min(e.x,e.y);
-   // Edge: black, denser towards the border. Fill: glass, .66 opaque at the top down to .3 at the bottom.
+   // Edge: black, denser towards the border (a soft fade in, then a thin solid line); it takes the box's colour only
+   // while pointed at. Fill: glass, .66 opaque at the top down to .3 at the bottom.
    float rim=min(1.,exp(-d/.02)*.5+(1.-smoothstep(.0035,.007,d))*.85);
    float fill=mix(.3,.66,smoothstep(0.,1.,vUv.y));
-   float a=mix(fill,1.,rim);
-   vec3 col=vec3(0.);
-   // Colour stripe down the left side, just inside the edge.
-   float lx=vUv.x*size.x;float stripe=step(.012,lx)*step(lx,.02)*step(.12,vUv.y)*step(vUv.y,.88)*openY;
-   col=mix(col,accent,stripe);a=max(a,stripe*.95);
-   // Faint highlight just inside the top edge.
-   float ty=(1.-vUv.y)*size.y;float top=(1.-smoothstep(.0,.004,abs(ty-.011)))*.22*openY;
-   // A light sweep crossing the glass every ~6 s.
-   float sw=mod(time*.35+seed,2.2)-.6;float sweep=exp(-pow((vUv.x+vUv.y*.35-sw*1.6)/.05,2.))*.1;
-   col+=vec3(.89,.91,.91)*(top+sweep*(1.-rim));a=max(a,top);
-   gl_FragColor=vec4(col,a)*fade;
+   gl_FragColor=vec4(accent*rim*hover*.9,mix(fill,1.,rim));
   }`}))
- // The text sheet and two fainter copies behind it (same picture): the letters' parallax.
- const textMat=mul=>new T.ShaderMaterial({transparent:true,depthWrite:false,premultipliedAlpha:true,fog:false,
-  uniforms:{map:{value:tex},open:{value:0},flick:{value:1},fade:{value:1},mul:{value:mul}},vertexShader:limboVert,
-  fragmentShader:`varying vec2 vUv;uniform sampler2D map;uniform float open,flick,fade,mul;
-  void main(){gl_FragColor=texture2D(map,vUv)*open*flick*fade*mul;}`})
- const text=new T.Mesh(new T.PlaneGeometry(w,h),textMat(1))
- const echoes=[.2,.08].map((m,k)=>{const e=new T.Mesh(text.geometry,textMat(m));e.renderOrder=11-k;return e})
- const group=new T.Group;group.add(box,text,...echoes);box.renderOrder=10;text.renderOrder=12
- text.position.z=LIMBO_TEXT_Z   // the text and icon float in front of the box
- // Corner stacks: 4 corners x 5 slices, each square its own material (its own fade).
- const tabs=[]
- LIMBO_SLICES.forEach((z,k)=>{for(const [sx,sy] of [[-1,1],[1,1],[1,-1],[-1,-1]]){
-  const bolt=new T.Mesh(new T.PlaneGeometry(LIMBO_BOLT,LIMBO_BOLT),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.9,depthWrite:false,fog:false}))
-  bolt.position.set(sx*(w/2+LIMBO_BOLT*1.1),sy*(h/2+LIMBO_BOLT*1.1),z);bolt.renderOrder=z>0?13:9-k;bolt.userData.slice=k
-  group.add(bolt);tabs.push(bolt)
- }})
- const p={mesh:group,box,text,echoes,tabs,cv,ctx:cv.getContext('2d'),tex,title,sub,w,h,accent,born:0,drawn:'',hover:0,jolt:0,joltV:0,press:-9,phase:Math.random()*9,...opts}
+ const text=new T.Mesh(new T.PlaneGeometry(w,h),new T.ShaderMaterial({transparent:true,depthWrite:false,premultipliedAlpha:true,fog:false,
+  uniforms:{map:{value:tex},open:{value:0},flick:{value:1},hover:{value:0}},vertexShader:limboVert,
+  fragmentShader:`varying vec2 vUv;uniform sampler2D map;uniform float open,flick,hover;
+  void main(){vec4 t=texture2D(map,vUv)*open*flick*(.82+.18*hover);gl_FragColor=vec4(t.rgb,t.a);}`}))
+ const group=new T.Group;group.add(box,text);box.renderOrder=10;text.renderOrder=12
+ text.position.z=.045   // the text and icon float in front of the box
+ const tabs=[],boltMat=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.92,depthWrite:false,fog:false})
+ for(const [sx,sy,z] of LIMBO_BOLTS){
+  const bolt=new T.Mesh(new T.PlaneGeometry(LIMBO_BOLT,LIMBO_BOLT),boltMat)
+  bolt.position.set(sx*(w/2+LIMBO_BOLT*.9),sy*(h/2+LIMBO_BOLT*.9),z);bolt.renderOrder=z>0?13:9;group.add(bolt);tabs.push(bolt)
+ }
+ const p={mesh:group,box,text,tabs,cv,ctx:cv.getContext('2d'),tex,title,sub,w,h,accent,born:0,drawn:'',hover:0,...opts}
  box.userData.panel=text.userData.panel=p
  limbo.scene.add(group);group.visible=false
  return p
@@ -9877,7 +9934,7 @@ function limboList(open){
 }
 function limboMenuClose(at){for(const p of [...limbo.panels,...limbo.list])if(p.mesh.visible)p.closing=at;if(limbo.title.group.visible)limbo.title.closing=at}
 function limboMenuFrame(){
- const now=limbo.real,all=[...limbo.panels,...limbo.list],dt=min(.05,max(0,now-(limbo.menuLast??now)));limbo.menuLast=now
+ const now=limbo.real,all=[...limbo.panels,...limbo.list]
  limboTitleFrame()
  // Hover = the box under the pointer (only while the menu is up).
  let hover=null
@@ -9894,30 +9951,12 @@ function limboMenuFrame(){
   // Unfold: a thin line grows sideways (90 ms), then opens downwards (110 ms). Close is the same, twice as fast.
   let ox=ease(max(0,min(1,age/.09))),oy=ease(max(0,min(1,(age-.08)/.11)))
   if(p.closing){const c=(now-p.closing)/.12;oy=min(oy,1-ease(min(1,c*1.6)));ox=min(ox,1-ease(max(0,min(1,c*1.6-.6))));if(c>=1){p.mesh.visible=false;continue}}
-  u.openX.value=ox;u.openY.value=oy;u.time.value=now
-  // Jolt: a stiff spring with a little overshoot towards 1 while pointed at, 0 otherwise (drives box back, text out).
-  p.hover+=((p===hover?1:0)-p.hover)*.35
-  p.joltV+=((p===hover?1:0)-p.jolt)*900*dt-p.joltV*34*dt;p.jolt+=p.joltV*dt
-  const j=p.jolt,boxZ=LIMBO_SLICES[2]*j   // the box sinks one slice back
-  p.box.position.z=boxZ
-  p.text.position.z=LIMBO_TEXT_Z+.13*j   // the text jumps out towards you
-  p.echoes.forEach((e,k)=>{e.position.z=p.text.position.z-(k+1)*(.012+.03*j)})
-  // Press: squash flat (60 ms), spring back with a dim (250 ms).
-  const pa=now-p.press,squash=pa<.06?ease(pa/.06):pa<.31?1-limboSpring((pa-.06)/.25*.3):0
-  const base=limbo.menuView.s
-  p.mesh.scale.set(base*(1+.04*squash),base*(1-.45*squash),base)
-  const fade=1-.55*squash
-  u.fade.value=fade
-  // Idle life: a slow, small bob, each box its own phase.
-  p.mesh.children.forEach(o=>{if(o!==p.box&&o.userData.slice===undefined)o.position.y=.006*sin(now*1.3+p.phase)})
-  const flick=Math.random()<.035?.72+Math.random()*.2:.96+Math.random()*.04   // micro flicker
-  for(const m of [p.text,...p.echoes]){const mu=m.material.uniforms;mu.open.value=smoothstep(.5,1,oy);mu.flick.value=flick;mu.fade.value=fade}
-  // Corner stacks pop in after the box (front to back, a beat apart); the square on the box's slice is the darkest.
-  p.tabs.forEach(tab=>{
-   const k=tab.userData.slice,dist=abs(LIMBO_SLICES[k]-boxZ)/.1
-   tab.scale.setScalar(max(.001,ease(max(0,min(1,(age-.12-k*.03)/.1)))*min(1,oy*1.5)))
-   tab.material.opacity=.95*exp(-dist*1.1)*fade
-  })
+  u.openX.value=ox;u.openY.value=oy
+  p.hover+=((p===hover?1:0)-p.hover)*.35;u.hover.value=tu.hover.value=p.hover
+  tu.open.value=smoothstep(.5,1,oy)
+  tu.flick.value=Math.random()<.035?.72+Math.random()*.2:.96+Math.random()*.04   // micro flicker
+  // Edge squares pop in after the box (each copy a beat later, back to front).
+  p.tabs.forEach((tab,k)=>tab.scale.setScalar(max(.001,ease(max(0,min(1,(age-.12-k*.03)/.1)))*min(1,oy*1.5))))
   if(age>0)limboText(p,age)
  }
  // The outlined part: the hovered box's part, or the hand while the weapon list is open.
@@ -10010,7 +10049,7 @@ function limboDown(e){
  limboPoint(e)
  if(limbo.state!=='meadow'||e.button!==0)return
  const p=limbo.hover;if(!p)return
- p.press=limbo.real;p.click?.()
+ p.click?.()
  if(p.click===limboExit&&!gamepad)try{canvas.requestPointerLock()?.catch(()=>{})}catch{}
 }
 // Show weapon i in the hand (a preview while pointing through the list, or the real one). Old one: a quick swell
@@ -10049,6 +10088,7 @@ const limboSpring=x=>1-exp(-18*x)*(cos(18*x)+sin(18*x))   // fast, ~4% overshoot
 function limboFrame(dt){
  limbo.t+=dt;limbo.real+=dt
  const st=limbo.state
+ soundSlow(st==='in'?tvTimeScale(limbo.t/LIMBO_SLOW):st==='ramp'?ease(min(1,limbo.t/LIMBO_RAMP)):0)   // the island's sounds slow, darken and fall silent with the world, and come back on the way out
  if(st==='in'){
   limboStep(dt*tvTimeScale(limbo.t/LIMBO_SLOW))   // the world slows (gentle, then hard) to a stop, while the picture darkens
   const p=min(1,limbo.t/LIMBO_IN)
@@ -10058,6 +10098,7 @@ function limboFrame(dt){
  }
  if(st==='meadow'||st==='back'){
   limboShoreDraw(dt)
+  if(st==='meadow')limboIdleMosh(dt)
   if(st==='back'&&limbo.t>=LIMBO_GLIDE*.8){limbo.state='out';limbo.t=0}
   return
  }
@@ -10071,22 +10112,29 @@ function limboFrame(dt){
   limboStep(dt*ease(min(1,limbo.t/LIMBO_RAMP)))
   impacts.paint(render)
   if(limbo.t>=LIMBO_RAMP){
-   limbo.state='';paused=false;gameOn=true;canvas.style.cursor='';document.body.classList.remove('limboOn');pauseSoundStop()
+   limbo.state='';paused=false;gameOn=true;canvas.style.cursor='';document.body.classList.remove('limboOn');pauseSoundStop();soundSlow(1)
    if(captured())active=true;else hint('Click the island to play',2200)
   }
  }
 }
 function limboStep(dt){while(dt>.000001){const h=min(dt,.005);step(h);dt-=h}}
+function limboTex(old){const size=renderer.getDrawingBufferSize(new T.Vector2());if(old&&old.image.width===size.x&&old.image.height===size.y)return old;old?.dispose();return new T.FramebufferTexture(size.x,size.y)}
 function limboBlend(p,dt){
  pauseSoundGlitch(p,dt)
- const tex=old=>{const size=renderer.getDrawingBufferSize(new T.Vector2());if(old&&old.image.width===size.x&&old.image.height===size.y)return old;old?.dispose();return new T.FramebufferTexture(size.x,size.y)}
- limbo.shoreTex=tex(limbo.shoreTex);limbo.world=tex(limbo.world)
+ limbo.shoreTex=limboTex(limbo.shoreTex);limbo.world=limboTex(limbo.world)
  if(p>LIMBO_SHORE_FROM){limboShoreDraw(dt);renderer.copyFramebufferToTexture(limbo.shoreTex)}
  impacts.paint(render);renderer.copyFramebufferToTexture(limbo.world)
- const u=limbo.quad.material.uniforms,size=renderer.getDrawingBufferSize(new T.Vector2())
+ if(p<.02)limbo.mosh.reseed()
  const c=player.position.clone().add(new V(0,altitude+1.1*camScale,0)).project(camera)
- u.world.value=limbo.world;u.shore.value=limbo.shoreTex;u.p.value=p;u.res.value.copy(size);u.time.value=limbo.real;u.centre.value.set(c.x*.5+.5,c.y*.5+.5)
- renderer.render(limbo.quadScene,limbo.quadCam)
+ limbo.centre.set(c.x*.5+.5,c.y*.5+.5)
+ limbo.mosh.render(limbo.world,limbo.shoreTex,moshParams(p,limbo.params),limbo.real,limbo.centre)
+}
+// Rare idle burst in the pause place: grab the finished frame, then let the mosh smear it and a keyframe sweep it back.
+function limboIdleMosh(dt){
+ const bp=limbo.mosh.burstStep(dt)
+ if(!bp)return
+ limbo.shoreTex=limboTex(limbo.shoreTex);renderer.copyFramebufferToTexture(limbo.shoreTex)
+ limbo.mosh.render(limbo.shoreTex,limbo.shoreTex,bp,limbo.real,limbo.centre)
 }
 // Camera in the pause place: glides from the island view to the menu view (and back on the way out), sways a touch,
 // leans with the pointer (parallax between the Toro and the boxes), orbits slowly, and pans to the hand side for the weapon list.
