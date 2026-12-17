@@ -2633,30 +2633,49 @@ function makeRadiance(T,source){
    vec3 pointAt(vec2 uv){
    return vec3((uv*2.-1.)/vec2(proj[0][0],proj[1][1]),-1.)*z(uv);
   }
-  // Short cosine-weighted rays against the visible depth buffer.
+  // Ground-truth ambient occlusion (GTAO, Jimenez et al. 2016): two screen slices per pixel, each searching 6 steps to both sides for the highest
+  // horizon, then integrating the visible arc against the surface normal (cosine weighted). Radius 1.1 m, horizons beyond it fade out so far
+  // geometry cannot darken a near surface. Output: occlusion 0 (open) to 1 (fully closed) in the alpha channel.
+  float gtao(vec3 p,vec3 n){
+   const float PI=3.14159265,radius=1.1;
+   vec3 V=normalize(-p);
+   vec2 reach=vec2(proj[0][0],proj[1][1])*.5*radius/max(.3,-p.z);
+   reach=min(reach,vec2(.16));
+   float turn=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),push=fract(turn*7.31+.37);
+   float visible=0.;
+   for(int s=0;s<2;s++){
+    float phi=(float(s)+turn)*PI*.5;
+    vec2 dir=vec2(cos(phi),sin(phi));
+    vec3 slice=vec3(dir,0.),axis=normalize(cross(slice,V)),ortho=slice-dot(slice,V)*V;
+    vec3 slab=n-axis*dot(n,axis);float flatLen=max(length(slab),1e-4);
+    float gamma=sign(dot(ortho,slab))*acos(clamp(dot(slab,V)/flatLen,0.,1.));
+    float h[2];
+    for(int side=0;side<2;side++){
+     float sgn=side==0?-1.:1.,best=-1.;
+     for(int j=0;j<6;j++){
+      float t=(float(j)+push)/6.;t*=t;t=max(t,.02);
+      vec2 uv=v+sgn*dir*reach*t;
+      if(any(greaterThan(abs(uv-.5),vec2(.5))))break;
+      vec3 q=pointAt(uv)-p;float len=length(q);
+      float c=dot(q,V)/max(len,1e-4);
+      c=mix(c,-1.,smoothstep(radius*.55,radius,len));
+      best=max(best,c);
+     }
+     h[side]=sgn*acos(clamp(best,-1.,1.));
+    }
+    float h1=gamma+max(h[0]-gamma,-PI*.5),h2=gamma+min(h[1]-gamma,PI*.5);
+    float sg=sin(gamma),cg=cos(gamma);
+    float arc=.25*(-cos(2.*h1-gamma)+cg+2.*h1*sg)+.25*(-cos(2.*h2-gamma)+cg+2.*h2*sg);
+    visible+=flatLen*arc;
+   }
+   return 1.-clamp(visible*.5,0.,1.);
+  }
   vec4 indirect(vec3 p){
    vec3 dx=dFdx(p),dy=dFdy(p),n=normalize(cross(dx,dy)+vec3(0.,0.,1e-8));
-   vec3 tx=normalize(cross(n,abs(n.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.)));
-   vec3 ty=cross(n,tx),sum=vec3(0.);float occlusion=0.;
-   for(int i=0;i<7;i++){
-    float u=(float(i)+.5)/7.,a=float(i)*2.39996;
-    vec3 ray=n*sqrt(1.-u)+sqrt(u)*(tx*cos(a)+ty*sin(a));
-    for(int j=1;j<=6;j++){
-     float d=.093*float(j*j);
-     vec3 q=p+n*.038+ray*d;
-     vec4 ndc=proj*vec4(q,1.);
-     vec2 uv=ndc.xy/ndc.w*.5+.5;
-     if(q.z>-.1||any(greaterThan(abs(uv-.5),vec2(.5))))break;
-     float penetration=-q.z-z(uv);
-     if(penetration>.018&&penetration<.12+.24*d){
-      occlusion+=exp(-1.6*d);sum+=texture2D(paint,uv).rgb/(1.+.42*d*d);
-      break;
-     }
-    }
-   }
+   float occlusion=gtao(p,n);
    vec3 wp=(eyeWorld*vec4(p,1.)).xyz;
    vec3 light=gather(wp,mat3(eyeWorld)*n);
-   return vec4(sum*.052+light*.91,occlusion/7.);
+   return vec4(light*.91,occlusion);
   }
 
  void main(){
@@ -2798,7 +2817,7 @@ function createInk(T,renderer,night){
    if(bounce&&center<72.&&meadowMask<.999){
     vec4 light=filtered(center);
     float weight=1.-smoothstep(38.,72.,center);
-    color*=1.-min(.24,.51*light.a)*weight*(1.-meadowMask);
+    color*=1.-min(.6,.85*light.a)*weight*(1.-meadowMask);   // GTAO occlusion (radiance.js)
     color+=light.rgb*(.17+.39*color)*weight*(1.-meadowMask);
    }
    if(blur>.001&&meadowMask<.01){
