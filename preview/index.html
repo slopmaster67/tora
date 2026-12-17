@@ -8172,7 +8172,7 @@ window.toroCart={tricks:()=>cart.trick,trickTable:TRICKS,noToro:v=>{cart.noToro=
 // Infinite Parkour course generator (PLAN_parkour.md, layer 1). Pure logic, no drawing: given a seed it produces an endless chain of segments, each
 // checked against the real player's jump numbers. pkSegment(seed,i,entry) is deterministic: the same seed and index always give the same segment.
 const PK={
- gravity:27,jump:16.8,run:12,            // from client/player.js: jump launch speed, gravity while Space is held, sprint speed
+ gravity:27,jump:16.8,run:16.8,         // from client/player.js: jump launch speed, gravity while Space is held, sprint speed (walking is 8.25: the course expects the Toro to sprint)
  safetyStart:.55,safetyEnd:.97,          // share of the true maximum reach a gap may use, at the start and at full difficulty
  rampLength:35,                          // segments for difficulty to reach 63% of its top
  checkpointEvery:6,
