@@ -1008,6 +1008,18 @@ function arena(C,count=0){
  return {blocked,grabs,equip,bombs,shots,ledges,platform,extra,radius,baseRadius,meter,world,ball,blocks,teams,fruit,items,scores,stock,players,mass,tick,leave,action,events,holding,gear,drops,
  snapshot:()=>({grabs:[...grabs],bombs,shots:[...shots.values()],stats:Object.fromEntries(stats),carriers:fruit.map(b=>b.carrier??-1),drops,items:[...items,...blocks].map(pack),types:blocks.map(b=>[b.team,b.spikes]),scores,stock,holding:[...holding.keys()],events:events.splice(0)})}
 }
+// Body proportions: width, height and depth (cfg[0..2]) may differ by at most BODY_RATIO (largest / smallest),
+// so no Tora is a thin pole or a wide flat plate. fitBody keeps the slider just moved and pulls the others in.
+const BODY_RATIO=1.45
+const bodyOk=c=>Math.max(c[0],c[1],c[2])<=Math.min(c[0],c[1],c[2])*BODY_RATIO+1e-6
+function fitBody(c,moved){
+ const v=c[moved],others=[0,1,2].filter(j=>j!==moved)
+ for(const j of others)c[j]=Math.min(v*BODY_RATIO,Math.max(v/BODY_RATIO,c[j]))
+ const [a,b]=c[others[0]]>=c[others[1]]?others:others.reverse()
+ if(c[a]>c[b]*BODY_RATIO)c[b]=c[a]/BODY_RATIO
+ return c
+}
+arena.bodyOk=bodyOk;arena.fitBody=fitBody
 
 
 function createFruit(T,root,i){
@@ -3138,7 +3150,7 @@ function p2pRoom(code,tickWorker){
   const sim=room.sim
   if(msg.type==='pose'){
    const {p,cfg,bones,face}=msg
-   if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,13,4)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
+   if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,13,4)||!arena.bodyOk(cfg)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
    if(cfg.slice(0,6).some(x=>x<.6||x>1.85)||cfg.slice(6).some(x=>x<0||x>2))return
    const [x,y,z,a]=p,old=c.last,team=sim.teams[room.order.indexOf(c.id)]
    if(!old&&Math.hypot(x-team[0],z-team[1])>5.5)return
@@ -4195,7 +4207,11 @@ const settings=[
  ['Eye spacing',0,2],['Eye height',0,2],['Mouth height',0,2],['Ear spacing',0,2]]
 const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1]
 let cfg=defaults.slice()
-function validCfg(c){return settings.map(([,a,b],i)=>[6,7,9,10,11].includes(i)||!Number.isFinite(c?.[i])?defaults[i]:Array.isArray(a)?max(0,min(2,Math.round(c[i]))):max(a,min(b,c[i])))}
+function validCfg(c){
+ const r=settings.map(([,a,b],i)=>[6,7,9,10,11].includes(i)||!Number.isFinite(c?.[i])?defaults[i]:Array.isArray(a)?max(0,min(2,Math.round(c[i]))):max(a,min(b,c[i])))
+ if(!arena.bodyOk(r))arena.fitBody(r,[0,1,2].sort((x,y)=>r[x]-r[y])[1])
+ return r
+}
 try{cfg=validCfg(JSON.parse(localStorage.toraAvatar))}catch{}
 const actors=[body,torso,head,...sides.flatMap(l=>[l.hand,l.foot]),sides[0].ear]
 const faces=['idle','happy','blink','air','jab','hit','fury']
@@ -4221,6 +4237,7 @@ function fit(){
 }
 function editor(){
  $('#settings').replaceChildren()
+ const inputs=[]
  settings.forEach(([name,a,b],i)=>{
   if([6,7,9,10,11].includes(i))return
   const label=document.createElement('label'),el=document.createElement(b?'input':'select')
@@ -4228,7 +4245,12 @@ function editor(){
   if(b){el.type='range';el.min=a;el.max=b;el.step=.01}
   else a.forEach((x,j)=>el.add(new Option(x,j)))
   el.value=cfg[i];label.append(el);$('#settings').append(label)
-  el.oninput=()=>{cfg[i]=+el.value;mass=sim.mass(cfg);last='';weight()}
+  inputs[i]=el
+  el.oninput=()=>{
+   cfg[i]=+el.value
+   if(i<3){arena.fitBody(cfg,i);for(let j=0;j<3;j++)inputs[j].value=cfg[j]}
+   mass=sim.mass(cfg);last='';weight()
+  }
  })
  weight()
 }
@@ -4518,6 +4540,7 @@ function physics(dt,impact,power){
     o.scale.lerp(new V().fromArray(g.pose,i*10+7),w)
    })
    g.objs[2].children[2].rotation.set(g.objs[7].rotation.x,0,-g.objs[7].rotation.z)
+   g.objs[2].children[2].position.set(-g.objs[7].position.x,g.objs[7].position.y,g.objs[7].position.z)
    jiggle(g.objs[1],g.objs[2],g.style,dt)
    g.protection.visible=t<g.guardUntil;g.protection.position.copy(g.root.position);g.protection.position.y+=.32
    const d=dropList().find(d=>d.holder===g.id)
