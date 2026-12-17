@@ -7937,6 +7937,8 @@ const PK={
  safetyStart:.55,safetyEnd:.97,          // share of the true maximum reach a gap may use, at the start and at full difficulty
  rampLength:35,                          // segments for difficulty to reach 63% of its top
  checkpointEvery:6,
+ speedPerMinute:1,                       // owner: the run speeds up the longer you survive, about +1x per minute (one number to change)
+ speedCap:3,                             // the multiplier stops here so the Toro stays controllable
  hookReady:false,                        // grapple and balloon segments need the hook (layer 5); off until it exists
  maxRise:3.2,                           // the tallest step up a jump may ask for (the jump itself peaks near 5.2 m)
  homeHeight:60,                          // heights pull back toward 0 over about this many metres, so a long run never climbs forever
@@ -7944,9 +7946,11 @@ const PK={
  wallPanel:4.5,wallHeight:5.5
 }
 function pkRng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
+// Run-speed multiplier after `seconds` alive: 1x at the start, +speedPerMinute each minute, up to speedCap.
+function pkSpeed(seconds){return Math.min(PK.speedCap,1+PK.speedPerMinute*seconds/60)}
 function pkDifficulty(i){return 1-Math.exp(-i/PK.rampLength)}
 // Longest horizontal distance a sprinting jump can cover from one height to a landing that is dy higher (negative = lower).
-function pkReach(dy){const v=PK.jump,g=PK.gravity,disc=v*v-2*g*dy;if(disc<0)return 0;return PK.run*((v+Math.sqrt(disc))/g)}
+function pkReach(dy,speed=1){const v=PK.jump,g=PK.gravity,disc=v*v-2*g*dy;if(disc<0)return 0;return PK.run*speed*((v+Math.sqrt(disc))/g)}
 function pkSafety(d){return PK.safetyStart+(PK.safetyEnd-PK.safetyStart)*d}
 // Is a jump over a horizontal gap of `gap` metres, landing `dy` metres higher, within the safety share at difficulty d?
 function pkJumpOk(gap,dy,d){return gap<=pkReach(dy)*pkSafety(d)+1e-9}
