@@ -9403,7 +9403,7 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
    vec3 water=vec3(.0008,.0015,.003)+vec3(.012,.013,.015)*smoothstep(-.2,1.,waveCrest)*openSea;
    water+=vec3(.5,.52,.55)*pow(max(dot(N,normalize(vec3(${pauseShoreSun.join(',')}))),0.),3.)*.05*openSea;   // the sunward faces of the swell catch a little light, so the waves read in the black
-   vec3 color=mix(water,skySample(R)*.4,clamp(f*.5,0.,1.));
+   vec3 color=mix(water,skySample(R)*mix(.4,.95,openSea),clamp(f*mix(.5,1.,openSea),0.,1.));   // in open water the wave faces mirror the sky (white near the horizon, dark overhead), so the swell shows as light and dark bands
    vec3 H=normalize(eye+normalize(vec3(${pauseShoreSun.join(',')})));
    color+=vec3(1.,.93,.78)*pow(max(0.,dot(N,H)),420.)*.55;
    // Foam: the texture drifts with the swell; the front sits where the water is thinnest, and a second band rides each breaking crest.
