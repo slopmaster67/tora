@@ -22,7 +22,7 @@ kbd{font:bold 13px Tahoma,sans-serif;background:#d8e6ff;color:#202942;border:2px
 @media(max-width:720px){footer{font-size:11px;bottom:10px}footer button{padding:3px;flex-direction:column}header,nav{top:12px;scale:.8}header{left:0}nav{right:0}kbd{font-size:11px}}
 
 </style>
-<header class="glass"><svg viewBox="0 0 40 40"><path fill="white" d="M12 17Q6 2 13 4Q17 4 18 15H22Q23 4 27 4Q34 2 28 17C39 26 30 34 20 34S1 26 12 17"/><circle cx="14" cy="24" r="2"/><circle cx="26" cy="24" r="2"/><path d="M18 26Q20 29 22 26" fill="none" stroke="currentColor" stroke-width="2"/></svg>SUPER TORO <span style="width:46px;border-block:2px solid white;height:7px;margin-right:5px"></span></header>
+
 <nav><button id="menuBtn">Menu</button>
 <button id="cam" title="Click scene for mouse look · C to reset" aria-label="Reset view"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 6H6L8 3H16L18 6H22Q24 6 24 9V19Q24 21 21 21H3Q0 21 0 19V9Q0 6 2 6M12 8a5.5 5.5 0 1 0 .01 0M12 10.5a3 3 0 1 1-.01 0"/></svg></button>
 <button id="sound" title="Sound effects (M)" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M1 8H6L12 3V21L6 16H1Z"/><path id="waves" d="M15 8Q19 12 15 16M18 4Q26 12 18 20" fill="none" stroke="currentColor" stroke-width="2.5"/></svg></button>
@@ -120,6 +120,21 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 #closeStudio{display:none!important;position:absolute;top:8px;right:10px;z-index:3;width:34px!important;min-width:0!important;height:34px!important;padding:0!important;font:900 18px Arial,sans-serif;background:var(--paper)!important;color:var(--ink)!important}
 #panel.edit #closeStudio{display:flex!important}
 #panel.edit h2:after{display:none}
+#codeBox{display:none!important;position:absolute;top:9px;right:52px;z-index:3;width:84px;max-width:none!important;padding:3px 6px!important;font:700 12px Arial,sans-serif;box-shadow:none!important}
+#panel.edit #codeBox{display:block!important}
+#tabs,#subTabs{display:flex;gap:6px;margin:6px 0 4px;justify-content:center;align-items:center}
+#tabs button,#subTabs button{width:auto!important;height:auto!important;padding:4px 12px!important;font-weight:900;box-shadow:2px 2px var(--ink)!important}
+#tabs button.on,#subTabs button.on{background:var(--blue)!important;color:var(--paper)!important}
+#subTabs button{padding:3px 10px!important;font-size:12px}
+#panel #tabs #paintIcon{padding:3px 6px!important;margin-left:auto;background:var(--paper)}#panel #tabs #paintIcon.on{background:var(--sun)!important}
+.chips{display:flex;gap:4px}.chips button{width:auto!important;height:auto!important;padding:3px 7px!important;font-size:12px;font-weight:800;box-shadow:2px 2px var(--ink)!important}.chips button.on{background:var(--blue)!important;color:var(--paper)!important}
+#paintDock{position:fixed;left:50%;bottom:16px;translate:-50% 0;z-index:7;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;justify-content:center;max-width:94vw;padding:8px 12px;background:var(--paper);border:3px solid var(--ink);box-shadow:5px 5px var(--ink)}
+#paintDock[hidden]{display:none}
+#paintDock .pg{display:flex;gap:5px;align-items:center;flex-wrap:wrap}#paintDock small{font-weight:900;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+#paintDock button{width:auto!important;height:auto!important;padding:4px 9px!important;font-weight:800;font-size:13px;border:2px solid var(--ink);background:var(--paper);box-shadow:2px 2px var(--ink)}
+#paintDock button.on{background:var(--sun)}#paintDock button.done{background:var(--blue);color:var(--paper)}
+#paintDock input[type=color]{width:42px;height:30px;padding:0;max-width:none}#paintDock input[type=range]{width:110px;max-width:none}
+#paintDock .dot{display:inline-block;border:2px solid var(--ink);border-radius:50%;min-width:4px;min-height:4px;margin-left:4px}
 #gearMenu{display:flex;flex-direction:column;align-items:stretch;gap:5px;width:calc(100% - 36px);margin:0 18px;text-align:center}
 #gearMenu[hidden]{display:none}
 #gearPrev{height:190px;border:3px solid var(--ink);background:linear-gradient(#8fc4ff,#d9efff 62%,#9bd35f 62%);box-shadow:3px 3px var(--ink);overflow:hidden}
@@ -143,7 +158,7 @@ body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #he
 <div id="nameTag"><div class="bar"><i></i>name</div><input id="menuNick" maxlength="16" autocomplete="off" spellcheck="false" aria-label="Your name"></div>
 <button id="mmEdit">Edit Toro</button>
 </div>
-<div id="panel" hidden><h2 id="title">Super Toro</h2><button id="closeStudio" aria-label="Leave the Toro Studio" title="Leave the Studio">✕</button>
+<div id="panel" hidden><h2 id="title">Super Toro</h2><input id="codeBox" placeholder="code" autocomplete="off" spellcheck="false" aria-label="Code"><button id="closeStudio" aria-label="Leave the Toro Studio" title="Leave the Studio">✕</button>
 <div id="gearMenu"><strong>Equip at base</strong><div id="gearPrev"></div><b id="gearName"></b><div id="gearButtons"></div><select id="loadout" hidden><option value="0">Paws</option><option value="1">Waraxe</option><option value="2">Polearm</option><option value="3">Rapier</option><option value="4">Sword</option><option value="5">Katana</option><option value="6">Greatsword</option><option value="7">Scythe</option><option value="8">Twin blades</option></select></div>
 <section id="home">
 <div class="row"><button id="toMenu">← Main menu</button></div>
@@ -2486,10 +2501,22 @@ function celLight(shader,tinted=false){
  float rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.2);
  float warm=visibility*(1.-smoothstep(.0,.092+aa,abs(d+.095)));
  vec3 hue=diffuseColor.rgb/max(max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)),.001);
+${tinted?`
+ // Characters with a colour (skin, fur): the shadow, the glow on the terminator and the rim light all follow how light or dark the colour is,
+ // so pale skin does not blow out and dark skin does not go black or flat. The shadow keeps the hue (slightly richer), never a fixed grey-blue.
+ float skinL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+ vec3 skinSat=max(vec3(0.),mix(vec3(skinL),diffuseColor.rgb,1.3));
+ vec3 shade=skinSat*mix(.80,.56,smoothstep(.05,.85,skinL))*vec3(.96,.94,1.03);
+ outgoingLight=mix(shade,diffuseColor.rgb*vec3(1.02,.987,.96),sun)+clamp(outgoingLight-diffuseColor.rgb,vec3(-.45),vec3(.45))*.092;
+ vec3 bandCol=skinSat*(.22-.10*skinL)+vec3(.035,.012,.01)*(1.-skinL);
+ outgoingLight+=bandCol*(warm+sun*(1.-sun)*2.)+mix(hue,vec3(1.),.35)*(.05+.13*skinL)*rim*(.17+.83*sun);
+ outgoingLight+=skinSat*skinSat*.16*max(0.,-wn.y)*(1.-sun);
+ `:`
  vec3 fill=mix(vec3(.39,.39,.61),vec3(1.02,.987,.96),sun);
  outgoingLight=diffuseColor.rgb*fill+clamp(outgoingLight-diffuseColor.rgb,vec3(-.45),vec3(.45))*.092;
- outgoingLight+=${tinted?'diffuseColor.rgb*.42':'vec3(.22,.106,.04)'}*(warm+sun*(1.-sun)*2.)+${tinted?'mix(hue,vec3(1.),.35)*.2':'vec3(.26,.21,.11)'}*rim*(.17+.83*sun);
- outgoingLight+=diffuseColor.rgb*${tinted?'diffuseColor.rgb*.2':'vec3(.125,.11,.045)'}*max(0.,-wn.y)*(1.-sun);
+ outgoingLight+=vec3(.22,.106,.04)*(warm+sun*(1.-sun)*2.)+vec3(.26,.21,.11)*rim*(.17+.83*sun);
+ outgoingLight+=diffuseColor.rgb*vec3(.125,.11,.045)*max(0.,-wn.y)*(1.-sun);
+ `}
  #include <opaque_fragment>`)
 }
 function createInk(T,renderer,night){
@@ -3615,7 +3642,8 @@ const CFG_STYLE=8,CFG_CAT_COLOUR=13,CFG_FREE=14,CFG_SHIRT=15,CFG_SHIRT_RGB=16,CF
 const FREE_SIZES=[CFG_SIZE,CFG_HAND_SIZE,CFG_FOOT_SIZE,CFG_EAR_SIZE]
 // Whole-Toro scale (free proportions only): body, limbs, gear and camera all follow it.
 function bodySize(){return cfg[CFG_FREE]===1?cfg[CFG_SIZE]:1}
-function sliderRange(i,free){const [,a,b]=settings[i];return free&&i<6?[a,a+2*(b-a)]:[a,b]}
+// Free proportions: body and head can each go very small or very big on their own (the base ratio rule is off).
+function sliderRange(i,free){const [,a,b]=settings[i];return free&&i<3?[.5,3]:free&&i<6?[.4,3]:[a,b]}
 const hatNames=['None','Crown','Bonnet','Flat cap','Beach hat','Fedora','Top hat','Beanie']
 // Hand height when carrying the fruit overhead, per style (the top of the ears / eyes).
 const carryHeight=[0,-.04,.31,-.23,-.15,0,.05]
@@ -3724,7 +3752,8 @@ function applySpecies(core,h,style,color,custom,painted){
  }
  for(const o of body?.children||[])if(o.userData.role==='hand'){o.geometry=speciesGeometry(style,'hand',o.userData.side);o.material=coat}
  for(const o of root?.children||[])if(o.userData.role==='feet'){o.geometry=speciesGeometry(style,'feet',o.userData.side);o.material=coat}
- for(const o of h.children)if(o.userData.role==='face')o.visible=!flat
+ // Custom has no face plate: the idea is to paint your own.
+ for(const o of h.children)if(o.userData.role==='face')o.visible=!flat&&style!==STYLE_CUSTOM
  for(const [role,name,material] of [['spface',style===STYLE_FROG?'mouth':'face',style===STYLE_DORO?doroFace:inkMaterial],['spsnout','snout',snoutMaterial],['sphair0','hair-0',doroHair['doro-hair-0']],['sphair2','hair-2',doroHair['doro-hair-2']],['spribbon','ribbon',doroHair['doro-ribbon']]]){
   let o=h.children.find(k=>k.userData.role===role)
   if(flat&&MODEL[speciesPrefix[style]+name]){
@@ -3774,7 +3803,7 @@ const settings=[
  ['Free proportions',['Off','On']],['Shirt',['None','Shirt','Crop top']],['Shirt red',0,1],['Shirt green',0,1],['Shirt blue',0,1],
  ['Ears',['Bunny','Cat','Devil','None']],['Tail',['Ball','Cat','Devil','None']],['Fur red',0,1],['Fur green',0,1],['Fur blue',0,1],
  ['Pants',['None','Shorts','Pants']],['Pants red',0,1],['Pants green',0,1],['Pants blue',0,1],['Hat',hatNames],
- ['Hand size',.6,2.5],['Foot size',.6,2.5],['Ear size',.6,2.5],['Overall size',.75,3]]
+ ['Hand size',.3,3],['Foot size',.3,3],['Ear size',.3,3],['Overall size',.75,3]]
 const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,.21,.52,1,3,3,1,.98,.94,0,.2,.24,.36,0,1,1,1,1]
 let cfg=defaults.slice()
 function validCfg(c){
@@ -3940,9 +3969,12 @@ function paintTargets(){
  const off=new Set([...fadedParts].flatMap(partMeshes))
  return [torso,head.children[0],...sides.flatMap(s=>[s.hand,s.foot])].filter(o=>!off.has(o))
 }
-// Mirror: the same ray reflected across the Tora's centre line (x = 0 in the character's own space).
-function mirrorRay(ray){
- const flip=v=>player.localToWorld(player.worldToLocal(v.clone()).multiply(new V(-1,1,1)))
+// Mirror: the same ray reflected across the centre line of the part you hit, facing forward (x = 0 in that part's own space), so it never
+// drifts when the body sways, rolls or moves. Head and torso use their own centre line, the two hands the body's, the two feet the root's.
+function mirrorRay(ray,object){
+ const frame=object===head.children[0]?head:object===torso?torso:sides.some(s=>s.foot===object)?player:body
+ frame.updateWorldMatrix(true,false)
+ const flip=v=>frame.localToWorld(frame.worldToLocal(v.clone()).multiply(new V(-1,1,1)))
  const o=flip(ray.origin),d=flip(ray.origin.clone().add(ray.direction)).sub(o).normalize()
  return new T.Ray(o,d)
 }
@@ -3953,7 +3985,7 @@ function paintHit(e){
  const targets=paintTargets(),hit=paintRay.intersectObjects(targets,false).find(h=>h.uv)
  if(!hit)return null
  let twin=null
- if(brush.mirror){paintRay.ray.copy(mirrorRay(paintRay.ray));const m=paintRay.intersectObjects(targets,false).find(h=>h.uv);if(m)twin={uv:m.uv,object:m.object}}
+ if(brush.mirror){paintRay.ray.copy(mirrorRay(paintRay.ray,hit.object));const m=paintRay.intersectObjects(targets,false).find(h=>h.uv);if(m)twin={uv:m.uv,object:m.object}}
  return {uv:hit.uv,object:hit.object,twin}
 }
 function paintStamp(from,to){
@@ -3980,19 +4012,39 @@ function paintMove(e){
 }
 function paintUp(e){if(paintDrag?.id!==e.pointerId)return false;paintDrag=null;savePaint();return true}
 function clearPaint(){paintCtx.clearRect(0,0,PAINT_SIZE,PAINT_SIZE);myPaint.fur=-1;try{delete localStorage.toraPaint}catch{};sendPaint()}
-// The paint rows under the Custom settings in Tora Studio.
-function paintRows(){
- const box=document.createElement('div');box.id='paintRows'
- const row=(text,el)=>{const l=document.createElement('label');l.textContent=text;l.append(el);box.append(l);return el}
- const mode=row('Paint on Toro',document.createElement('select'));['Off','Brush','Eraser'].forEach((x,j)=>mode.add(new Option(x,j)))
- mode.value=brush.on?brush.erase?2:1:0
- mode.oninput=()=>{brush.on=mode.value!=='0';brush.erase=mode.value==='2'}
- const colour=row('Brush colour',document.createElement('input'));colour.type='color';colour.value=brush.color;colour.oninput=()=>brush.color=colour.value
- const size=row('Brush size',document.createElement('input'));size.type='range';size.min=3;size.max=60;size.step=1;size.value=brush.size;size.oninput=()=>brush.size=+size.value
- const mirror=row('Mirror',document.createElement('select'));['Off','On'].forEach((x,j)=>mirror.add(new Option(x,j)))
- mirror.value=+brush.mirror;mirror.oninput=()=>brush.mirror=mirror.value==='1'
- const clear=document.createElement('button');clear.textContent='Clear paint';clear.onclick=clearPaint;box.append(clear)
- return box
+// The paint dock: bottom centre of the screen while paint mode is on (the paint icon in the Studio turns it on).
+const brushSizes=[['S',6],['M',14],['L',28],['XL',48]]
+let paintDock=null
+function paintDockBuild(){
+ const d=paintDock=document.createElement('div');d.id='paintDock';d.hidden=true
+ const mk=(text,fn,cls='')=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.className=cls;b.onclick=fn;return b}
+ const group=(title,...els)=>{const g=document.createElement('div');g.className='pg';const t=document.createElement('small');t.textContent=title;g.append(t,...els);d.append(g);return g}
+ const tools=[mk('Brush',()=>{brush.erase=false;sync()}),mk('Eraser',()=>{brush.erase=true;sync()})]
+ group('Tool',...tools)
+ const colour=document.createElement('input');colour.type='color';colour.value=brush.color;colour.oninput=()=>brush.color=colour.value
+ group('Colour',colour)
+ const sizes=brushSizes.map(([n,v])=>mk(n,()=>{brush.size=v;size.value=v;sync()}))
+ const size=document.createElement('input');size.type='range';size.min=2;size.max=80;size.step=1;size.value=brush.size;size.oninput=()=>{brush.size=+size.value;sync()}
+ const dot=document.createElement('i');dot.className='dot'
+ group('Brush size',...sizes,size,dot)
+ const mirror=mk('Mirror',()=>{brush.mirror=!brush.mirror;sync()})
+ group('Symmetry',mirror)
+ group('',mk('Clear',clearPaint),mk('Done',()=>{brush.on=false;paintDockSync()},'done'))
+ function sync(){
+  tools[0].classList.toggle('on',!brush.erase);tools[1].classList.toggle('on',brush.erase)
+  sizes.forEach((b,i)=>b.classList.toggle('on',brushSizes[i][1]===brush.size))
+  mirror.textContent=brush.mirror?'Mirror: On':'Mirror: Off';mirror.classList.toggle('on',brush.mirror)
+  dot.style.width=dot.style.height=Math.min(40,max(4,brush.size*.5))+'px';dot.style.background=brush.erase?'transparent':brush.color
+ }
+ colour.addEventListener('input',sync);d.sync=sync;sync()
+ document.body.append(d);return d
+}
+function paintDockSync(){
+ const d=paintDock||paintDockBuild(),custom=cfg[CFG_STYLE]===STYLE_CUSTOM
+ if(!custom)brush.on=false
+ d.hidden=!(editing&&!inMenu&&brush.on&&custom)
+ d.sync()
+ const icon=document.getElementById('paintIcon');if(icon){icon.hidden=!custom;icon.classList.toggle('on',brush.on)}
 }
 // Fade toggles (any style): a pressed button shows that part at 10%.
 function fadeRow(){
@@ -6991,17 +7043,26 @@ function trainOne(d,dt){
  q.x=rig.position.x;q.z=rig.position.z;q.y=d.world?parts[0].position.y-.79:rig.position.y
 }
 
+// Parts never sink into each other more than the base Toro does. Numbers are measured from the model: the base Toro's overlaps are
+// head into torso .164, hand into torso .0315, foot top into torso .021, and a gap of .026 from each foot to the centre line.
+// Every position below moves with the size of the part next to it, so a bigger (or smaller) hand, foot or head keeps those same overlaps.
+const FIT={headOver:.164,headHalf:.652,handHalf:.2415,footIn:.026,footHalf:.254,footTop:.401,footBottom:.194}
 function fit(){
- const [w,h,d,hx,hy,hz]=cfg
+ const [w,h,d,hx,hy,hz]=cfg,hs=cfg[CFG_HAND_SIZE],fs=cfg[CFG_FOOT_SIZE]
  torso.scale.multiply(new V(w,h,d));torso.position.y+=.4*(h-1)
- head.scale.multiply(new V(hx,hy,hz));head.position.y+=.79*(h-1)+.58*(hy-1)
+ head.scale.multiply(new V(hx,hy,hz));head.position.y+=.803*(h-1)+FIT.headHalf*(hy-1)
  body.scale.multiplyScalar(bodySize())
+ const footX=(1+.28*(w-1))*fs
+ body.position.y+=FIT.footTop*(fs-1)   // taller feet lift the whole body, so the foot tops still meet the torso the same way
  for(const {s,ear,hand,foot} of sides){
   if(cfg[CFG_STYLE]!==STYLE_FROG){ear.position.x=s*(.30+.061*(cfg[12]-1));ear.position.y=.47-.02*abs(cfg[12]-1);ear.scale.setScalar(cfg[CFG_EAR_SIZE])}
-  hand.position.x+=s*(w-1)*.408;hand.position.y+=.36*(h-1)
-  hand.position.z*=1+.44*(d-1);hand.scale.multiplyScalar((1+.19*(w-1))*cfg[CFG_HAND_SIZE])
+  const handScale=1+.19*(w-1)
+  hand.position.x+=s*(.41*w+FIT.handHalf*handScale*hs-.0315-.62);hand.position.y+=.36*(h-1)
+  hand.position.z*=1+.44*(d-1);hand.scale.multiplyScalar(handScale*hs)
   foot.position.x+=s*(w-1)*.19;foot.position.z+=.08*(d-1)
-  foot.scale.set(1+.28*(w-1),1,1+.27*(d-1)).multiplyScalar(cfg[CFG_FOOT_SIZE])
+  foot.position.x=s*max(abs(foot.position.x),FIT.footIn+FIT.footHalf*footX)   // feet stay as close to each other as the base ones, never overlapping more
+  foot.position.y+=FIT.footBottom*(fs-1)                                          // soles stay on the ground at any foot size
+  foot.scale.set(1+.28*(w-1),1,1+.27*(d-1)).multiplyScalar(fs)
   if(owner===myId){
    const v=body.worldToLocal(head.localToWorld(new V(s*(.35+.25/hx),.85+(.17/hy)+carryHeight[cfg[CFG_STYLE]],.24)))
    hand.position.copy(v)
@@ -7010,7 +7071,7 @@ function fit(){
 }
 // Tora Studio. Rows are listed in this order; colour slots (three numbers each) become one colour picker.
 const editorOrder=[0,1,2,3,4,5,CFG_STYLE,CFG_EARS,CFG_TAIL,CFG_FUR_RGB,CFG_CAT_COLOUR,12,CFG_HAT,CFG_FREE,CFG_SIZE,CFG_HAND_SIZE,CFG_FOOT_SIZE,CFG_EAR_SIZE,CFG_SHIRT,CFG_SHIRT_RGB,CFG_PANTS,CFG_PANTS_RGB]
-const pickers={[CFG_SHIRT_RGB]:'Shirt colour',[CFG_FUR_RGB]:'Fur colour',[CFG_PANTS_RGB]:'Pants colour'}
+const pickers={[CFG_SHIRT_RGB]:'Shirt colour',[CFG_FUR_RGB]:'Body colour',[CFG_PANTS_RGB]:'Pants colour'}
 // Which rows show for the current choices.
 function rowShown(i){
  // Free proportions is offline only; its size bars show only while it is on.
@@ -7023,9 +7084,14 @@ function rowShown(i){
  if(i===CFG_PANTS_RGB)return !!cfg[CFG_PANTS]
  return true
 }
+// Studio tabs: Body (shape, style, colours, free proportions), Clothes (Top / Bottom / Hat). The paint icon opens the paint dock (paint.js).
+let studioTab='body',clothesTab='top'
+const clothesRows={top:[CFG_SHIRT,CFG_SHIRT_RGB],bottom:[CFG_PANTS,CFG_PANTS_RGB],hat:[CFG_HAT]}
+const chipNames={[CFG_SHIRT]:['None','Shirt','Crop top'],[CFG_PANTS]:['None','Shorts','Pants']}
 function editor(){
  $('#settings').replaceChildren()
- const inputs=[],refresh=()=>{for(const i of editorOrder)inputs[i].parentElement.hidden=!rowShown(i);$('#paintRows').hidden=cfg[CFG_STYLE]!==STYLE_CUSTOM}
+ const inputs=[],labels=[],refresh=()=>{for(const i of editorOrder)labels[i].hidden=!rowShown(i);paintDockSync()}
+ const commit=()=>{mass=sim.mass(cfg);last='';weight();refresh()}
  for(const i of editorOrder){
   const [name,a,b]=settings[i],label=document.createElement('label')
   let el
@@ -7038,6 +7104,13 @@ function editor(){
    const on=cfg[CFG_FREE]===1
    el=document.createElement('button');el.className='freeSwitch '+(on?'on':'off');el.textContent=on?'On':'Off';label.textContent=name
    el.onclick=()=>{cfg[CFG_FREE]=on?0:1;cfg=validCfg(cfg);mass=sim.mass(cfg);last='';editor()}
+  }else if(chipNames[i]){
+   // Clothing kind: one chip per choice.
+   el=document.createElement('div');el.className='chips';label.textContent=name
+   chipNames[i].forEach((n,j)=>{
+    const c=document.createElement('button');c.textContent=n;c.type='button';c.className=cfg[i]===j?'on':''
+    c.onclick=()=>{cfg[i]=j;[...el.children].forEach((k,q)=>k.className=q===j?'on':'');commit()};el.append(c)
+   })
   }else{
    el=document.createElement(b?'input':'select');label.textContent=name
    if(b){const [lo,hi]=sliderRange(i,cfg[CFG_FREE]===1);el.type='range';el.min=lo;el.max=hi;el.step=.01}
@@ -7045,27 +7118,51 @@ function editor(){
    el.value=cfg[i]
    el.oninput=()=>{
     cfg[i]=+el.value
-    // Free proportions switched: clamp to the new bar lengths (and the balanced ratio when off), then rebuild the bars.
+    // Balanced mode: clamp to the bar lengths and the balanced ratio, then rebuild the bars.
     if(i<3&&!cfg[CFG_FREE]){arena.fitBody(cfg,i);for(let j=0;j<3;j++)inputs[j].value=cfg[j]}
-    mass=sim.mass(cfg);last='';weight();refresh()
+    if(i===CFG_STYLE&&cfg[i]!==STYLE_CUSTOM)brush.on=false
+    commit()
    }
   }
-  label.append(el);$('#settings').append(label);inputs[i]=el
+  label.append(el);inputs[i]=el;labels[i]=label
  }
- // Secret code box: typing a code unlocks a hidden character (it then shows in the Style list).
- const secret=document.createElement('label'),code=document.createElement('input')
- secret.textContent='Secret code';code.type='text';code.placeholder='enter a code';code.autocomplete='off';code.spellcheck=false
- code.onkeydown=e=>{
-  e.stopPropagation()
-  if(e.key!=='Enter')return
-  const name=unlockSecret(code.value)
-  if(name==='doro'){cfg[CFG_STYLE]=STYLE_DORO;mass=sim.mass(cfg);last='';editor();hint('Secret unlocked: Doro',4000)}
-  else{code.value='';hint('Nothing happens',2000)}
+ // Tab bar: Body | Clothes | paint icon.
+ const bar=document.createElement('div');bar.id='tabs'
+ const pane={body:document.createElement('div'),clothes:document.createElement('div')}
+ const tabButtons={}
+ const showTab=()=>{for(const k in pane)pane[k].hidden=k!==studioTab;for(const k in tabButtons)tabButtons[k].classList.toggle('on',k===studioTab)}
+ for(const [k,text] of [['body','Body'],['clothes','Clothes']]){
+  const b=document.createElement('button');b.textContent=text;b.type='button';b.onclick=()=>{studioTab=k;showTab()};tabButtons[k]=b;bar.append(b)
  }
- secret.append(code);$('#settings').append(secret)
- $('#settings').append(paintRows(),fadeRow())
+ const icon=document.createElement('button');icon.id='paintIcon';icon.type='button';icon.title='Paint your Toro (Custom style)'
+ icon.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 20c2.5 0 4-1 4-3 0-1.5-1-2.5-2.2-2.5S3 16 3 17.5 4 20 4 20Z" fill="#ff7a8a" stroke="#202942" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.3 14.7 18.8 4.2a2 2 0 0 1 2.9 2.9L11.2 17.6Z" fill="#ffd45c" stroke="#202942" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+ icon.onclick=()=>{
+  if(cfg[CFG_STYLE]!==STYLE_CUSTOM){hint('Painting works on the Custom style',2600);return}
+  brush.on=!brush.on;paintDockSync()
+ }
+ bar.append(icon);$('#settings').append(bar)
+ for(const i of editorOrder)if(!Object.values(clothesRows).flat().includes(i))pane.body.append(labels[i])
+ pane.body.append(fadeRow())
+ // Clothes: - clothes - [Top] [Bottom] [Hat], then the choices for that one.
+ const sub=document.createElement('div');sub.id='subTabs';const subPane={},subButtons={}
+ const showSub=()=>{for(const k in subPane)subPane[k].hidden=k!==clothesTab;for(const k in subButtons)subButtons[k].classList.toggle('on',k===clothesTab)}
+ for(const [k,text] of [['top','Top'],['bottom','Bottom'],['hat','Hat']]){
+  const b=document.createElement('button');b.textContent=text;b.type='button';b.onclick=()=>{clothesTab=k;showSub()};subButtons[k]=b;sub.append(b)
+  const p=subPane[k]=document.createElement('div');for(const i of clothesRows[k])p.append(labels[i]);pane.clothes.append(p)
+ }
+ pane.clothes.prepend(sub)
+ $('#settings').append(pane.body,pane.clothes)
+ showTab();showSub()
  gizmo.studioInputs=inputs
  refresh();weight()
+}
+// Code box (top right of the Studio): typing a code unlocks a hidden character (it then shows in the Style list).
+$('#codeBox').onkeydown=e=>{
+ e.stopPropagation()
+ if(e.key!=='Enter')return
+ const box=$('#codeBox'),name=unlockSecret(box.value)
+ if(name==='doro'){cfg[CFG_STYLE]=STYLE_DORO;mass=sim.mass(cfg);last='';box.value='';editor();hint('Secret unlocked: Doro',4000)}
+ else{box.value='';hint('Nothing happens',2000)}
 }
 function weight(){$('#weight').textContent='Mass × '+mass.toFixed(2)}
 function avatarPose(){
@@ -7163,6 +7260,7 @@ function panel(page){
  $('#practice').textContent=playing?'Restart practice':'Fruit practice'
  $('#help').style.opacity=0
  if(studio){editorYaw=0;editorPitch=.065;editorZoom=1;resetArena([]);editor()}
+ paintDockSync()
  if(inMenu){$('#menuNick').value=$('#nick').value;editorYaw=.5;editorPitch=.02;editorZoom=1.05;resetArena([])}
 }
 // Closing with the Esc key must not lock the mouse in the same key press: Esc is also the browser's "release the
