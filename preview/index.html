@@ -9374,14 +9374,12 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
 float pauseNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(pauseHash(i),pauseHash(i+vec2(1.,0.)),f.x),mix(pauseHash(i+vec2(0.,1.)),pauseHash(i+1.),f.x),f.y);}`).replace('#include <color_fragment>',`#include <color_fragment>
  // Grains, ported from the bounce lab's sand (paint_viewer, scene.frag): the sand is small round grains, each with its own fixed random brightness (two jitters,
  // 0.23 and 0.25 in the lab), a dark edge on the side facing away from the sun (lip 0.86 of grains, width 0.32), and a few of them glint (below). Here the grains are
- // the nearest of jittered points (about 4 cm apart) instead of the lab's painted dab tiles; up close they read as grains, far away they melt into plain sand.
- vec2 gp=pauseWorld.xz*24.;vec2 gi0=floor(gp),gf=gp-gi0;float gD=9.,gR=0.;vec2 gCen=vec2(0.);
+ // the nearest of jittered points (about 2 cm apart) instead of the lab's painted dab tiles; up close they read as grains, far away they melt into plain sand.
+ vec2 gp=pauseWorld.xz*55.;vec2 gi0=floor(gp),gf=gp-gi0;float gD=9.,gR=0.;vec2 gCen=vec2(0.);
  for(int gy=-1;gy<=1;gy++)for(int gx=-1;gx<=1;gx++){vec2 o=vec2(float(gx),float(gy));vec2 id=gi0+o;vec2 c=o+.2+.6*vec2(pauseHash(id+3.1),pauseHash(id+7.7));float d=length(gf-c);if(d<gD){gD=d;gR=pauseHash(id);gCen=c;}}
  float gR2=fract(gR*13.731+.17),gHh=1.-clamp(gD/.5,0.,1.);
- float gNear=1.-smoothstep(5.,24.,distance(cameraPosition,pauseWorld));
- diffuseColor.rgb*=1.+gNear*((gR-.5)*.23+(gR2-.5)*2.*.25);
- vec2 gToC=(gCen-gf)/24.;float gLip=dot(gToC,normalize(vec2(${pauseShoreSun[0]},${pauseShoreSun[2]})))>0.?1.:0.;
- if(gHh<.32&&gR2<.86&&gLip>.5)diffuseColor.rgb*=1.-.3*gNear;
+ float gNear=1.-smoothstep(3.,14.,distance(cameraPosition,pauseWorld));
+ diffuseColor.rgb*=1.+gNear*((gR-.5)*.16+(gR2-.5)*.2);   // only a very fine brightness variation: no rim, no visible grain shape, it must read as sand not stones
  sandRnd=gR;sandH=gHh;
  // The wet line is the real water: the sand is wet where the swell has covered it (its height here minus the ground), now or a moment ago. Each wave leaves a
  // dark trail that dries over about 4 s, so the wet edge runs up the beach with every wave and slowly retreats, never a fixed band.
