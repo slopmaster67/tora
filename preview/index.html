@@ -5089,7 +5089,9 @@ spin.rotation.set(.49,.42,-.32)
 const spot=mesh(new T.PlaneGeometry(2.2,1.5),shadow.material.clone(),scene)
 spot.rotation.x=-PI/2
 const ruins=group(scene),rows=[],homeBall=[5,.71,-3]
-const ground=(x,z)=>sim.platform(x,z)
+// menuFloorFn: the main menu's shore floor while the Toro lives there (menutoro.js), else the island
+let menuFloorFn=null
+const ground=(x,z)=>menuFloorFn?menuFloorFn(x,z):sim.platform(x,z)
 function place(obj,b){obj.position.copy(b.position);obj.quaternion.copy(b.quaternion)}
 // rows = one model per fruit, then one per built wall. Bowl and Horde rooms have players but no fruit.
 function fruitCount(){return sim.fruit.length}
@@ -5893,7 +5895,7 @@ function springOff(p,dir,rad){
 function stepTerrain(p,dt,dir){
  if(pullUp){moveClimb(p);return}
  const feet=p.y+altitude,rad=.66+.39*(cfg[3]-1)
- let floor=swimFloor(p.x,p.z,sim.radius),contact=null,score=-Infinity
+ let floor=menuFloorFn?menuFloorFn(p.x,p.z):swimFloor(p.x,p.z,sim.radius),contact=null,score=-Infinity
  const planar=vel.length()
  if(floor>-.72){skim=0;skimSpent=false}
  if(floor< -1.03&&!skimSpent&&feet>=-1.35&&feet<=-.83&&vy<=.1&&planar>=15.5&&depthBelow===0){
@@ -11814,14 +11816,18 @@ function limboOutlineDraw(){
 function limboStage(){
  const s=limbo.scene
  if(limbo.figure)s.remove(limbo.figure)
- const fig=limbo.figure=player.clone(true)
- // node pairs (real Toro -> copy), made before anything is added to the copy: on the main menu the copy idles (limboIdle)
- limbo.pairs=[];(function walk(a,b){limbo.pairs.push([a,b]);a.children.forEach((c,k)=>{if(b.children[k])walk(c,b.children[k])})})(player,fig);limbo.pairs.shift()
- // Frozen mid-motion, at the same height above the ground as on the island.
- fig.position.set(0,limbo.shore.groundY(0,0)+player.position.y,0)
- limbo.hand=[gearTwin(player,fig,sides[0].hand),gearTwin(player,fig,sides[1].hand)]
+ // Main menu: the real Toro stands on the shore and lives there (menutoro.js). A pause mid-match: a copy, frozen
+ // mid-motion at the same height above the ground as on the island.
+ let fig
  limbo.held=[];limbo.leaving=null;limbo.pending=null;limbo.current=limbo.shown=equipped()
- s.add(fig);fig.updateMatrixWorld(true)
+ if(limbo.main){menuToroStart();fig=player;limbo.figure=null;limbo.hand=[sides[0].hand,sides[1].hand]}
+ else{
+  fig=limbo.figure=player.clone(true)
+  fig.position.set(0,limbo.shore.groundY(0,0)+player.position.y,0)
+  limbo.hand=[gearTwin(player,fig,sides[0].hand),gearTwin(player,fig,sides[1].hand)]
+  s.add(fig)
+ }
+ fig.updateMatrixWorld(true)
  // Start view = the island camera's view of the Toro, carried over. Menu view = in front of the Toro wherever you came
  // from: a random spot in a 40 degree cone round the way it faces, sometimes a bit above the body, sometimes a bit below.
  const worldFeet=player.position.clone().setY(player.position.y+altitude)
@@ -11830,20 +11836,13 @@ function limboStage(){
  const flat=fig.getWorldDirection(new V).setY(0);if(flat.lengthSq()<.01)flat.set(0,0,1);flat.normalize()   // the way the Toro faces (+z)
  const side=flat.clone().applyAxisAngle(new V(0,1,0),(Math.random()*2-1)*20*PI/180),lift=(Math.random()*.75-.2)*s3
  limbo.menuView={centre,s:s3,pos:centre.clone().addScaledVector(side,3.7*s3).add(new V(0,lift,0))}
- limboHold(limbo.current,false)   // after the menu view: the hold leans towards that camera (and the Toro's size above is measured without it)
+ if(!limbo.main)limboHold(limbo.current,false)   // (the real Toro holds its real weapon) after the menu view: the hold leans towards that camera (and the Toro's size above is measured without it)
  limbo.cam.position.copy(limbo.from.pos);limbo.cam.quaternion.copy(limbo.from.quat)
  limbo.layout={centre,s:s3,pos:limbo.menuView.pos.clone()}   // where the boxes are laid out from; follows the camera (limboCamera)
  limboMenuPlace()
 }
-// Main menu only: the Toro idles (breathing, ears, blinks) instead of standing frozen. The real Toro takes its usual steps
-// with no keys held, off screen on the reset island, and its pose is copied onto the copy here. A pause mid-match stays
-// frozen; the Studio has the real Toro and holds it still only while painting (main.js).
-function limboIdle(dt){
- if(!limbo.main||!limbo.pairs)return
- clearKeys();let d=min(dt,.05);while(d>1e-6){const h=min(d,.005);step(h);d-=h}
- for(const [a,b] of limbo.pairs){b.position.copy(a.position);b.quaternion.copy(a.quaternion);b.scale.copy(a.scale)}
-}
 function limboHold(i,flash){
+ if(!limbo.figure){limbo.held=[];return}   // main menu: the real Toro holds its real weapon (menutoro.js)
  limbo.held=[]
  if(i)for(const side of i===8?[0,1]:[0]){
   const hand=limbo.hand[side];if(!hand)continue
@@ -11897,6 +11896,7 @@ function limboMainOpen(){
 }
 // Closing the main menu without its way out (something else took over: a game started from code, a room page).
 function limboMainClose(){
+ menuToroStop()
  limbo.state='';limbo.main=false;limbo.open='';limbo.listOpen=false;limbo.typing=null;limbo.drag=null
  for(const p of limboAll())p.mesh.visible=false
  limbo.title.group.visible=false;document.body.classList.remove('limboOn');canvas.style.cursor=''
@@ -11976,6 +11976,7 @@ function limboLeave(fn){
  limbo.then=fn;limboExit()
 }
 function limboDone(){
+ menuToroStop()   // the Toro back to the island before whatever comes next places it
  limbo.state='';limbo.main=false;paused=false;gameOn=true;canvas.style.cursor='';document.body.classList.remove('limboOn');pauseSoundStop();soundSlow(1)
  if(limbo.then){const go=limbo.then;limbo.then=null;go();return}
  if(captured())active=true;else hint('Click the island to play',2200)
@@ -12011,7 +12012,7 @@ function limboShow(i){
 // Click in the list: equip for real (the preview is usually already in the hand).
 function limboEquip(i){
  if(i===limbo.current)return
- limbo.current=i;if(!limbo.live)limboShow(i)
+ limbo.current=i;if(!limbo.live&&!menuToro.on)limboShow(i)   // on the main menu the real Toro takes the real weapon (below)
  $('#loadout').value=i;chooseGear()
  pauseSoundPick()
 }
@@ -12040,7 +12041,7 @@ function limboFrame(dt){
   return
  }
  if(st==='meadow'||st==='back'){
-  limboIdle(dt)
+  menuToroFrame(dt)   // main menu: the real Toro lives (menutoro.js); a pause mid-match stays frozen
   limboShoreDraw(dt)
   if(st==='back'&&limbo.t>=LIMBO_GLIDE*.8){limbo.state='out';limbo.t=0}
   return
@@ -12174,6 +12175,47 @@ const modeGo=fn=>()=>{modeStop();fn()}
 function modeStop(){if(cart.on)cartStop();pkStop();kitchenStop();juiceStop()}   // pkStop is safe when the course is not on
 function cartGo(name){modeStop();playSolo();cartStart(name)}
 
+// The main menu's Toro (PLAN_menu.md): the REAL Toro on the pause shore, run by the game's own step() so its idle, weapon
+// hold, runs, jumps and swimming are the base game's. Layer 1: it stands at the home spot and idles.
+//
+// Heights: the Toro's movement works in the island's numbers (sea surface -1.03, swims where the floor is below -1.92).
+// The shore's sea surface is at 0, so the shore is used shifted down by MENU_SHIFT (menuFloor), and the Toro is drawn
+// lifted back up by MENU_SHIFT plus altitude (the lift group: render.js adds altitude the same way while it draws).
+const MENU_SHIFT=1.03
+const menuToro={on:false,lift:null,home:null,saved:null,weapon:null,keys:{}}
+// The floor under the Toro on the menu (climb.js stepTerrain and world.js ground use it while menuToro.on).
+const menuFloor=(x,z)=>max(pauseShoreGround(x,z)-MENU_SHIFT,-1.03-.89)
+function menuToroStart(){
+ if(menuToro.on)return
+ const M=menuToro;M.on=true
+ M.saved={parent:player.parent,pos:player.position.clone(),rot:player.rotation.y,altitude,ledges:sim.ledges}
+ sim.ledges=[];menuFloorFn=menuFloor   // the island's rocks and crates are not on the beach; the floor is the shore
+ M.lift??=new T.Group();limbo.scene.add(M.lift);M.lift.add(player)
+ player.position.set(0,0,0);player.rotation.y=0;vel.set(0,0,0);vy=0;altitude=menuFloor(0,0)
+ M.home=new V(0,0,0)
+ menuToroFrame(0)
+}
+function menuToroStop(){
+ const M=menuToro;if(!M.on)return
+ M.on=false
+ if(M.weapon){scene.add(M.weapon);M.weapon=null}
+ const s=M.saved;(s.parent||scene).add(player);limbo.scene.remove(M.lift)
+ player.position.copy(s.pos);player.rotation.y=s.rot;altitude=s.altitude;sim.ledges=s.ledges;menuFloorFn=null;vel.set(0,0,0);vy=0
+ clearKeys()
+}
+// Every frame on the main menu (limbo.js limboFrame): the Toro's own steps with the menu's keys, then the lift and the
+// held weapon placed as the game's draw does it (gear.js showBuild).
+function menuToroFrame(dt){
+ const M=menuToro;if(!M.on)return
+ clearKeys();Object.assign(keys,M.keys)
+ let d=min(dt,.05);while(d>1e-6){const h=min(d,.005);step(h);d-=h}
+ M.lift.position.y=MENU_SHIFT+altitude
+ player.updateMatrixWorld(true)
+ const i=equipped(),want=i?toyList[i-1].obj:null
+ if(M.weapon!==want){if(M.weapon)scene.add(M.weapon);M.weapon=want;if(want)limbo.scene.add(want)}
+ if(want){const hand=sides[0].hand;want.visible=true;want.scale.setScalar(1);want.position.copy(hand.getWorldPosition(new V()));want.quaternion.copy(hand.getWorldQuaternion(new T.Quaternion()))}
+}
+
 // Toro Studio menu: the same boxes as the pause menu (limbo.js), standing round your Toro in the pause place (the Studio
 // is drawn there: see 'the Studio stands in the pause place' below). Replaces the old side panel.
 // Folders: Body (top left) and Clothes (top right) open a list of sections; a section opens its rows and turns into the
@@ -12269,6 +12311,7 @@ const STUDIO_SHAPE=[0,1,2,3,4,5,12,...FREE_SIZES]   // Reset proportions: these 
 // scene, so the ground and the Toro hide them where they are in front. Going in and out: the old picture is held and
 // datamoshed into the new one (the helper's datamosh.js, the same effect as the Esc transition).
 function studioMenuOpen(){
+ menuToroStop()   // from the main menu: the Toro comes off the menu's shore first (the Studio takes it into the same place)
  if(!limbo.scene)limboBuild()
  // the picture to mosh from: the pause place if the Studio was opened from its menu, else the game
  const fromPause=limbo.state==='meadow'
