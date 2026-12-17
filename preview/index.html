@@ -7883,7 +7883,7 @@ const CRASH={diveGain:.03,diveStiff:90,diveDamp:13,diveAngle:.14,diveAngleSpeed:
            // extra nose-down spin per m/s of braking deceleration (weight moving to the front wheels), on top of the suspension
  diveMax:3.2,                       // the spin braking alone can add, rad/s: this is where a very hard stop can tip the car onto its nose
  hitDrop:7,hitAccel:220,            // a crash is a loss of forward speed of at least hitDrop m/s at hitAccel m/s^2 or more (braking is about 12-60)
- flipGain:.34,                      // nose-down spin added per m/s lost in a crash, rad/s
+ flipGain:.34,flipHop:.7,                      // nose-down spin added per m/s lost in a crash, rad/s
  ejectDrop:14,                      // forward speed lost in a crash that throws the Toro out
  ejectLift:3.5,                     // the Toro is thrown this much upward as well, m/s
  reseatAfter:3.2}                   // seconds before the car is put back on the grid with the Toro in it
@@ -7902,7 +7902,9 @@ function cartImpact(c,dt,fwd){
   const wall=cart.world.contacts.some(q=>(q.bi===b||q.bj===b)&&Math.abs(q.ni.y)<.5)
   if(drop>H.hitDrop&&accel>=H.hitAccel&&wall&&!cart.ejected){    // crash: the rear keeps going, the nose goes down
    const w=b.angularVelocity,add=Math.min(drop*H.flipGain,9)
-   w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add;cart.lastCrash={drop:+drop.toFixed(1),accel:Math.round(accel),at:[+b.position.x.toFixed(1),+b.position.y.toFixed(1),+b.position.z.toFixed(1)]}
+   w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add
+   vn.y+=add*c.def.size[2]*.5*H.flipHop   // tipping over the front bumper: the body is thrown up as the nose is held
+   cart.lastCrash={drop:+drop.toFixed(1),accel:Math.round(accel),at:[+b.position.x.toFixed(1),+b.position.y.toFixed(1),+b.position.z.toFixed(1)]}
    if(drop>=H.ejectDrop&&!cart.noToro)cartEject(c,pv)
   }
  }
