@@ -9289,6 +9289,10 @@ function gearPrevFrame(){
 // The Esc pause place: white sand shore, black water rolling in with foam, a faint dull blue cloudless sky and a thin mist.
 // Standalone: it builds into the scene it is given (limbo.js owns that scene, camera and Toro). Own lights, own sky, own water; nothing is shared with the island.
 // Layout: the shoreline runs along x, water is at z < about -5 and rolls toward +z. The Toro stands on dry sand at the origin (pauseShoreGround(0,0)).
+// The shore foam is the base island's (water.js: the minimal flat-white look the owner likes), taken out of the shader as settings so it is not hardcoded in GLSL.
+// Same numbers as the island: the front hugs the waterline (edge..reach), a second thin band rolls behind it (at bandAt, width bandOuter..bandInner), a few patches
+// sit in the shallows (below shallow), pattern = how much the foam texture and noise bend the front.
+const pauseFoam={edge:.014,reach:.136,bandAt:.26,bandOuter:.008,bandInner:.049,bandMix:.65,pattern:.21,shallow:.57,color:[.89,1,.98]}
 const pauseShoreFog=0x040405,pauseShoreSun=[-82,97,59]   // sun direction: the same one celLight (illustration.js) shades by, so the cel-shaded Toro agrees with the sand
 // Beach profile along z: 1 unit of height per 10 m of beach, flattening inland and dropping away into a deeper seabed offshore (the water's depth drives foam and opacity).
 // pauseShoreGroundGLSL below must stay the same function (the sand mesh uses the JS one, the water shader the GLSL one).
@@ -9445,24 +9449,22 @@ float pauseNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(m
    vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*closeness)*(.15+.85*openSea));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
-   vec3 water=vec3(.0008,.0015,.003)+vec3(.012,.013,.015)*smoothstep(-.2,1.,waveCrest)*openSea;
+   vec3 water=vec3(.004,.008,.013)+vec3(.012,.013,.015)*smoothstep(-.2,1.,waveCrest)*openSea+vec3(.04,.055,.06)*(1.-smoothstep(0.,1.8,depth));   // deep water a very dark blue (not pure black), a cool glow where it is shallow
    water+=vec3(.5,.52,.55)*pow(max(dot(N,normalize(vec3(${pauseShoreSun.join(',')}))),0.),3.)*.09*openSea;   // the sunward faces of the swell catch a little light, so the waves read in the black
    vec3 color=mix(water,skySample(R)*mix(.4,.95,openSea),clamp(f*mix(.5,1.,openSea),0.,1.));   // in open water the wave faces mirror the sky (white near the horizon, dark overhead), so the swell shows as light and dark bands
    vec3 H=normalize(eye+normalize(vec3(${pauseShoreSun.join(',')})));
    color+=vec3(1.,.93,.78)*pow(max(0.,dot(N,H)),420.)*.55;
-   // Foam: the texture drifts with the swell; the front sits where the water is thinnest, and a second band rides each breaking crest.
+   // Foam: the island's shore foam (see pauseFoam above), nothing else: no crest/whitecap foam, so it stays minimal.
    vec2 fu=p*.16+vec2(0.,-time*.05);
    float broken=mix(texture2D(foamTex,fu).g,texture2D(foamTex,mat2(.82,.572,-.572,.82)*p*.1+time*.012).g,.45);
-   float pattern=.42*n1+.22*n2+.36*broken;
-   float front=depth+.2*(pattern-.5);
-   float foam=1.-smoothstep(.012,.15,front);
-   foam=max(foam,.7*(1.-smoothstep(.01,.05,abs(front-.27-.05*sin(time*1.6+n1*6.))))*smoothstep(.2,.7,n2));
-   // Breaking crests: where the water bunches up (Jacobian below 1) or the crest is at its peak in the shallows.
-   float breaking=max(smoothstep(.86,.62,waveJ),smoothstep(.55,.95,waveCrest)*(1.-smoothstep(.6,2.6,depth)))*smoothstep(.05,.4,depth);
-   foam=max(foam,breaking*(.3+.7*broken)*(.4+.6*openSea));
-   color=mix(color,vec3(.86,.9,.92)*.98,clamp(foam,0.,1.));
-   float opacity=1.-exp(-depth*2.6);
-   opacity=max(mix(.04+.94*opacity,1.,f),clamp(foam,0.,1.));
+   float pattern=.43*n1+.25*n2+.32*broken;
+   float front=depth+${pauseFoam.pattern}*(pattern-.5);
+   float foam=(1.-smoothstep(${pauseFoam.edge},${pauseFoam.reach},front))+${pauseFoam.bandMix}*(1.-smoothstep(${pauseFoam.bandOuter},${pauseFoam.bandInner},abs(front-${pauseFoam.bandAt}-.055*sin(time*1.8+n1*7.))))*smoothstep(.21,.68,n2);
+   foam=max(foam,(1.-smoothstep(.015,${pauseFoam.shallow},depth))*smoothstep(.26,.66,pattern));
+   color=mix(color,vec3(${pauseFoam.color.join(',')}),clamp(foam,0.,1.));
+   // See-through water: thin at the shore (the sand shows, with a faint cool glow where it is shallow), clearer than before and only slowly opaque with depth.
+   float opacity=1.-exp(-depth*1.1);
+   opacity=max(mix(.05+.9*opacity,1.,f*.3),clamp(foam,0.,1.));
    float dist=distance(cameraPosition,P);float fogAmount=1.-exp(-fogDensity*fogDensity*dist*dist);
    gl_FragColor=vec4(mix(color,fogColor,fogAmount*.45),opacity);
   }`}))
