@@ -4576,7 +4576,7 @@ function tone(f,end,d,g=.06){
  let o=audio.createOscillator(),a=audio.createGain(),n=audio.currentTime
  o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(end,n+d)
  a.gain.setValueAtTime(g,n);a.gain.exponentialRampToValueAtTime(.0001,n+d)
- o.connect(a);a.connect(audio.destination);o.start();o.stop(n+d)
+ o.connect(a);a.connect(soundOut());o.start();o.stop(n+d)
 }
 // Sweep a filtered air layer across the stereo field. One shared noise buffer.
 let airBuffer
@@ -4599,16 +4599,44 @@ function swish(weight=.5,side=0,contact=false){
  gain.gain.linearRampToValueAtTime((contact?.19:.117)+.29*w,peak)
  gain.gain.exponentialRampToValueAtTime(.0001,n+d)
  pan.pan.setValueAtTime(-side*.43,n);pan.pan.linearRampToValueAtTime(side*.43,n+d*.8)
- src.connect(filter).connect(gain).connect(pan).connect(a.destination)
+ src.connect(filter).connect(gain).connect(pan).connect(soundOut())
  src.start(n,Math.random()*.55);src.stop(n+d)
 }
-let soundscape,soundSlowK=1
+let soundscape,soundSlowK=1,soundBus=null,soundVari=null
+// Everything the game plays goes through soundOut(). Besides the normal path, the bus also feeds a varispeed tape: a worklet that records the last seconds of the mix
+// and can play them back at any speed, so when the world slows the REAL sounds slow down and fall in pitch (a true tape stop), not a made-up sweep.
+function soundOut(){
+ if(soundBus)return soundBus
+ soundBus=audio.createGain();const dry=audio.createGain();soundBus.connect(dry).connect(audio.destination)
+ if(audio.audioWorklet&&window.Blob){
+  const code='class V extends AudioWorkletProcessor{static get parameterDescriptors(){return [{name:"rate",defaultValue:1,automationRate:"k-rate"}]}'
+   +'constructor(){super();this.n=Math.floor(sampleRate*6);this.b=[new Float32Array(this.n),new Float32Array(this.n)];this.w=0;this.r=0}'
+   +'process(i,o,p){const x=i[0],y=o[0];if(!x||!x.length)return true;const rate=p.rate[0],len=x[0].length;'
+   +'for(let k=0;k<len;k++){for(let c=0;c<2;c++){this.b[c][this.w]=x[Math.min(c,x.length-1)][k]}this.w=(this.w+1)%this.n;'
+   +'if(rate>=.999)this.r=this.w-1+(this.w<1?this.n:0);else this.r+=rate;'
+   +'let lag=(this.w-this.r+this.n*2)%this.n;if(lag>this.n-2){this.r=(this.w-(this.n-2)+this.n)%this.n}'
+   +'const i0=Math.floor(this.r)%this.n,i1=(i0+1)%this.n,f=this.r-Math.floor(this.r);this.r=(this.r%this.n+this.n)%this.n;'
+   +'for(let c=0;c<y.length;c++){y[c][k]=this.b[Math.min(c,1)][i0]*(1-f)+this.b[Math.min(c,1)][i1]*f}}return true}}registerProcessor("vari",V)'
+  const url=URL.createObjectURL(new Blob([code],{type:'application/javascript'}))
+  audio.audioWorklet.addModule(url).then(()=>{
+   const node=new AudioWorkletNode(audio,'vari',{outputChannelCount:[2]}),wet=audio.createGain();wet.gain.value=0
+   soundBus.connect(node);node.connect(wet).connect(audio.destination);soundVari={node,wet,dry}
+  }).catch(()=>{})
+ }
+ return soundBus
+}
 // The island sounds follow the world's time scale (k 1 = normal, 0 = stopped): pitch and speed fall and the filters close, like a tape stopping.
 function soundSlow(k){
  soundSlowK=Math.max(0,Math.min(1,k))
- if(!audio||!soundscape)return
+ if(!audio)return
  const n=audio.currentTime
- soundscape.forEach(([,,source],i)=>source.playbackRate.setTargetAtTime((.73+.173*i)*Math.max(.03,soundSlowK),n,.05))
+ if(soundVari){
+  // The tape: at normal speed the mix goes straight out; as k falls the live mix is cut and the recording plays back at speed k, pitch following, fading out as it stops.
+  const useTape=soundSlowK<.97,wetGain=useTape?Math.min(1,soundSlowK/.12):0
+  soundVari.node.parameters.get('rate').setValueAtTime(soundSlowK,n)
+  soundVari.wet.gain.setTargetAtTime(wetGain,n,.02);soundVari.dry.gain.setTargetAtTime(useTape?0:1,n,.02)
+ }
+ if(soundscape)soundscape.forEach(([,,source],i)=>source.playbackRate.setTargetAtTime((.73+.173*i)*Math.max(.03,soundSlowK),n,.05))
 }
 function mixIsland(){
  if(!audio||!soundscape)return
@@ -4634,7 +4662,7 @@ function unlockAudio(){
    const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),volume=audio.createGain(),stereo=audio.createStereoPanner()
    source.buffer=bed;source.loop=true;source.playbackRate.value=.73+.173*i
    filter.type=i===1?'lowpass':'bandpass';filter.Q.value=.69;volume.gain.value=0;stereo.pan.value=pan
-   source.connect(filter).connect(volume).connect(stereo).connect(audio.destination);source.start(0,i)
+   source.connect(filter).connect(volume).connect(stereo).connect(soundOut());source.start(0,i)
    return [volume,filter,source]
   })
   document.addEventListener('visibilitychange',mixIsland)
@@ -9264,11 +9292,12 @@ const pauseShoreGroundGLSL=`float groundBase(float z){
  return s;
 }`
 // Water surface: four Gerstner wave trains (gerstnerWaveGLSL from ocean-math.js, the same formula the island ocean uses) all rolling toward +z at slightly
-// different angles, 12 / 7 / 4.2 / 2.6 m long. They get taller and steeper in the shallows (shoal), so the crests sharpen and break just before the shore.
+// different angles, 12 / 7 / 4.2 / 2.6 m long. Open water is a lively sea (crests bunch up and break into whitecaps by themselves); the waves calm down as the water
+// gets shallow and are nearly flat by the time they reach the shore.
 // Out: displaced position, the surface normal, and the Jacobian j of the horizontal displacement: j < 1 means the water is bunching up (a breaking crest).
 const pauseShoreSeaGLSL=`${gerstnerWaveGLSL}
 vec3 oceanSurface(vec3 p,float t,out vec3 normal,out float j,out float crest){
- float shoal=1.+.8*(1.-smoothstep(-2.5,-.2,groundBase(p.y)));
+ float shoal=.07+1.85*(1.-smoothstep(-2.,-.15,groundBase(p.y)));   // 1.92 in open water, .07 at the shore
  vec3 tx=vec3(1.,0.,0.),tz=vec3(0.,0.,1.);
  vec3 o=gerstnerWave(vec4(.15,1.,.0314*shoal,12.),p,t,tx,tz);
  o+=gerstnerWave(vec4(-.3,1.,.0395*shoal,7.),p,t,tx,tz);
@@ -9276,7 +9305,7 @@ vec3 oceanSurface(vec3 p,float t,out vec3 normal,out float j,out float crest){
  o+=gerstnerWave(vec4(-.1,1.,.0483*shoal,2.6),p,t,tx,tz);
  normal=normalize(cross(tz,tx));
  j=tx.x*tz.z-tx.z*tz.x;
- crest=o.y/(.165*shoal);
+ crest=o.y/.3;
  return vec3(p.x,0.,p.z)+o;
 }`
 const pauseShoreSkyGLSL=`vec3 skySample(vec3 d){
@@ -9309,17 +9338,26 @@ function pauseShoreBuild(scene){
  const sp=sg.attributes.position
  for(let i=0;i<sp.count;i++)sp.setY(i,pauseShoreGround(sp.getX(i),sp.getZ(i)))
  sg.computeVertexNormals()
- const sandMaterial=new T.MeshStandardMaterial({color:0xffffff,roughness:1,emissive:0xffffff,emissiveIntensity:.5})   // pure white sand
+ const sandMaterial=new T.MeshStandardMaterial({color:0xeeede9,roughness:1,emissive:0xffffff,emissiveIntensity:.18})   // white, not pure: a soft warm-grey white so the grain and glints can show
  sandMaterial.onBeforeCompile=shader=>{
   shader.uniforms.pauseTime=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 pauseWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\npauseWorld=(modelMatrix*vec4(position,1.)).xyz;')
-  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>\nvarying vec3 pauseWorld;uniform float pauseTime;
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>\nvarying vec3 pauseWorld;uniform float pauseTime;float sandWet;
 float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}`).replace('#include <color_fragment>',`#include <color_fragment>
  float grain=pauseHash(floor(pauseWorld.xz*38.))*.5+pauseHash(floor(pauseWorld.xz*9.))*.5;
- diffuseColor.rgb*=.985+.03*grain;
+ diffuseColor.rgb*=.93+.12*grain;
  float reach=.14+.07*sin(pauseTime*.55+pauseWorld.x*.09);     // how high the last wave left the sand wet
  float wet=1.-smoothstep(reach-.03,reach+.07,pauseWorld.y);
- diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.58,.54,.5),wet);`)
+ diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.58,.54,.5),wet);
+ // crystal glint (below, emissive)
+ sandWet=wet;`)
+  shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+ vec3 gV=normalize(cameraPosition-pauseWorld),gL=normalize(vec3(${pauseShoreSun.join(',')})),gH=normalize(gV+gL);
+ float glint=0.;
+ for(int gi=0;gi<2;gi++){float gs=gi==0?55.:130.;vec2 gc=floor(pauseWorld.xz*gs);float a=pauseHash(gc+float(gi)*9.1),b=pauseHash(gc+3.7+float(gi)*4.3),c=pauseHash(gc+11.9);
+  vec3 fn=normalize(vec3((a-.5)*1.5,1.,(b-.5)*1.5));
+  glint+=pow(max(dot(fn,gH),0.),gi==0?900.:1500.)*(gi==0?.9:.7)*step(.55,c);}
+ totalEmissiveRadiance+=vec3(1.,.98,.94)*glint*(1.-sandWet)*3.;`)
   celLight(shader)
  }
  const sand=new T.Mesh(sg,sandMaterial);sand.receiveShadow=true;scene.add(sand)
@@ -9340,23 +9378,6 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
   fragmentShader:`uniform float time,fogDensity;uniform vec3 fogColor;uniform sampler2D foamTex;varying vec3 P,waveN;varying float waveJ,waveCrest;${pauseShoreGroundGLSL}${pauseShoreSkyGLSL}
   float h(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
   float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
-  // Foam clouds like the reference: sparse, soft, rounded clumps sitting on the swell, each one growing and fading on its own clock, drifting with the water.
-  // Cells of cell metres, a clump in some of them (jittered, own size); x = how much foam, y = how deep inside the clump (for shading).
-  vec2 clumps(vec2 p,float cell,float presence,float seed,float t){
-   vec2 g=p/cell,i=floor(g),f=fract(g);vec2 best=vec2(0.);
-   float warp=noise(p*.55+t*.12)-.5,warp2=noise(p*1.7-t*.2)-.5;
-   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    vec2 c=i+vec2(float(x),float(y));
-    if(h(c+seed)>presence)continue;
-    float life=sin(3.14159*fract(t*.022+h(c+seed+3.)));life=life*life*(3.-2.*life);
-    vec2 ctr=vec2(float(x),float(y))+.15+.7*vec2(h(c+seed+17.),h(c+seed+41.));
-    float rad=(.2+.22*h(c+seed+7.))*(.55+.6*life);
-    float d=length((f-ctr)*vec2(1.,1.5))/rad+.55*warp+.3*warp2;
-    float m=(1.-smoothstep(.45,1.1,d))*(.25+.75*life);
-    if(m>best.x)best=vec2(m,clamp(1.-d,0.,1.));
-   }
-   return best;
-  }
   // Dense fine chop: three octaves of drifting noise read as a slope, strong up close and fading with distance.
   vec2 chop(vec2 p,float t){
    vec2 g=vec2(0.);
@@ -9374,7 +9395,8 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    float n1=noise(p*.8+time*vec2(.2,-.35)),n2=noise(p*2.3-time*vec2(.3,.1));
    float closeness=1.-smoothstep(30.,260.,distance(cameraPosition,P));
    vec2 cg=chop(p,time);
-   vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*closeness));
+   float openSea=1.-smoothstep(-2.,-.15,groundBase(p.y));          // 1 in open water, 0 at the shore: the ripples calm down too
+   vec3 N=normalize(waveN+vec3(cg.x,0.,cg.y)*(.1+.2*closeness)*(.15+.85*openSea));
    float f=.03+.97*pow(1.-clamp(dot(N,eye),0.,1.),5.);
    vec3 R=reflect(-eye,N);R.y=abs(R.y);
    vec3 water=vec3(.0008,.0015,.003)+vec3(.002,.007,.014)*smoothstep(-.2,1.,waveCrest);
@@ -9390,20 +9412,9 @@ float pauseHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return 
    foam=max(foam,.7*(1.-smoothstep(.01,.05,abs(front-.27-.05*sin(time*1.6+n1*6.))))*smoothstep(.2,.7,n2));
    // Breaking crests: where the water bunches up (Jacobian below 1) or the crest is at its peak in the shallows.
    float breaking=max(smoothstep(.86,.62,waveJ),smoothstep(.55,.95,waveCrest)*(1.-smoothstep(.6,2.6,depth)))*smoothstep(.05,.4,depth);
-   foam=max(foam,breaking*(.3+.7*broken));
+   foam=max(foam,breaking*(.3+.7*broken)*(.4+.6*openSea));
    color=mix(color,vec3(.86,.9,.92)*.98,clamp(foam,0.,1.));
-   // Open-water foam clouds (see the clumps function): two sizes, big ones on the swell and smaller ones scattered between, wispy soft edges, grey-blue in their shade.
-   vec2 dp=p+vec2(0.,-time*.3);
-   vec2 big=clumps(dp,12.,.55,0.,time),small=clumps(dp*1.3+31.,5.,.4,60.,time);
-   float swellLift=.65+.5*smoothstep(-.3,.9,waveCrest);                 // the clumps sit on the humps of the swell
-   float wisp=noise(p*vec2(1.3,.9)+vec2(0.,-time*.4)+big.y*2.)*.6+texture2D(foamTex,p*.17+vec2(0.,-time*.04)).g*.4;
-   float body=max(big.x,small.x*.85)*swellLift;
-   float core=max(big.y,small.y);
-   float patchFoam=clamp(body*(.55+.8*wisp)*1.25-.12*(1.-core),0.,1.);
-   vec3 patchCol=mix(vec3(.46,.52,.6),vec3(.96,.97,.98),smoothstep(.15,.75,core*.8+wisp*.35));
-   color=mix(color,patchCol,patchFoam);
    float opacity=1.-exp(-depth*2.6);
-   foam=max(foam,patchFoam);
    opacity=max(mix(.04+.94*opacity,1.,f),clamp(foam,0.,1.));
    float dist=distance(cameraPosition,P);float fogAmount=1.-exp(-fogDensity*fogDensity*dist*dist);
    gl_FragColor=vec4(mix(color,fogColor,fogAmount*.45),opacity);
@@ -9642,14 +9653,7 @@ function pauseSoundEnter(){
  if(!pauseSoundBed)pauseSoundBed=pauseSoundOcean()
  pauseSoundBed.out.gain.cancelScheduledValues(n);pauseSoundBed.out.gain.setValueAtTime(pauseSoundBed.out.gain.value,n);pauseSoundBed.out.gain.linearRampToValueAtTime(.0001,n+.01)
  pauseSoundBed.out.gain.setValueAtTime(.0001,n+.02);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.001,n+.7);pauseSoundBed.out.gain.exponentialRampToValueAtTime(.62,n+2.2)   // the sea comes up late, under the glitch
- // Tape stop: a saw falls from a low note to nothing while a lowpass shuts, plus a sub thump as the world halts.
- const o=a.createOscillator(),f=a.createBiquadFilter(),g=a.createGain()
- o.type='sawtooth';o.frequency.setValueAtTime(196,n);o.frequency.exponentialRampToValueAtTime(34,n+.9)
- f.type='lowpass';f.frequency.setValueAtTime(2600,n);f.frequency.exponentialRampToValueAtTime(90,n+.9)
- g.gain.setValueAtTime(.0001,n);g.gain.linearRampToValueAtTime(.07,n+.12);g.gain.exponentialRampToValueAtTime(.0001,n+1)
- o.connect(f).connect(g).connect(a.destination);pauseSoundSend(g,.4);o.start(n);o.stop(n+1.1)
- const k=a.createOscillator(),kg=a.createGain();k.frequency.setValueAtTime(70,n+.8);k.frequency.exponentialRampToValueAtTime(30,n+1.3)
- kg.gain.setValueAtTime(.0001,n+.8);kg.gain.linearRampToValueAtTime(.2,n+.83);kg.gain.exponentialRampToValueAtTime(.0001,n+1.4);k.connect(kg).connect(a.destination);k.start(n+.8);k.stop(n+1.5)
+ // The time slow itself is not synthesized here: sound.js soundSlow() plays back the game's real mix on a varispeed tape (pitch and speed fall together).
 }
 // The glitch: while p rises, digital static ticks (short noise bursts and square chirps at random pitches), more and louder the higher p gets, with a dull
 // crackle underneath; the colour-bar peak (p about .6-.85) is the loudest. When p passes .9 on the way in, one soft lock-in chord rises out of it.
