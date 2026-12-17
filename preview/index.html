@@ -9517,7 +9517,7 @@ void main(){
  vec2 h=texture2D(held,vUv).xy;
  gl_FragColor=vec4(length(bd)>.75?bd:h*.97,0.,1.);                   // real motion, kept going when it stops (the decoder keeps applying the last vectors)
 }`
-const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,push,reveal,gain,seed;
+const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,push,reveal,gain,seed,step60;
 float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
 float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
 float fbm(vec2 p){return .55*vnoise(p)+.3*vnoise(p*2.1+7.)+.15*vnoise(p*4.3+13.);}
@@ -9527,10 +9527,10 @@ void main(){
  if(lost>.001){
   // 1. The vectors the decoder keeps applying: the real motion (it dies as the world stops) plus the push, a synthetic move that drags the old picture
   //    outward from the Toro and a little downward, stronger or weaker from place to place (smooth noise, no blocks). The push is what gives the smear its direction.
-  vec2 v=texture2D(mv,vUv).xy*gain;
+  vec2 v=texture2D(mv,vUv).xy*gain*step60;
   vec2 d=(vUv-centre)*asp;
   float vary=.55+.9*fbm(vUv*asp*3.2+seed);
-  v+=(d*.03+vec2(0.,-.004))*push*res.y*vary;
+  v+=(d*.009+vec2(0.,-.0015))*push*res.y*vary*step60;
   // 2. Drag the last output along those vectors, over and over: it smears and stretches by itself. The colour channels separate a little more the harder it is pushed
   //    (the only colour added), and what is left is mostly mono.
   vec2 o=px-v;float sp=2.+14.*push;vec2 sh=vec2(sp,0.);
@@ -9549,7 +9549,7 @@ const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_Fr
 function moshParams(p,out={}){
  const ss=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
  out.dark=.92*ss(0,.42,p)*(1-ss(.75,.92,p))                        // properly dark, with the white outlines and ring for contrast
- out.edge=ss(.03,.2,p)*(1-.6*ss(.6,.85,p))
+ out.edge=ss(.03,.2,p)*(1-.75*ss(.44,.6,p))*(1-.25*ss(.8,.95,p))
  out.ring=0
  out.lost=ss(.46,.56,p)                                      // from here the decoder has lost the keyframe
  out.push=ss(.46,.68,p)*(1-ss(.74,.97,p))                         // action: the push accelerates (ease in), then settles (ease out)
@@ -9567,7 +9567,7 @@ function moshBuild(renderer){
  const mats={
   grade:mat(moshGradeFragment,{tex:U(null),res:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),dark:U(0),edge:U(0),ring:U(0)}),
   motion:mat(moshMotionFragment,{now:U(null),prev:U(null),held:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2)}),
-  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),lost:U(0),push:U(0),reveal:U(0),gain:U(1),seed:U(0)}),
+  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),lost:U(0),push:U(0),reveal:U(0),gain:U(1),seed:U(0),step60:U(1)}),
   copy:mat(moshCopyFragment,{tex:U(null)})
  }
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),mats.copy),scene=new T.Scene,cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
@@ -9592,7 +9592,7 @@ function moshBuild(renderer){
   draw(mats.motion,m.mv[1-m.mvCur])
   const u=mats.mosh.uniforms
   u.prevOut.value=m.out[1-m.cur].texture;u.now.value=m.graded.texture;u.key.value=keyTex;u.mv.value=m.mv[1-m.mvCur].texture
-  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.push.value=params.push;u.reveal.value=params.reveal;u.gain.value=params.gain;u.seed.value=m.seed
+  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.push.value=params.push;u.reveal.value=params.reveal;u.gain.value=params.gain;u.seed.value=m.seed;u.step60.value=Math.max(.25,Math.min(4,(time-(m.lastT||time))*60||1));m.lastT=time
   draw(mats.mosh,m.out[m.cur])
   mats.copy.uniforms.tex.value=m.graded.texture;draw(mats.copy,m.prevGraded)
   mats.copy.uniforms.tex.value=keyTex;draw(mats.copy,m.prevKey)
