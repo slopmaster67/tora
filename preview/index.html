@@ -11278,8 +11278,9 @@ float pauseNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(m
  // Grains, ported from the bounce lab's sand (paint_viewer, scene.frag): the sand is small round grains, each with its own fixed random brightness (two jitters,
  // 0.23 and 0.25 in the lab), a dark edge on the side facing away from the sun (lip 0.86 of grains, width 0.32), and a few of them glint (below). Here the grains are
  // the nearest of jittered points (about 2 cm apart) instead of the lab's painted dab tiles; up close they read as grains, far away they melt into plain sand.
- vec2 gp=mat2(.8,.6,-.6,.8)*pauseWorld.xz*55.;gp+=3.*vec2(pauseNoise(gp*.07),pauseNoise(gp*.07+9.7))-1.5;   // rotated and warped: no straight rows or columns of cellsvec2 gi0=floor(gp),gf=gp-gi0;float gD=9.,gR=0.;vec2 gCen=vec2(0.);
- for(int gy=-1;gy<=1;gy++)for(int gx=-1;gx<=1;gx++){vec2 o=vec2(float(gx),float(gy));vec2 id=gi0+o;vec2 c=o+vec2(pauseHash(id+3.1),pauseHash(id+7.7));   // points anywhere in their cell: a real Voronoi, no grid lookfloat d=length(gf-c);if(d<gD){gD=d;gR=pauseHash(id);gCen=c;}}
+ vec2 gp=mat2(.8,.6,-.6,.8)*pauseWorld.xz*55.;gp+=3.*vec2(pauseNoise(gp*.07),pauseNoise(gp*.07+9.7))-1.5;
+vec2 gi0=floor(gp),gf=gp-gi0;float gD=9.,gR=0.;vec2 gCen=vec2(0.);
+ for(int gy=-1;gy<=1;gy++)for(int gx=-1;gx<=1;gx++){vec2 o=vec2(float(gx),float(gy));vec2 id=gi0+o;vec2 c=o+vec2(pauseHash(id+3.1),pauseHash(id+7.7));float d=length(gf-c);if(d<gD){gD=d;gR=pauseHash(id);gCen=c;}}
  float gR2=fract(gR*13.731+.17),gHh=1.-clamp(gD/.5,0.,1.);
  float gNear=1.-smoothstep(3.,14.,distance(cameraPosition,pauseWorld));
  diffuseColor.rgb*=1.+gNear*((gR-.5)*.16+(gR2-.5)*.2);   // only a very fine brightness variation: no rim, no visible grain shape, it must read as sand not stones
