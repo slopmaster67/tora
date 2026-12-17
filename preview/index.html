@@ -7731,9 +7731,9 @@ const CARS={
   seatAt:[[.5,1.9,-.1],[-.5,1.9,-.1],[.5,2.0,-1.1],[-.5,2.0,-1.1]],groundSpin:.35,airSpin:.6,body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
  }
 }
-// Tricks (layer 5): in the air W/S pitch the car (S = backflip), A/D roll it (side flip), Q/E spin it. Landing on the wheels after enough air scores; flips and spins multiply it;
+// Tricks (layer 5): in the air the arrow keys pitch the car (Down = backflip, Up = frontflip) and roll it (Left/Right = side flip), Q/E spin it; W/S/A/D only drive on the ground. Landing on the wheels after enough air scores; flips and spins multiply it;
 // landing again within chainWindow seconds raises the chain. Landing on the roof or side is a crash: nothing scores and the chain is lost.
-const TRICKS={minAir:.55,spinRate:8,spinAccel:28,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.12,crashUp:.25}
+const TRICKS={minAir:.55,spinRate:10,spinAccel:45,idleDamping:4,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.12,crashUp:.25}
 const cart={on:false,trick:null,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
 const cartAt=new V(3000,6,3000)   // the test field sits far from the island and 6 m up, clear of the sea
 function cartBuildCar(C,def){
@@ -7849,8 +7849,8 @@ function cartStop(){
  if(!cart.on)return
  cart.car.vehicle.removeFromWorld(cart.world);scene.remove(cart.car.root);scene.remove(cart.field);cart.on=false;cart.car=null;cart.world=null;cart.cam=null;cartHud(false)
 }
-addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
-addEventListener('keyup',e=>{cart.keys[e.code]=false;if(!cart.on)return;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE'].includes(e.code)){e.stopImmediatePropagation()}},true)
+addEventListener('keydown',e=>{if(!cart.on)return;cart.keys[e.code]=true;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation()}},true)
+addEventListener('keyup',e=>{cart.keys[e.code]=false;if(!cart.on)return;if(['KeyW','KeyA','KeyS','KeyD','Space','KeyR','ShiftLeft','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){e.stopImmediatePropagation()}},true)
 function cartTrickReset(){cart.trick={air:0,flying:false,pitch:0,roll:0,yaw:0,chain:0,lastLand:-99,score:0,best:0,text:'',textAt:-99,clock:0,landed:[]}}
 function cartHud(on){
  let el=document.getElementById('cartHud')
@@ -7876,9 +7876,9 @@ function cartTricks(dt){
    const w=b.angularVelocity,keys=cart.keys,a=TRICKS.spinAccel*dt,cap=TRICKS.spinRate
    const push=(axis,amount)=>{const along=w.x*axis.x+w.y*axis.y+w.z*axis.z;const next=Math.max(-cap,Math.min(cap,along+amount));const d=next-along;w.x+=axis.x*d;w.y+=axis.y*d;w.z+=axis.z*d}
    // The first 0.4 s of a jump takes out the spin the ramp gave the car (nose-down as the rear wheels leave last), so the flip you get is the flip you asked for.
-   if(k.air<.4)for(const ax2 of [right,fwd]){const along=w.x*ax2.x+w.y*ax2.y+w.z*ax2.z,d2=-along*Math.min(1,dt*9);w.x+=ax2.x*d2;w.y+=ax2.y*d2;w.z+=ax2.z*d2}
-   if(keys.KeyW)push(right,a);if(keys.KeyS)push(right,-a)        // positive turn about the car's left side tips the nose down
-   if(keys.KeyD)push(fwd,a);if(keys.KeyA)push(fwd,-a)
+   if(k.air<.25)for(const ax2 of [right,fwd]){const along=w.x*ax2.x+w.y*ax2.y+w.z*ax2.z,d2=-along*Math.min(1,dt*9);w.x+=ax2.x*d2;w.y+=ax2.y*d2;w.z+=ax2.z*d2}
+   if(keys.ArrowUp)push(right,a);if(keys.ArrowDown)push(right,-a)        // positive turn about the car's left side tips the nose down
+   if(keys.ArrowRight)push(fwd,a);if(keys.ArrowLeft)push(fwd,-a)
    if(keys.KeyQ)push(up,a);if(keys.KeyE)push(up,-a)
    k.pitch+=(w.x*right.x+w.y*right.y+w.z*right.z)*dt;k.roll+=(w.x*fwd.x+w.y*fwd.y+w.z*fwd.z)*dt;k.yaw+=(w.x*up.x+w.y*up.y+w.z*up.z)*dt
   }
@@ -7923,7 +7923,8 @@ function cartFrame(dt,headless=false){
  // Safety: a car that ends up under the arena or off the platform starts again at the grid.
  if(body.position.y<cartAt.y-4||Math.abs(body.position.x-cartAt.x)>120||Math.abs(body.position.z-cartAt.z)>120){body.position.set(cartAt.x,cartAt.y+d.wheelRadius+d.rest+.5,cartAt.z-82);body.quaternion.set(0,0,0,1);body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0)}
  // In the air the car turns slowly (a high damping on its spin); on the ground it can lean and roll freely. airSpin is per car in the table.
- body.angularDamping=v.wheelInfos.some(w=>w.isInContact)?d.groundSpin:d.airSpin
+ const trickKey=k.ArrowUp||k.ArrowDown||k.ArrowLeft||k.ArrowRight||k.KeyQ||k.KeyE
+ body.angularDamping=v.wheelInfos.some(w=>w.isInContact)?d.groundSpin:trickKey?d.airSpin*.4:TRICKS.idleDamping
  cart.world.step(1/60,dt,4)
  cartTricks(dt)
  if(headless){cart.speed=speed;return}
