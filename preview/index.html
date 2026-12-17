@@ -7733,7 +7733,7 @@ const CARS={
 }
 // Tricks (layer 5): in the air the arrow keys pitch the car (Down = backflip, Up = frontflip) and roll it (Left/Right = side flip), Q/E spin it; W/S/A/D only drive on the ground. Landing on the wheels after enough air scores; flips and spins multiply it;
 // landing again within chainWindow seconds raises the chain. Landing on the roof or side is a crash: nothing scores and the chain is lost.
-const TRICKS={minAir:.55,spinRate:10,spinAccel:45,idleDamping:4,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.12,crashUp:.25}
+const TRICKS={minAir:.55,spinRate:10,spinAccel:45,idleDamping:.93,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.12,crashUp:.25}
 const cart={on:false,trick:null,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
 const cartAt=new V(3000,6,3000)   // the test field sits far from the island and 6 m up, clear of the sea
 function cartBuildCar(C,def){
