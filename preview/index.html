@@ -7615,7 +7615,7 @@ function cartExtrude(parent,pts,width,mat,x=0,y=0,z=0,bevel=.07){
  const m=new T.Mesh(g,mat);parent.add(m);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;return m
 }
 function cartMaterials(def){
- const glass=new T.MeshStandardMaterial({color:0x1d2a36,roughness:.12,metalness:.5});glass.side=T.DoubleSide
+ const glass=new T.MeshStandardMaterial({color:0x1d2a36,roughness:.12,metalness:.5,transparent:true,opacity:.5,depthWrite:false});glass.side=T.DoubleSide   // see-through, so the driver shows
  const chrome=new T.MeshStandardMaterial({color:0xe7ebf1,roughness:.25,metalness:.8})
  const m={body:lit(def.body),cab:lit(def.cab),trim:lit(def.trim),glass,chrome,lamp:new T.MeshStandardMaterial({color:0xfff2b0,emissive:0xffe9a0,emissiveIntensity:.5,roughness:.4}),
   tail:new T.MeshStandardMaterial({color:0xd9302b,emissive:0x8a1210,emissiveIntensity:.5,roughness:.5}),seat:lit(0xc98d52),black:lit(0x1c1d22),tyre:lit(0x202128),rim:chrome}
