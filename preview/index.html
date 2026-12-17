@@ -12239,12 +12239,13 @@ function menuToroStop(){
  if(M.weapon){scene.add(M.weapon);M.weapon=null}
  const s=M.saved;(s.parent||scene).add(player);limbo.scene.remove(M.lift)
  player.position.copy(s.pos);player.rotation.y=s.rot;altitude=s.altitude;menuFloorFn=null;vel.set(0,0,0);vy=0
- clearKeys();dx=dz=0
+ menuVisitEnd();clearKeys();dx=dz=0
 }
 // Every frame on the main menu (limbo.js limboFrame): the Toro's own steps with the menu's keys, then the lift and the
 // held weapon placed as the game's draw does it (gear.js showBuild).
 function menuToroFrame(dt){
  const M=menuToro;if(!M.on)return
+ M.time=(M.time||0)+dt;menuVisitFrame(dt)
  clearKeys();dx=dz=0;menuToroThink(dt);Object.assign(keys,M.keys);dx=M.dx||0;dz=M.dz||0
  let d=min(dt,.05);while(d>1e-6){const h=min(d,.005);step(h);d-=h}
  M.lift.position.y=MENU_SHIFT+altitude
@@ -12272,7 +12273,7 @@ const MENU_SHOTS={
  feet:(at,f)=>[at.clone().addScaledVector(f,-1.8).setY(-9),at.clone().addScaledVector(f,3).setY(at.y+.3),62],
  lead:(at,f)=>[at.clone().addScaledVector(f,4).setY(at.y+1),at,50],
  orbit:(at,f,r,g,sg,u)=>{const t=Math.atan2(g.x,g.z)+sg*u*.25;return [at.clone().add(new V(Math.sin(t)*7,5,Math.cos(t)*7)),at,48]},
- topDown:(at)=>[at.clone().add(new V(0,14,.01)),at,50],
+ topDown:(at)=>[at.clone().add(new V(0,14,4.5)),at,50],   // about 18 degrees off straight down, so his face shows
  tripod:(at,f,r,g,sg,u,w,M)=>[M.shot.fixed,at,40],
  tele:(at,f,r,g)=>[at.clone().addScaledVector(g,-26).setY(at.y+6),at,16],
  lowFront:(at,f,r,g,sg)=>[at.clone().addScaledVector(f,4).addScaledVector(r,2*sg).setY(-9),at.clone().setY(at.y+.6),58],
@@ -12331,6 +12332,7 @@ function menuToroPick(){
  const M=menuToro,a=M.ai,total=MENU_ACTS.reduce((s,[,w])=>s+w,0)
  let r=Math.random()*total,act='idle';for(const [n,w] of MENU_ACTS){if((r-=w)<0){act=n;break}}
  const b=MENU_BOX,p=player.position,rnd=(lo,hi)=>lo+Math.random()*(hi-lo)
+ if(!M.visit&&M.time>25&&p.z>-2&&Math.random()<.05)menuVisitStart()   // a rare visitor (layer 6)
  a.act=act;a.t=0;a.jumps=0
  // a target a fair way off (not a step), on the sand; a swim goes out to sea first, then back to the sand
  let tx,tz,tries=0;do{tx=rnd(b.x0,b.x1);tz=rnd(b.z0,b.z1);tries++}while(Math.hypot(tx-p.x,tz-p.z)<5&&tries<20)
@@ -12358,6 +12360,7 @@ function menuToroThink(dt){
   player.rotation.y=r+max(-dt*9,min(dt*9,dr))
   return
  }
+ if(menuVisitHold(dt))return
  if(a.act==='attend'||a.t>=a.until)menuToroPick()
  if(a.act==='idle')return
  if(a.act==='wave'){if(a.t<dt*1.5&&!attack)start('wave');return}
@@ -12375,6 +12378,82 @@ function menuToroThink(dt){
  if(a.hold>0){a.hold-=dt;k.Space=true}
  // not getting anywhere (a wall of water, a slope): try somewhere else
  if((a.stuck+=dt)>1.5){if(p.distanceTo(a.last)<.5)menuToroPick();else{a.stuck=0;a.last.copy(p)}}
+}
+// ---- layer 6: a rare visitor ------------------------------------------------------------------------------------------
+// Another base Toro (a style that isn't yours: Bunny, Cat, Devil, Frog or Capi; no clothes) walks in from off screen.
+// Built like the horde's zombies: a copy of your Toro rig given its own style by the game's jiggle() with no look
+// (so no shirt, hat or shoes), walked by the game's walkRig(). Two moods:
+//  friends: meet, both wave, play together 8 s (it follows you, hops, spins), wave goodbye, then it walks off screen or
+//           jumps in the sea and swims away;
+//  fight:   square up, trade punches ~3.5 s (yours are your real jab; its are the zombie's claw), then it runs off.
+function menuVisitStart(){
+ const M=menuToro,p=player.position,mine=cfg[CFG_STYLE],pick=[0,1,2,3,4].filter(k=>k!==mine)
+ const rig=player.clone(true);rig.scale.setScalar(1)
+ const P=rigParts(rig);P.torso.material=white
+ const faceMesh=P.head.children.find(o=>o.renderOrder===2);if(faceMesh)faceMesh.visible=true
+ const side=Math.random()<.5?-1:1
+ rig.position.set(p.x+side*22,0,max(0,min(10,p.z+(Math.random()-.5)*6)));limbo.scene.add(rig)
+ M.visit={rig,P,style:pick[Math.floor(Math.random()*pick.length)],color:Math.floor(Math.random()*5),mood:Math.random()<.6?'friend':'fight',
+  stage:'come',t:0,phase:0,walkSpeed:0,exit:Math.random()<.5?'walk':'swim',side,hop:0,spin:0,ant:0,ext:0,hit:-9,next:0,goal:null}
+}
+function menuVisitEnd(){const v=menuToro.visit;if(!v)return;limbo.scene.remove(v.rig);menuToro.visit=null}
+// Your Toro's side of it: during the meeting he stands, turns to the visitor and waves or punches; the menu's attention
+// (layer 4) still wins. True = the AI's own acts wait.
+function menuVisitHold(dt){
+ const v=menuToro.visit;if(!v)return false
+ const p=player.position,to=v.rig.position.clone().sub(p).setY(0),d=to.length()
+ const meeting=v.stage==='come'&&d<9||['greet','square','brawl','bye'].includes(v.stage)
+ if(!meeting)return false
+ if(p.y>0||rag)return true
+ const want=Math.atan2(to.x,to.z),r=player.rotation.y,dr=Math.atan2(sin(want-r),cos(want-r));player.rotation.y=r+max(-dt*8,min(dt*8,dr))
+ if((v.stage==='greet'||v.stage==='bye')&&v.t<dt*1.5&&!attack)start('wave')
+ if(v.stage==='brawl'&&t>=v.myNext&&!attack&&abs(dr)<.5){start('jab');v.myNext=t+.65+Math.random()*.4;if(d<1.9){v.hit=t;swish(.4,0,true);tone(140,95,.12,.05)}}
+ return true
+}
+function menuVisitFrame(dt){
+ const M=menuToro,v=M.visit;if(!v)return
+ const r=v.rig.position,p=player.position,to=p.clone().sub(r).setY(0),d=to.length()
+ v.t+=dt
+ const go=(goal,speed,stopAt=0)=>{const w=goal.clone().sub(r).setY(0),l=w.length();if(l<=stopAt+.02)return false
+  const step=min(l-stopAt,speed*dt);w.setLength(step);r.add(w)
+  const want=Math.atan2(w.x,w.z),rr=v.rig.rotation.y;v.rig.rotation.y=rr+Math.atan2(sin(want-rr),cos(want-rr))*(1-exp(-dt*10));return true}
+ const face=(x,z)=>{const want=Math.atan2(x-r.x,z-r.z),rr=v.rig.rotation.y;v.rig.rotation.y=rr+Math.atan2(sin(want-rr),cos(want-rr))*(1-exp(-dt*8))}
+ const x0=r.x,z0=r.z,next=st=>{v.stage=st;v.t=0}
+ let wave=false,punch=false
+ if(v.stage==='come'){if(!go(p,3.3,1.5))next(v.mood==='friend'?'greet':'square')}
+ else if(v.stage==='greet'){face(p.x,p.z);wave=true;if(v.t>1.8)next('play')}
+ else if(v.stage==='play'){
+  // follows you a step to the side, hops now and then, sometimes spins round
+  const beside=p.clone().add(new V(Math.cos(v.t*.7)*1.6,0,Math.sin(v.t*.7)*1.6))
+  if(!go(beside,max(2.5,vel.length()*1.1),.3))face(p.x,p.z)
+  if(v.hop<=0&&Math.random()<dt*.7)v.hop=1;if(v.spin<=0&&Math.random()<dt*.25)v.spin=1
+  if(v.t>8)next('bye')
+ }
+ else if(v.stage==='bye'){face(p.x,p.z);wave=true;if(v.t>1.6){next('leave');v.goal=v.exit==='swim'?new V(r.x+(Math.random()-.5)*8,0,-46):new V(r.x+v.side*30,0,r.z)}}
+ else if(v.stage==='square'){face(p.x,p.z);if(d>1.6)go(p,2,1.4);if(v.t>.8){next('brawl');v.next=t+.5;v.myNext=t+.3}}
+ else if(v.stage==='brawl'){
+  face(p.x,p.z);if(d>1.8)go(p,2.2,1.5)
+  // its claw: wind up .25 s, lunge, recover (the zombie's); a landed one pushes you back
+  if(v.thrust==null&&t>=v.next){v.thrust=t;tone(120,90,.16,.05)}
+  if(v.thrust!=null){const u=t-v.thrust;v.ant=ease(u/.25)*(1-ease((u-.25)/.06));v.ext=ease((u-.25)/.08)*(1-ease((u-.45)/.3));punch=true
+   if(!v.landed&&u>=.28){v.landed=true;if(d<2){const push=to.clone().setLength(5);vel.add(push);swish(.5,0,true)}}
+   if(u>.8){v.thrust=null;v.landed=false;v.next=t+.9+Math.random()*.5}}
+  if(t-v.hit<.3){const back=to.clone().setLength(-dt*3);r.add(back)}
+  if(v.t>3.5){next('flee');v.thrust=null;v.goal=new V(r.x-to.x*20/max(d,.1),0,max(-2,min(12,r.z-to.z*20/max(d,.1))))}
+ }
+ else if(v.stage==='leave'||v.stage==='flee'){if(!go(v.goal,v.stage==='flee'?6.5:3.4)||r.distanceTo(p)>30){menuVisitEnd();return}}
+ // look and walk: its style through jiggle (no clothes), the game's walk, then its own bits on top
+ v.walkSpeed+=(Math.hypot(r.x-x0,r.z-z0)/max(dt,1e-4)-v.walkSpeed)*(1-exp(-dt*8))
+ v.phase+=dt*walkCadence(v.walkSpeed)
+ jiggle(v.P.torso,v.P.head,v.style,dt,v.color,null)
+ walkRig(v.P,v.phase,v.walkSpeed,dt,0,1,!wave&&!punch)
+ v.hop=max(0,v.hop-dt*2.2);v.spin=max(0,v.spin-dt*1.6)
+ r.y=max(pauseShoreGround(r.x,r.z),-.89)+.55*sin(PI*(1-v.hop))*(v.hop>0?1:0)
+ v.rig.rotation.y+=v.spin>0?dt*1.6*PI*2:0
+ const P=v.P,hurt=t-v.hit<.35?1-ease((t-v.hit)/.35):0;P.body.rotation.x+=-.45*hurt
+ if(wave){const {s,hand}=P.sides[1];hand.position.set(s*.62,1.45+.05*sin(t*14),.12+.1*sin(t*9))}
+ if(punch){P.body.rotation.x+=-.22*v.ant+.32*v.ext;const {s,hand}=P.sides[1];hand.position.set(s*.42,.98+.3*v.ant,.5-.2*v.ant+.5*v.ext)}
+ v.rig.updateMatrixWorld(true)
 }
 
 // Toro Studio menu: the same boxes as the pause menu (limbo.js), standing round your Toro in the pause place (the Studio
