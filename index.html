@@ -13,6 +13,7 @@ nav button,#panel button{width:40px;height:39px;border:3px solid #202942;backgro
 nav button:last-child{background:#ff966d}
 svg{width:20px;height:20px;flex:none;fill:currentColor}
 button:hover{background:#ffdf75}button:active,button.on{transform:translate(1px,2px);background:#ffce5b;box-shadow:none}
+#panel .freeSwitch{width:auto;min-width:96px;font-weight:800;color:#fff;transform:none;box-shadow:2px 3px #202942}#panel .freeSwitch.on{background:#33b864}#panel .freeSwitch.off{background:#e0475a}
 footer{bottom:22px;left:50%;transform:translateX(-50%);padding:4px;gap:0;white-space:nowrap}
 kbd{font:bold 13px Tahoma,sans-serif;background:#d8e6ff;color:#202942;border:2px solid;border-radius:4px;box-shadow:0 2px #202942;min-width:25px;padding:3px 5px}
 .on kbd{background:white;box-shadow:none}
@@ -734,7 +735,8 @@ function arena(C,count=0){
  const last=new Map(),players=new Map(),events=[],holding=new Map()
  // Mass tops out at MASS_CAP; free proportions (offline only, cfg[14]) may reach FREE_MASS_CAP. Everything heavier than
 // MASS_CAP swings slower and hits harder by the extra (see heavyFactor), so normal play is unchanged.
-const mass=cfg=>Math.min(cfg[14]===1?FREE_MASS_CAP:MASS_CAP,Math.max(.57,.25+.36*cfg[0]*cfg[1]*cfg[2]+.39*cfg[3]*cfg[4]*cfg[5]))
+// Free proportions: overall size (cfg[32]) scales mass by its cube.
+const mass=cfg=>Math.min(cfg[14]===1?FREE_MASS_CAP:MASS_CAP,Math.max(.57,(.25+.36*cfg[0]*cfg[1]*cfg[2]+.39*cfg[3]*cfg[4]*cfg[5])*(cfg[14]===1?(cfg[32]||1)**3:1)))
 const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
  function release(id){
   const b=holding.get(id);if(!b)return
@@ -1095,7 +1097,7 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
 // so no Tora is a thin pole or a wide flat plate. fitBody keeps the slider just moved and pulls the others in.
 const BODY_RATIO=1.45
 // Normal mass cap; free proportions (offline only) may reach FREE_MASS_CAP. Used by mass() inside arena().
-const MASS_CAP=2.1,FREE_MASS_CAP=8
+const MASS_CAP=2.1,FREE_MASS_CAP=20
 // cfg[14] = free proportions: the player chose to skip the ratio (the sliders still have their own limits).
 // Free proportions never reach a host (online play uses the balanced body), so hosts check the ratio always.
 const bodyOk=c=>Math.max(c[0],c[1],c[2])<=Math.min(c[0],c[1],c[2])*BODY_RATIO+1e-6
@@ -3306,7 +3308,7 @@ function p2pRoom(code,tickWorker){
   if(msg.type==='pose'){
    if(Number.isFinite(msg.n)){if(msg.n<=c.poseN)return;c.poseN=msg.n} // the fast channel can reorder: drop stale poses
    const {p,cfg,bones,face}=msg
-   if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,32,7)||cfg[8]>6||cfg[14]!==0||cfg[29]!==1||cfg[30]!==1||cfg[31]!==1||!arena.bodyOk(cfg)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
+   if(!p2pValid(p,4,205)||Math.hypot(p[0],p[2])>sim.radius+112.1||p[1]<-38.05||p[1]>38||!p2pValid(cfg,33,7)||cfg[8]>6||cfg[14]!==0||cfg[29]!==1||cfg[30]!==1||cfg[31]!==1||cfg[32]!==1||!arena.bodyOk(cfg)||!p2pValid(bones,80,8)||!Number.isInteger(face)||face<0||face>6)return
    if(cfg.slice(0,6).some(x=>x<.6||x>1.85)||cfg.slice(6).some((x,i)=>x<0||x>(i===22?7:i===2?6:i===7||i===13||i===14?4:2)))return
    const [x,y,z,a]=p,old=c.last,team=sim.teams[room.order.indexOf(c.id)]
    if(!old&&Math.hypot(x-team[0],z-team[1])>5.5)return
@@ -3577,7 +3579,7 @@ function blendMotion(dt){
 }
 function resetMotion(){
  ageRibbons(true)
- poseMemory.clear();soaked=false;shakeAt=-9
+ poseMemory.clear();soaked=false;shakeAt=-9;dryQueued=-1;shakeAir=false
  dashBank=0;skyBolt=false
  secondUsed=false;flipTime=-9
  skim=skimStride=0;skimSpent=false
@@ -3608,9 +3610,11 @@ const STYLE_BUNNY=0,STYLE_CAT=1,STYLE_DEVIL=2,STYLE_FROG=3,STYLE_CAPI=4,STYLE_CU
 // Custom is the Bunny body with a picked fur colour, ears (Bunny/Cat/Devil/none) and tail (Ball/Cat/Devil/none).
 // Free proportions (14) skips the body ratio rule; shirt kind (15) and its sRGB colour (16-18);
 // Custom ears (19), tail (20), fur colour (21-23); pants kind (24) and colour (25-27).
-const CFG_STYLE=8,CFG_CAT_COLOUR=13,CFG_FREE=14,CFG_SHIRT=15,CFG_SHIRT_RGB=16,CFG_EARS=19,CFG_TAIL=20,CFG_FUR_RGB=21,CFG_PANTS=24,CFG_PANTS_RGB=25,PICK_NONE=3,CFG_HAT=28,CFG_HAND_SIZE=29,CFG_FOOT_SIZE=30,CFG_EAR_SIZE=31
+const CFG_STYLE=8,CFG_CAT_COLOUR=13,CFG_FREE=14,CFG_SHIRT=15,CFG_SHIRT_RGB=16,CFG_EARS=19,CFG_TAIL=20,CFG_FUR_RGB=21,CFG_PANTS=24,CFG_PANTS_RGB=25,PICK_NONE=3,CFG_HAT=28,CFG_HAND_SIZE=29,CFG_FOOT_SIZE=30,CFG_EAR_SIZE=31,CFG_SIZE=32
 // Free proportions: body/head bars run twice as long (upward from the same minimum) and part sizes unlock.
-const FREE_SIZES=[CFG_HAND_SIZE,CFG_FOOT_SIZE,CFG_EAR_SIZE]
+const FREE_SIZES=[CFG_SIZE,CFG_HAND_SIZE,CFG_FOOT_SIZE,CFG_EAR_SIZE]
+// Whole-Toro scale (free proportions only): body, limbs, gear and camera all follow it.
+function bodySize(){return cfg[CFG_FREE]===1?cfg[CFG_SIZE]:1}
 function sliderRange(i,free){const [,a,b]=settings[i];return free&&i<6?[a,a+2*(b-a)]:[a,b]}
 const hatNames=['None','Crown','Bonnet','Flat cap','Beach hat','Fedora','Top hat','Beanie']
 // Hand height when carrying the fruit overhead, per style (the top of the ears / eyes).
@@ -3770,8 +3774,8 @@ const settings=[
  ['Free proportions',['Off','On']],['Shirt',['None','Shirt','Crop top']],['Shirt red',0,1],['Shirt green',0,1],['Shirt blue',0,1],
  ['Ears',['Bunny','Cat','Devil','None']],['Tail',['Ball','Cat','Devil','None']],['Fur red',0,1],['Fur green',0,1],['Fur blue',0,1],
  ['Pants',['None','Shorts','Pants']],['Pants red',0,1],['Pants green',0,1],['Pants blue',0,1],['Hat',hatNames],
- ['Hand size',.6,2.5],['Foot size',.6,2.5],['Ear size',.6,2.5]]
-const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,.21,.52,1,3,3,1,.98,.94,0,.2,.24,.36,0,1,1,1]
+ ['Hand size',.6,2.5],['Foot size',.6,2.5],['Ear size',.6,2.5],['Overall size',.75,3]]
+const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,.21,.52,1,3,3,1,.98,.94,0,.2,.24,.36,0,1,1,1,1]
 let cfg=defaults.slice()
 function validCfg(c){
  const free=c?.[CFG_FREE]===1
@@ -4725,10 +4729,12 @@ function step(dt){
  }
  const bonk=sin(PI*ease((t-bonkAt)/.24))
  body.scale.y*=1-.19*bonk;body.scale.x*=1+.1*bonk;body.scale.z*=1+.1*bonk
- if(paddle>.55)soaked=true
- if(soaked&&altitude>-.48&&paddle<.18){soaked=false;shakeAt=t}
+ // Dry-off shake: queued on leaving the water, played on touching the ground or 2 s later at most (then even mid-air).
+ if(paddle>.55){soaked=true;dryQueued=-1}
+ if(soaked&&altitude>-.48&&paddle<.18){soaked=false;dryQueued=t}
+ if(dryQueued>=0&&(!player.position.y||t-dryQueued>=2)){shakeAir=!!player.position.y;shakeAt=t;dryQueued=-1}
  const dry=(t-shakeAt)/.65
- if(dry>=0&&dry<1&&!attack&&!grip&&!player.position.y&&!keys.primary){
+ if(dry>=0&&dry<1&&!attack&&!grip&&(!player.position.y||shakeAir)&&!keys.primary){
   const wave=sin(PI*dry)*sin(31*dry)
   body.rotation.y+=.43*wave;head.rotation.z-=.29*wave
   body.scale.y*=1-.065*sin(PI*dry)
@@ -4878,7 +4884,7 @@ function updateWorld(dt,impact,power){
  focus.x=p.x+followGoal.x;focus.z=p.z+followGoal.z
  followSpeed+=((p.y*.68+altitude-followY)*141-21*followSpeed)*dt
  followY+=followSpeed*dt
- focus.y=1.65+followY
+ focus.y=1.65*bodySize()+followY
 
 }
 let autoFollow=false,editing=false,altitude=0,lastLook=-8,charging=-1,throwStart=-1,charge=0,hover=false,active=false,gamepad=false,padPrev=[],lastBuild=-5
@@ -5443,11 +5449,11 @@ function render(){
  }
  sunlight.target.position.copy(anchor);sunlight.position.copy(anchor).add(new V(-82,97,59))
  clouds.rotation.y=.034*sin(t*.032)+t*.0011
- const cameraTarget=editing?new V(p.x-(innerWidth<800?.99:.91),1.58,p.z):focus
+ const cameraTarget=editing?new V(p.x-(innerWidth<800?.99:.91)*bodySize(),1.58*bodySize(),p.z):focus
  const targetWide=max(ease((speed-10)/18)*3.9,ease(p.y/6)*3.2,wallRide?3:0,rag?4:0,spinWeight*2.1)
  wideView+=(targetWide-wideView)*(1-exp(-elapsed*(targetWide>wideView?4.8:2.3)))
  const submerged=ease(depthBelow/1.6)
- const distance=editing?max(6.2,5/camera.aspect):dist+wideView+submerged*(max(8.6,dist*.76)-dist)
+ const distance=(editing?max(6.2,5/camera.aspect):dist+wideView+submerged*(max(8.6,dist*.76)-dist))*max(1,bodySize()**.6)
  camera.position.set(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)).multiplyScalar(distance).add(cameraTarget)
  studioFade()
  if(editing)orbitEditor()
@@ -5846,7 +5852,7 @@ queueMicrotask(()=>{if(internetHost){
  else{$('#join').hidden=true;refreshRooms()}
 }else if(location.hash==='#host'){panel('rooms');$('#join').click()}else if(location.hash.length===33||useP2P&&/^#tora-[a-z0-9]{8}$/.test(location.hash)){$('#code').value=location.hash.slice(1);panel('rooms');$('#join').click()}else panel('menu')})
 
-let katanaBurst=-10,overhead=false,readyAt=-1,drawForce=0,rotor=0,rotorAngle=0,shakeAt=-9,soaked=false
+let katanaBurst=-10,overhead=false,readyAt=-1,drawForce=0,rotor=0,rotorAngle=0,shakeAt=-9,soaked=false,dryQueued=-1,shakeAir=false
 let reaperWind=-10,scytheBurst=-10,bladeBeat=0,axeAirSpent=false
 const offTrail=ribbon(0x9af7ff,.16,.134)
 let boostUntil=0,upper=false
@@ -6765,7 +6771,7 @@ let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil
 // damping: resistance to moving along the spring. maxPull: acceleration cap. gap: closest the two bodies may get.
 // lunge: how far the grab reaches out toward the tracked target (m). lungeSpeed: top speed of that lunge.
 // heldMove: share of normal move speed a held Tora keeps, so struggling is a tug of war.
-const GRAB_SPRING={hand:1.05,stiffness:60,damping:9,maxPull:70,gap:.95,lunge:3.6,lungeSpeed:14,heldMove:.45}
+const GRAB_SPRING={hand:1.6,stiffness:60,damping:9,maxPull:70,gap:1.35,lunge:3.6,lungeSpeed:14,heldMove:.45}
 function holdingPlayer(id){return packet?packet.grabs?.find(([a])=>a===id)?.[1]:sim.grabs.get(id)}
 function heldBy(id){return (packet?.grabs||[...sim.grabs]).find(([,b])=>b===id)?.[0]}
 // Struggle meter of a held player, 0..1 (the sim owns it).
@@ -6843,6 +6849,32 @@ function followGrab(p,dt){
  springToward(p,anchor,dt)
  keepGap(p,g.pos,dt)
 }
+// Held Toro: hangs from the grabber's hands like a limp doll. The body leans toward the hold point, swings like a pendulum when the
+// grabber moves, feet lift off the ground and arms and legs flop. Runs on the held player's own client, so everyone sees it (the pose is sent).
+let limp=0,hangX=0,hangZ=0,hangVX=0,hangVZ=0
+function dangle(dt,holder){
+ const want=holder?1:0
+ limp+=(want-limp)*(1-exp(-dt*(want?9:6)))
+ if(limp<.01){hangX=hangZ=hangVX=hangVZ=0;return}
+ const p=player.position,yaw=player.rotation.y,c=cos(yaw),s=sin(yaw)
+ let wx=0,wz=1
+ if(holder){wx=holder.pos.x-p.x;wz=holder.pos.z-p.z;const d=Math.hypot(wx,wz)||1;wx/=d;wz/=d}
+ const lx=wx*c-wz*s,lz=wx*s+wz*c          // direction to the hold point, in my own frame
+ const vx=vel.x*c-vel.z*s,vz=vel.x*s+vel.z*c
+ const lean=.62
+ const tx=lean*lz-.05*vz,tz=-lean*lx+.05*vx
+ hangVX+=((tx-hangX)*64-hangVX*6.5)*dt;hangX+=hangVX*dt
+ hangVZ+=((tz-hangZ)*64-hangVZ*6.5)*dt;hangZ+=hangVZ*dt
+ const k=limp
+ body.rotation.x+=hangX*k;body.rotation.z+=hangZ*k
+ body.position.y+=.42*k;body.position.x+=lx*.24*k;body.position.z+=lz*.24*k
+ for(const {foot,hand,s:side} of sides){
+  const sway=sin(t*4.3+side*1.7)
+  foot.position.lerp(new V(side*.28-lx*.3+hangZ*.8+sway*.05,.2+.34+.06*sway,.07-lz*.3-hangX*.8),k)
+  foot.rotation.x+=(-hangX*.9)*k;foot.rotation.z+=(-hangZ*.9)*k
+  hand.position.lerp(new V(side*.62+hangZ*.9+.06*sway,.73-.16+.04*sway,-.036-hangX*.9),k*.8)
+ }
+}
 // Freak-out: limbs and body thrash; amount 0..1. Adds to the pose already set this frame.
 function freakOut(limbs,core,amount,phase0=0){
  limbs.forEach((o,i)=>{
@@ -6857,6 +6889,7 @@ function freakOut(limbs,core,amount,phase0=0){
 }
 function grabPose(dt){
  const held=heldBy(myId)!=null
+ dangle(dt,held?remote.get(heldBy(myId)):null)
  const want=held?max(grabStruggle(myId),escapeInput()?.55:0):0
  panic+=(want-panic)*(1-exp(-dt*12))
  if(panic>.01)freakOut(sides.flatMap(l=>[l.hand,l.foot]),body,panic)
@@ -6962,6 +6995,7 @@ function fit(){
  const [w,h,d,hx,hy,hz]=cfg
  torso.scale.multiply(new V(w,h,d));torso.position.y+=.4*(h-1)
  head.scale.multiply(new V(hx,hy,hz));head.position.y+=.79*(h-1)+.58*(hy-1)
+ body.scale.multiplyScalar(bodySize())
  for(const {s,ear,hand,foot} of sides){
   if(cfg[CFG_STYLE]!==STYLE_FROG){ear.position.x=s*(.30+.061*(cfg[12]-1));ear.position.y=.47-.02*abs(cfg[12]-1);ear.scale.setScalar(cfg[CFG_EAR_SIZE])}
   hand.position.x+=s*(w-1)*.408;hand.position.y+=.36*(h-1)
@@ -6975,7 +7009,7 @@ function fit(){
  }
 }
 // Tora Studio. Rows are listed in this order; colour slots (three numbers each) become one colour picker.
-const editorOrder=[0,1,2,3,4,5,CFG_STYLE,CFG_EARS,CFG_TAIL,CFG_FUR_RGB,CFG_CAT_COLOUR,12,CFG_HAT,CFG_FREE,CFG_HAND_SIZE,CFG_FOOT_SIZE,CFG_EAR_SIZE,CFG_SHIRT,CFG_SHIRT_RGB,CFG_PANTS,CFG_PANTS_RGB]
+const editorOrder=[0,1,2,3,4,5,CFG_STYLE,CFG_EARS,CFG_TAIL,CFG_FUR_RGB,CFG_CAT_COLOUR,12,CFG_HAT,CFG_FREE,CFG_SIZE,CFG_HAND_SIZE,CFG_FOOT_SIZE,CFG_EAR_SIZE,CFG_SHIRT,CFG_SHIRT_RGB,CFG_PANTS,CFG_PANTS_RGB]
 const pickers={[CFG_SHIRT_RGB]:'Shirt colour',[CFG_FUR_RGB]:'Fur colour',[CFG_PANTS_RGB]:'Pants colour'}
 // Which rows show for the current choices.
 function rowShown(i){
@@ -6999,6 +7033,11 @@ function editor(){
    el=document.createElement('input');el.type='color';label.textContent=pickers[i]
    el.value='#'+new T.Color().setRGB(cfg[i],cfg[i+1],cfg[i+2],T.SRGBColorSpace).getHexString()
    el.oninput=()=>{const c=new T.Color(el.value).getRGB(new T.Color(),T.SRGBColorSpace);cfg[i]=c.r;cfg[i+1]=c.g;cfg[i+2]=c.b}
+  }else if(i===CFG_FREE){
+   // A plain switch: green On, red Off.
+   const on=cfg[CFG_FREE]===1
+   el=document.createElement('button');el.className='freeSwitch '+(on?'on':'off');el.textContent=on?'On':'Off';label.textContent=name
+   el.onclick=()=>{cfg[CFG_FREE]=on?0:1;cfg=validCfg(cfg);mass=sim.mass(cfg);last='';editor()}
   }else{
    el=document.createElement(b?'input':'select');label.textContent=name
    if(b){const [lo,hi]=sliderRange(i,cfg[CFG_FREE]===1);el.type='range';el.min=lo;el.max=hi;el.step=.01}
@@ -7007,7 +7046,6 @@ function editor(){
    el.oninput=()=>{
     cfg[i]=+el.value
     // Free proportions switched: clamp to the new bar lengths (and the balanced ratio when off), then rebuild the bars.
-    if(i===CFG_FREE){cfg=validCfg(cfg);mass=sim.mass(cfg);last='';editor();return}
     if(i<3&&!cfg[CFG_FREE]){arena.fitBody(cfg,i);for(let j=0;j<3;j++)inputs[j].value=cfg[j]}
     mass=sim.mass(cfg);last='';weight();refresh()
    }
