@@ -3744,6 +3744,33 @@ const styles=['','-cat','-evil'].map((suffix,i)=>{
  pivot.y-=.789
  return {ears,pivot,tail}
 })
+// Cat and evil tails are cut into three chained pieces (by where each triangle sits along the tail, which runs back along -z from its pivot).
+// Each piece hangs from the one before it, so the jiggle spring can whip through the whole tail. The ball tail stays one puff.
+function splitTail(geo,length){
+ const pos=geo.attributes.position,nor=geo.attributes.normal,idx=geo.index.array,third=length/3
+ const joints=[0,1,2].map(j=>{
+  let x=0,y=0,n=0
+  for(let i=0;i<pos.count;i++)if(Math.abs(pos.getZ(i)+third*j)<.07){x+=pos.getX(i);y+=pos.getY(i);n++}
+  return new V(n?x/n:0,n?y/n:0,-third*j)
+ })
+ const geos=[0,1,2].map(k=>{
+  const map=new Map(),p=[],nn=[],ix=[]
+  for(let f=0;f<idx.length;f+=3){
+   const zc=-(pos.getZ(idx[f])+pos.getZ(idx[f+1])+pos.getZ(idx[f+2]))/3
+   if(Math.min(2,Math.max(0,Math.floor(zc/third)))!==k)continue
+   for(let c=0;c<3;c++){
+    const v=idx[f+c]
+    if(!map.has(v)){map.set(v,p.length/3);p.push(pos.getX(v)-joints[k].x,pos.getY(v)-joints[k].y,pos.getZ(v)-joints[k].z);nn.push(nor.getX(v),nor.getY(v),nor.getZ(v))}
+    ix.push(map.get(v))
+   }
+  }
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.Float32BufferAttribute(nn,3));g.setIndex(ix)
+  return g
+ })
+ return {geos,offsets:[new V(),joints[1].clone().sub(joints[0]),joints[2].clone().sub(joints[1])]}
+}
+styles[1].segs=splitTail(styles[1].tail,.74);styles[2].segs=splitTail(styles[2].tail,.94)
 const tailMesh=mesh(styles[0].tail,white,torso)
 // Frog and Capi (Tora-charas.blend, species.json merged into MODEL) replace the whole body: same anchors as Tora, different meshes.
 // Their faces are flat ink geometry (Frog: mouth 'spface' + pupils parented to the eye stubs; Capi: 'spface' + a darker lit 'spsnout'),
@@ -3900,11 +3927,11 @@ function jiggle(core,h,style,dt,color=1,look=null){
  h.children[1].visible=h.children[2].visible=shape>=STYLE_FIRST_FULL||earPick!==PICK_NONE
  if(shape>=STYLE_FIRST_FULL)return
  h.children[1].geometry=model.ears[0];h.children[2].geometry=model.ears[1]
- tail.geometry=tailModel.tail;tail.position.copy(tailModel.pivot)
+ tail.geometry=tailModel.segs?tailModel.segs.geos[0]:tailModel.tail;tail.position.copy(tailModel.pivot)
  const at=tail.getWorldPosition(new V()),rotation=core.getWorldQuaternion(new T.Quaternion())
  let state=springs.get(tail)
  if(!state){
-  state={at:at.clone(),pitch:spring(17,9),yaw:spring(14,8),prev:rotation.clone()}
+  state={at:at.clone(),pitch:spring(17,9),yaw:spring(14,8),prev:rotation.clone(),seg:[{pitch:spring(13,8),yaw:spring(11,7)},{pitch:spring(10,7),yaw:spring(8.5,6)}]}
   springs.set(tail,state)
  }
  const delta=at.clone().sub(state.at).applyQuaternion(rotation.clone().invert())
@@ -3915,6 +3942,16 @@ function jiggle(core,h,style,dt,color=1,look=null){
  const size=[.25,.46,.37][min(tailPick,2)]
  tail.rotation.x=state.pitch(size*(bounce+.12*sin(3.8*t)),dt)
  tail.rotation.y=state.yaw(size*(lag+.29*sin(3*t)),dt)
+ // The outer pieces: looser springs, so each one lags the one before it and the tail curls through a turn or a hop.
+ const segs=tailModel.segs
+ if(segs&&!tail.children.length){const a=mesh(segs.geos[1],tail.material,tail);mesh(segs.geos[2],tail.material,a)}
+ const mid=tail.children[0],end=mid?.children[0]
+ if(mid)mid.visible=!!segs
+ if(segs&&mid&&end){
+  mid.geometry=segs.geos[1];mid.position.copy(segs.offsets[1]);end.geometry=segs.geos[2];end.position.copy(segs.offsets[2])
+  mid.rotation.x=state.seg[0].pitch(size*(1.3*bounce+.16*sin(3.8*t-.8)),dt);mid.rotation.y=state.seg[0].yaw(size*(1.4*lag+.3*sin(3*t-.8)),dt)
+  end.rotation.x=state.seg[1].pitch(size*(1.5*bounce+.2*sin(3.8*t-1.6)),dt);end.rotation.y=state.seg[1].yaw(size*(1.6*lag+.32*sin(3*t-1.6)),dt)
+ }
  state.at.copy(at);state.prev.copy(rotation)
 }
 const palette=[0xff563d,0x3684ff,0x22c98b,0xffad25],labels=['Coral','Blue','Mint','Gold']
@@ -4241,10 +4278,12 @@ function mixIsland(){
  const n=audio.currentTime,wet=ease((-camera.position.y-.82)/.75)
  const shore=1-ease(abs(Math.hypot(player.position.x,player.position.z)-sim.radius)/25)
  const swell=.66+.19*sin(t*1.23)+.15*sin(.68*t+1.4)
- const gains=[(.014+shore*.085*swell)*(1-wet),wet*.129,(.013+.031*min(1,vel.length()/21))*(1-wet)]
+ // Fake rush of air: silent below a jog, builds with speed (a fast fall counts too), a little gusty, gone underwater.
+ const speed=Math.hypot(vel.length(),.6*abs(vy)),k=max(0,min(1,(speed-7)/17)),rush=k*k*(3-2*k)
+ const gains=[(.014+shore*.085*swell)*(1-wet),wet*.129,(.013+.031*min(1,vel.length()/21))*(1-wet),.058*rush*(1+.16*sin(t*7.3)+.1*sin(t*11.9))*(1-wet)]
  soundscape.forEach(([g,f],i)=>{
   g.gain.setTargetAtTime(enabled&&!document.hidden?gains[i]*(paused?.24:1):0,n,.13)
-  f.frequency.setTargetAtTime([410+980*swell,168+55*swell,780+15*vel.length()][i],n,.19)
+  f.frequency.setTargetAtTime([410+980*swell,168+55*swell,780+15*vel.length(),480+1700*rush+120*sin(t*5.1)][i],n,.19)
  })
 }
 function unlockAudio(){
@@ -4254,7 +4293,7 @@ function unlockAudio(){
   const bed=audio.createBuffer(1,audio.sampleRate*5,audio.sampleRate)
   const samples=bed.getChannelData(0)
   for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
-  soundscape=[-.52,0,.52].map((pan,i)=>{
+  soundscape=[-.52,0,.52,0].map((pan,i)=>{
    const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),volume=audio.createGain(),stereo=audio.createStereoPanner()
    source.buffer=bed;source.loop=true;source.playbackRate.value=.73+.173*i
    filter.type=i===1?'lowpass':'bandpass';filter.Q.value=.69;volume.gain.value=0;stereo.pan.value=pan
@@ -5003,7 +5042,7 @@ function step(dt){
  const second=(t-flipTime)/flipDuration
  if(second>=0&&second<1){
   const tuck=sin(PI*ease(second))**.75
-  const pivot=new V(0,1+.28*(cfg[1]-1),0)
+  const pivot=new V(0,1+.28*(cfg[1]-1),0),pivot0=pivot.clone()
   const spin=new T.Quaternion().setFromAxisAngle(new V(1,0,-flipBank*.43).normalize(),2*PI*ease(second))
   body.position.add(pivot.clone().sub(pivot.applyQuaternion(spin)))
   body.quaternion.premultiply(spin)
@@ -5012,6 +5051,8 @@ function step(dt){
   for(const {foot,hand,s} of sides){
    foot.position.lerp(new V(.28*s,.74,.54),tuck)
    foot.rotation.x-=.78*tuck
+   // The feet hang from the player root, not the body: carry them around the same pivot or they stay behind while the body flips.
+   foot.position.sub(pivot0).applyQuaternion(spin).add(pivot0);foot.quaternion.premultiply(spin)
    if(!equipped())hand.position.lerp(new V(.52*s,.88,.41),tuck)
   }
  }
