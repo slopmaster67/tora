@@ -4815,39 +4815,76 @@ function spikedBall(outer=0xff5a1e,inner=0xffd84a){
 }
 function spikedFree(g){for(const m of g.userData.mats)m.dispose();g.userData.glow.material.dispose();g.parent?.remove(g)}
 // Square pixel sprites: out and up fast, hard drag, then hover up, shrink in 4 steps and fade.
-const PIXEL_DARK=[0x1e1b22,0x2e2a33,0x45404b]
-function pixelBurst(at,n,speed,size,ember=0){
- for(let k=0;k<n;k++){
-  const s=new T.Sprite(new T.SpriteMaterial({color:k<ember?(k%2?0xff7a1e:0xffc23a):PIXEL_DARK[k%3],transparent:true,depthWrite:false}))
-  const a=Math.random()*6.283,up=.25+.75*Math.random(),side=Math.sqrt(1-up*up)
-  s.position.copy(at);scene.add(s)
-  pixelsLive.push({s,v:new V(cos(a)*side,up,sin(a)*side).multiplyScalar(speed*(.5+.6*Math.random())),size:size*(.6+.7*Math.random()),age:0,life:1.6+1.2*Math.random(),rise:.5+.8*Math.random(),wob:Math.random()*6})
- }
+// Pixels, Minecraft-explosion style but dark: each sprite is a chunky 8x8 square of a few shades (nearest filtering, so
+// it stays blocky). Colour over age: born explosion-hot (white-yellow > orange > red), cooling to near-black grey,
+// then they drift up, shrink in 4 steps and fade. Slow ones (near the middle) are bigger, fast ones smaller.
+// The spray is a wide low fan along the ground plus a taller column (owner's reference: a ground burst); fast low ones
+// leave a dotted trail, and a few small sparks fly further and die fast.
+const PIXEL_TEX=[0,1,2,3].map(v=>{const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d')
+ for(let i=0;i<8;i++)for(let j=0;j<8;j++){const edge=i==0||j==0||i==7||j==7,s=(edge?.62:.78)+.22*Math.random()+(v===3&&i>2&&i<6&&j>2&&j<6?.1:0);x.fillStyle=`rgb(${255*min(1,s)|0},${255*min(1,s)|0},${255*min(1,s)|0})`;x.fillRect(i,j,1,1)}
+ const t=new T.CanvasTexture(c);t.magFilter=t.minFilter=T.NearestFilter;t.generateMipmaps=false;t.colorSpace=T.SRGBColorSpace;return t})
+const PIXEL_HEAT=[[0,new T.Color(0xfff3c4)],[.05,new T.Color(0xffc23a)],[.13,new T.Color(0xff6a1e)],[.24,new T.Color(0xb5321c)],[.45,new T.Color(0x3a3540)],[9,new T.Color(0x1d1a21)]]
+function pixelHeat(out,age){for(let k=1;k<PIXEL_HEAT.length;k++)if(age<PIXEL_HEAT[k][0]){const [a,ca]=PIXEL_HEAT[k-1],[b,cb]=PIXEL_HEAT[k];return out.copy(ca).lerp(cb,(age-a)/(b-a))}return out.copy(PIXEL_HEAT.at(-1)[1])}
+// hot: seconds of heat already gone at birth (0 = fresh from the blast; later pops start cooler)
+function pixelSpawn(at,v,size,life,hot=0,spark=false,trail=false){
+ const s=new T.Sprite(new T.SpriteMaterial({map:PIXEL_TEX[Math.random()*4|0],transparent:true,depthWrite:false}))
+ s.position.copy(at);s.material.rotation=(Math.random()*4|0)*PI/2;scene.add(s)
+ pixelsLive.push({s,v,size,age:0,hot,life,rise:spark?0:.5+.8*Math.random(),wob:Math.random()*6,spark,trail,dropAt:0})
 }
+function pixelBurst(at,n,speed,size,hot=0){
+ for(let k=0;k<n;k++){
+  const a=Math.random()*6.283,low=Math.random()<.45,up=low?.05+.25*Math.random():.45+.55*Math.random(),side=Math.sqrt(1-up*up)
+  const f=.35+.75*Math.random(),sp=speed*f*(low?1.35:1)
+  pixelSpawn(at,new V(cos(a)*side,up,sin(a)*side).multiplyScalar(sp),size*(1.5-.8*f)*(.8+.4*Math.random()),1.8+1.2*Math.random(),hot,false,low&&f>.75)
+ }
+ if(!hot)for(let k=0;k<n/4;k++){const a=Math.random()*6.283,up=.15+.7*Math.random(),side=Math.sqrt(1-up*up)
+  pixelSpawn(at,new V(cos(a)*side,up,sin(a)*side).multiplyScalar(speed*(1.4+.8*Math.random())),size*.35,.5+.4*Math.random(),0,true)}
+}
+const pixelCol=new T.Color()
 function pixelFrame(dt){
  for(let i=pixelsLive.length-1;i>=0;i--){
   const p=pixelsLive[i],u=p.age+=dt,s=p.s
-  p.v.multiplyScalar(Math.exp(-5.5*dt));s.position.addScaledVector(p.v,dt)
+  if(p.spark){p.v.y-=9*dt;p.v.multiplyScalar(Math.exp(-1.5*dt))}else p.v.multiplyScalar(Math.exp(-5.5*dt))
+  s.position.addScaledVector(p.v,dt)
   s.position.y+=p.rise*dt*min(1,u*1.5);s.position.x+=.25*sin(u*2.2+p.wob)*dt
+  if(p.trail&&u<.35&&u>=p.dropAt){p.dropAt=u+.035;pixelSpawn(s.position.clone(),new V(),p.size*.45,.45+.3*Math.random(),p.hot+u)}
   const left=1-u/p.life,step=Math.ceil(max(0,left)*4)/4          // shrink in 4 steps: pixel look
   s.scale.setScalar(p.size*step);s.material.opacity=min(1,left*2.2)
+  s.material.color.copy(p.spark?pixelCol.set(u<.25?0xffe27a:0xff7a1e):pixelHeat(pixelCol,p.hot+u))
   if(u>=p.life){scene.remove(s);s.material.dispose();pixelsLive.splice(i,1)}
  }
 }
-// The lit fuse on a carried or flying bomb: a tiny spiked flame that flickers, a glow and spark pixels.
-function fuseTip(bomb){
- if(!bomb.userData.tip){const p=bomb.geometry.attributes.position,c=bomb.geometry.attributes.color,tip=new V();let n=0,top=-9
-  for(let k=0;k<p.count;k++)top=max(top,p.getY(k))
-  for(let k=0;k<p.count;k++)if(p.getY(k)>top-.06){tip.x+=p.getX(k);tip.y+=p.getY(k);tip.z+=p.getZ(k);n++}
-  bomb.userData.tip=tip.divideScalar(max(1,n))}
- return bomb.userData.tip
+// The fuse wick: two bones (a short chain from the bomb's neck). Each bone is a damped spring toward a bend that
+// lags the bomb's acceleration (felt in the bomb's own frame), the tip bone more and faster, so it swings on the
+// carry bob, trails in flight and whips when thrown. Ground bombs only sway a little.
+const WICK_LEN=.17,wickGeo=new T.CylinderGeometry(.03,.038,WICK_LEN,6).translate(0,WICK_LEN/2,0),wickMat=new T.MeshStandardMaterial({color:0xc9925a,roughness:.8})
+function fuseRigBuild(bomb){
+ const b1=new T.Group(),b2=new T.Group(),tip=new T.Group()
+ b1.position.set(0,.77,0);b2.position.y=WICK_LEN;tip.position.y=WICK_LEN
+ b1.add(new T.Mesh(wickGeo,wickMat),b2);b2.add(new T.Mesh(wickGeo,wickMat),tip);b1.rotation.z=.25;bomb.add(b1)
+ return {b1,b2,tip,bend:[new T.Vector2(),new T.Vector2()],spin:[new T.Vector2(),new T.Vector2()],last:null,vel:new V(),t:null}
 }
+function fuseRig(bomb){
+ const r=bomb.userData.rig;if(!r)return
+ const dt=r.t==null?0:min(.05,t-r.t);r.t=t;if(dt<=0)return
+ const w=bomb.getWorldPosition(new V()),v=r.last?w.clone().sub(r.last).divideScalar(dt):new V();r.last=w
+ const acc=v.clone().sub(r.vel).divideScalar(dt);r.vel.copy(v);acc.y+=9.8          // what the wick feels: inertia plus gravity
+ const local=acc.applyQuaternion(bomb.getWorldQuaternion(new T.Quaternion()).invert())
+ for(let k=0;k<2;k++){
+  const gain=k?.03:.018,stiff=k?420:260,damp=k?9:7
+  const tx=max(-1.1,min(1.1,local.z*gain))+(k?0:.25)+.05*sin(t*2.3+k),tz=max(-1.1,min(1.1,-local.x*gain))+.04*sin(t*1.7+k)
+  const b=r.bend[k],s=r.spin[k]
+  s.x+=(stiff*(tx-b.x)-damp*s.x)*dt;s.y+=(stiff*(tz-b.y)-damp*s.y)*dt;b.x+=s.x*dt;b.y+=s.y*dt
+  const bone=k?r.b2:r.b1;bone.rotation.x=b.x*(k?.8:1);bone.rotation.z=b.y*(k?.8:1)
+ }
+}
+// The lit fuse on a carried or flying bomb: a tiny spiked flame at the wick's tip that flickers, a glow and sparks.
 function fuseBurn(bomb,lit){
  let f=bomb.userData.flame
  if(!lit){if(f)f.visible=false;return}
- if(!f){f=bomb.userData.flame=spikedBall(0xff6a1e,0xffe27a);f.userData.glow.scale.setScalar(4);bomb.add(f);f.position.copy(fuseTip(bomb)).y+=.08}
- f.visible=true;const k=.16+.045*sin(t*88)+.02*sin(t*53);f.scale.set(k,k*(1.25+.2*sin(t*71)),k);f.rotation.y=t*7
- if(Math.random()<.22){const w=bomb.localToWorld(f.position.clone());pixelBurst(w,1,2.2,.07,1)}
+ if(!f){f=bomb.userData.flame=spikedBall(0xff6a1e,0xffe27a);f.userData.glow.scale.setScalar(4);(bomb.userData.rig?.tip??bomb).add(f)}
+ f.visible=true;const k=.12+.035*sin(t*88)+.02*sin(t*53);f.scale.set(k,k*(1.25+.2*sin(t*71)),k);f.rotation.y=t*7
+ if(Math.random()<.22){const w=f.getWorldPosition(new V());pixelSpawn(w,new V((Math.random()-.5)*2,1.5+Math.random(),(Math.random()-.5)*2),.07,.35+.2*Math.random(),0,true)}
 }
 function blastSound(){tone(90,28,.55,.13);tone(180,40,.22,.06);swish(1,0,true)}
 // at: where the bomb hit. bomb: its model (kept for the suck-in, then hidden).
@@ -4864,7 +4901,7 @@ function blastPop(b){
  b.flash=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:0xffffff,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));b.flash.position.copy(p);b.flash.scale.setScalar(9);b.flash.renderOrder=8;scene.add(b.flash)
  b.scorch=mesh(blastDisc,new T.MeshBasicMaterial({color:0x241f2a,transparent:true,opacity:.55,depthWrite:false}),scene);b.scorch.rotation.x=-PI/2;b.scorch.position.set(p.x,b.floor+.03,p.z);b.scorch.scale.setScalar(1.9)
  ringAt(new V(p.x,b.floor+.08,p.z),4.4,0xffad31,true)
- pixelBurst(p,56,12,.3,10)
+ pixelBurst(p,100,10,.55)
  const near=max(0,1-camera.position.distanceTo(p)/40);shakeAmp=max(shakeAmp,.1+.55*near*near);blastSound()
 }
 const BLAST_POPS=[.45,.75,1.05,1.35]
@@ -4887,7 +4924,7 @@ function blastFrame(dt){
   }
   while(b.u<BLAST_POPS.length&&w>=BLAST_POPS[b.u]){                    // u.u.u.u
    const q=b.p.clone().add(new V((Math.random()-.5)*2,1+w*.9,(Math.random()-.5)*2))
-   pixelBurst(q,8,4,.24);tone(120-b.u*18,60-b.u*8,.16,.05-b.u*.009);b.u++
+   pixelBurst(q,12,4,.42,.18);tone(120-b.u*18,60-b.u*8,.16,.05-b.u*.009);b.u++
   }
   if(b.scorch)b.scorch.material.opacity=.55*(u<2.5?1:max(0,1-(u-2.5)/1.5))
   if(u>BLAST_END){if(b.scorch){scene.remove(b.scorch);b.scorch.material.dispose()}if(b.flash){scene.remove(b.flash);b.flash.material.dispose()}blasts.splice(i,1)}
@@ -7458,19 +7495,27 @@ function away(id){return projectiles().some(b=>b.id===id&&[1,2,7].includes(b.i))
 const carriedBomb=bombModel()
 const pickupModels=[],flying=new Map(),copies=new Map()
 function bombModel(){
- const g=itemGeometry('bomb',h=>h>1.35?0xff793b:h>1.09?0xffce61:0x383755)
- g.translate(0,-.56,0)
- const o=prop(g);scene.add(o);return o
+ const g=bombBody()
+ const o=prop(g);o.userData.rig=fuseRigBuild(o);scene.add(o);return o
+}
+// The bomb without its wick (the wick triangles, painted orange, are dropped): the wick is a two-bone chain (fx.js, fuseRig).
+function bombBody(){
+ const src=itemGeometry('bomb',h=>h>1.35?0xff793b:h>1.09?0xffce61:0x383755),p=src.attributes.position,c=src.attributes.color,nm=src.attributes.normal,pos=[],rgb=[],nrm=[]
+ for(let k=0;k<p.count;k+=3){
+  if((p.getY(k)+p.getY(k+1)+p.getY(k+2))/3>1.35)continue
+  for(let j=k;j<k+3;j++){pos.push(p.getX(j),p.getY(j),p.getZ(j));rgb.push(c.getX(j),c.getY(j),c.getZ(j));nrm.push(nm.getX(j),nm.getY(j),nm.getZ(j))}
+ }
+ const g=geometry(pos,rgb);g.setAttribute('normal',new T.Float32BufferAttribute(nrm,3));g.translate(0,-.56,0);return g
 }
 function showShots(){
  carriedBomb.visible=!!meterNow().bomb&&!editing
  carriedBomb.position.copy(head.localToWorld(new V(0,1.24,0)))
- carriedBomb.scale.setScalar(1+.06*max(0,sin(t*15.7)));fuseBurn(carriedBomb,carriedBomb.visible)   // ticking pulse, lit fuse (PLAN_bomb.md)
+ carriedBomb.scale.setScalar(1+.06*max(0,sin(t*15.7)));fuseRig(carriedBomb);fuseBurn(carriedBomb,carriedBomb.visible)   // ticking pulse, lit fuse (PLAN_bomb.md)
  const bombs=packet?.bombs||sim.bombs
  for(let j=0;j<2;j++){
   const b=pickupModels[j]??=bombModel(),q=bombs[j]
   b.visible=!!q&&!editing
-  if(q)b.position.set(q.x,.68+.05*sin(3*t),q.z)
+  if(q){b.position.set(q.x,.68+.05*sin(3*t),q.z);fuseRig(b)}
  }
  const seen=new Set()
  for(const q of projectiles()){
@@ -7533,7 +7578,7 @@ function showShots(){
   if(q.i===9){                                        // the bomb in flight: stretched along its path, slow tumble, fuse burning
    const v=new V(q.vx??0,q.vy??0,q.vz??0);o.position.set(q.x,q.y,q.z)
    if(v.lengthSq()>.01)o.quaternion.setFromUnitVectors(new V(0,1,0),v.normalize());o.rotateY(q.age*8)
-   o.scale.set(.9,1.15,.9);fuseBurn(o,true);m.trail(o,true,new V(0,.4,0));continue
+   o.scale.set(.9,1.15,.9);fuseRig(o);fuseBurn(o,true);m.trail(o,true,new V(0,.4,0));continue
   }
   o.position.set(q.x,q.y,q.z);o.rotation.set(q.i===2||q.i===8?PI/2:t*19,q.a,0,'YXZ')
   m.trail(o,true,new V(0,.4,0))
