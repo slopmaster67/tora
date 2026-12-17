@@ -4793,6 +4793,7 @@ function physics(dt,impact,power){
   if(rows.length!==sim.blocks.length+order.length)ensureWalls(sim.blocks.map(b=>[b.team,b.spikes]))
   rows.forEach((o,i)=>place(o,sim.fruit[i]||sim.blocks[i-order.length]))
  }else if(playing){
+  if(horde){train(dt);hordeFrame(dt)}   // online horde: the host runs the zombies, guests their puppets (horde.js)
   if(t-sendClock>.033){
    sendClock=t;send({type:'pose',n:++poseSeq,cap:pommelState(),active:escapeInput(),p:[p.x,p.y+altitude,p.z,Math.atan2(sin(player.rotation.y),cos(player.rotation.y))],cfg,bones:avatarPose(),face:Math.max(0,faces.indexOf(last))})
   }
@@ -7759,7 +7760,7 @@ function train(dt){
 function trainOne(d,dt){
  // Zombies think once per frame (not every 5 ms physics sub-step), far ones (30 m+) 20 times a second, each time
  // with all the time gathered since; knocked-flying ones run every step.
- if(d.ai==='zombie'&&!d.world){
+ if((d.ai==='zombie'||d.ai==='puppet')&&!d.world){
   d.acc=(d.acc||0)+dt
   const far=Math.hypot(d.rig.position.x-player.position.x,d.rig.position.z-player.position.z)>30
   if(d.acc<(far?1/20:1/60))return
@@ -7807,6 +7808,7 @@ function trainOne(d,dt){
    freakOut(nodes.slice(2),nodes[0],max(fight,q.active?.55:0),d.id)
    d.until=t
   }else if(d.ai==='zombie')zombieStep(d,dt)
+  else if(d.ai==='puppet')puppetStep(d,dt)
   else if(d.ai)attackerStep(d,dt)
   else if(t>d.until+1.5)rig.position.lerp(d.start,1-exp(-dt*2))
   if(holdingPlayer(myId)!==d.id){d.heldAt=null;q.active=false}
@@ -7833,6 +7835,59 @@ function startHorde(){
  $('#status').hidden=false;resumeMouse()
 }
 $('#mmHorde').onclick=startHorde
+// ---- Online horde (browser-hosted rooms only). The host's tab runs the zombies inside the room's own game
+// (hordeRoom.sim, the same tab), so everyone's hits on them are judged there like hits on players and come back to
+// every client as events. Guests draw puppets from the state's actors and get wave/kills/hearts in a 'horde' message.
+let hordeRoom=null
+const HORDE_WAVES_ONLINE=[10,20,30,40]
+function hordeSim(){return hordeRoom?.sim||sim}
+function waveSize(w){return horde.online?HORDE_WAVES_ONLINE[w-1]??40:HORDE_WAVES[w-1]??100}
+function startHordeOnline(){
+ hordeRoom=socket?.room||null   // only the host's own loopback socket carries the room (p2p.js)
+ horde={wave:0,kills:0,hearts:3,scratches:0,next:t+3,queue:0,spawnAt:0,id:0,over:false,online:true,host:!!hordeRoom,sent:'',sentAt:0,gone:new Map()}
+ for(const [id,d] of trainees){scene.remove(d.rig,d.guard);sim.players.delete(id)}
+ trainees.clear();dummy=null;$('#status').hidden=false
+}
+// Who zombies chase: the local player offline; online (host), every room member.
+function hordeTargets(){
+ if(!horde.online)return [{id:myId,x:player.position.x,y:player.position.y+altitude,z:player.position.z}]
+ const out=[]
+ for(const [id,q] of hordeSim().players)if(id<ZOMBIE_FIRST&&id<4)out.push({id,x:q.x,y:q.y,z:q.z})
+ return out
+}
+// Host: wave/kills/hearts to the guests when they change (and once a second), zombie positions into the lag history.
+function hordeHostSync(){
+ const now=Date.now()
+ for(const d of trainees.values())if(isZombie(d.id))hordeRoom.lag.record(d.id,now,d.q.x,d.q.y,d.q.z)
+ const s=JSON.stringify({type:'horde',wave:horde.wave,kills:horde.kills,hearts:horde.hearts,scratches:horde.scratches,queue:horde.queue,over:horde.over})
+ if(s===horde.sent&&t-horde.sentAt<1)return
+ horde.sent=s;horde.sentAt=t
+ for(const c of hordeRoom.members.values())if(!c.isHost&&c.open)c.send(s)
+}
+// Guest: the host's numbers.
+function hordeNet(msg){
+ if(!horde?.online||horde.host)return
+ if(msg.hearts<horde.hearts)hint(msg.hearts?'Ouch: '+msg.hearts+' hearts left':'Overrun!',1800)
+ if(msg.wave>horde.wave&&msg.wave)hint('Wave '+msg.wave,1800)
+ for(const k of ['wave','kills','hearts','scratches','queue','over'])horde[k]=msg[k]
+}
+// Guest: one zombie from the state's actors ([x,y,z,angle]). New ids get a puppet; ones that stop coming fall apart.
+function hordePuppet(id,p){
+ if(!horde?.online||horde.host||horde.gone.has(id))return
+ let d=trainees.get(id)
+ if(!d){
+  d=makeTrainee(id,new V(p[0],p[1],p[2]),ZOMBIE_LOOK,{material:face.material,angle:p[3]})
+  d.ai='puppet';d.goal=new V();zombieBody(d)
+ }
+ d.goal.set(p[0],p[1],p[2]);d.goalA=p[3];d.seen=t
+}
+function puppetStep(d,dt){
+ const r=d.rig.position,x0=r.x,z0=r.z,w=1-exp(-dt*12)
+ r.x+=(d.goal.x-r.x)*w;r.z+=(d.goal.z-r.z)*w
+ d.rig.rotation.y+=w*Math.atan2(sin(d.goalA-d.rig.rotation.y),cos(d.goalA-d.rig.rotation.y))
+ d.walkSpeed+=(Math.hypot(r.x-x0,r.z-z0)/max(dt,1e-4)-d.walkSpeed)*(1-exp(-dt*8))
+ zombieAnimate(d,dt,0,0)
+}
 function hordeStatus(){
  if(horde.over)return 'Overrun at wave '+horde.wave+'   ·   '+horde.kills+' kills   ·   Esc for the menu'
  const left=[...trainees.keys()].filter(isZombie).length+horde.queue
@@ -7842,9 +7897,9 @@ function hordeStatus(){
 function hordeUpdate(dt){
  const alive=[...trainees.keys()].filter(isZombie).length
  if(!horde.over&&!alive&&!horde.queue&&horde.next==null)horde.next=t+2.5
- if(horde.next!=null&&t>=horde.next){horde.next=null;horde.wave++;horde.queue=HORDE_WAVES[horde.wave-1]??100;horde.spawnAt=t;hint('Wave '+horde.wave,1800)}
+ if(horde.next!=null&&t>=horde.next){horde.next=null;horde.wave++;horde.queue=waveSize(horde.wave);horde.spawnAt=t;hint('Wave '+horde.wave,1800)}
  // Small waves trickle in; big ones pour in (about 7 a second).
- if(horde.queue&&t>=horde.spawnAt&&!horde.over){spawnZombie();horde.queue--;horde.spawnAt=t+((HORDE_WAVES[horde.wave-1]??100)>20?.15:.6)}
+ if(horde.queue&&t>=horde.spawnAt&&!horde.over){spawnZombie();horde.queue--;horde.spawnAt=t+(waveSize(horde.wave)>20?.15:.6)}
  separate()
 }
 // Zombies shoulder each other apart (1.1 m), so a crowd surrounds you instead of stacking into one blob.
@@ -7860,26 +7915,42 @@ function separate(){
  }
 }
 function spawnZombie(){
- // 16-26 m from the player (25-45 m in big waves), on open ground at the player's level, inside the island.
- const p=player.position,big=(HORDE_WAVES[horde.wave-1]??100)>20
+ // 16-26 m from a player (25-45 m in big waves), on open ground at that player's level, inside the island.
+ const all=hordeTargets();if(!all.length)return
+ const p=all[Math.floor(Math.random()*all.length)],level=horde.online?p.y:altitude,big=waveSize(horde.wave)>20
  let start=null
  for(let k=0;k<40&&!start;k++){
   const a=Math.random()*PI*2,r=big?25+20*Math.random():16+10*Math.random(),x=p.x+sin(a)*r,z=p.z+cos(a)*r
-  if(Math.hypot(x,z)<sim.radius-3&&abs(ground(x,z)-altitude)<.3)start=new V(x,0,z)
+  if(Math.hypot(x,z)<sim.radius-3&&abs(ground(x,z)-level)<.3)start=new V(x,0,z)
  }
  if(!start)return
  const id=ZOMBIE_FIRST+(horde.id++%ZOMBIE_SLOTS)
  if(trainees.has(id))return
  const d=makeTrainee(id,start,ZOMBIE_LOOK,{material:face.material,angle:Math.atan2(p.x-start.x,p.z-start.z)})
- d.ai='zombie';d.hp=ZOMBIE_HP;d.nextAttack=t+1;d.thrust=null;d.phase=Math.random()*6
+ d.ai='zombie';d.hp=ZOMBIE_HP;d.nextAttack=t+1;d.thrust=null
  d.speed=min(3.8,2.3+.12*horde.wave)
+ zombieBody(d)
+ // Online: the zombie is a player of the room's game (no look or pose sent: guests draw it themselves).
+ if(hordeRoom){d.q.m=1;hordeRoom.sim.players.set(id,d.q)}
+}
+// Walk state shared by real zombies and guest puppets.
+function zombieBody(d){
+ // The rig is a copy of the player's Toro: take its hat off (zombies wear none, and their pieces must not copy it).
+ const hats=[];d.rig.traverse(o=>{if(o.userData.role==='hat')hats.push(o)})
+ for(const h of hats)h.parent.remove(h)
+ d.phase=Math.random()*6
  d.limbs=rigParts(d.rig);d.walkPhase=Math.random()*6;d.walkSpeed=0;d.limp=.3+.4*Math.random();d.limpSide=Math.random()<.5?1:-1
 }
 // ---- Zombie: shamble at the player with arms out, claw when close.
 // Claw: anticipation (lean back, arms up, .25 s), release (lunge, the punch fires), recover.
 function zombieStep(d,dt){
- const r=d.rig.position,p=player.position,dx=p.x-r.x,dz=p.z-r.z,dist=Math.hypot(dx,dz)||.001
- const busy=horde.over||rag||editing||away(myId)
+ const r=d.rig.position
+ // The nearest player (online: any room member).
+ let p=null,best=Infinity
+ for(const q of hordeTargets()){const g=(q.x-r.x)**2+(q.z-r.z)**2;if(g<best){best=g;p=q}}
+ if(!p){zombieAnimate(d,dt,0,0);return}
+ const dx=p.x-r.x,dz=p.z-r.z,dist=Math.hypot(dx,dz)||.001
+ const busy=horde.over||editing&&!horde.online||p.id===myId&&(rag||away(myId))
  const want=Math.atan2(dx,dz),turn=Math.atan2(sin(want-d.rig.rotation.y),cos(want-d.rig.rotation.y))
  if(!busy)d.rig.rotation.y+=turn*(1-exp(-dt*4))
  let walking=false;const x0=r.x,z0=r.z
@@ -7888,15 +7959,19 @@ function zombieStep(d,dt){
  }
  // Measured ground speed drives the Toro walk (smoothed so starts and stops ease in).
  d.walkSpeed+=(Math.hypot(r.x-x0,r.z-z0)/max(dt,1e-4)-d.walkSpeed)*(1-exp(-dt*8))
- const level=abs(p.y+altitude-aiGround(r.x,r.z))<1.2
+ const level=abs(p.y-aiGround(r.x,r.z))<1.2
  if(!busy&&level&&!d.thrust&&dist<2.1&&t>=d.nextAttack&&abs(turn)<.6){d.thrust=t;d.sent=false;tone(120,90,.16,.05)}
  let ant=0,ext=0
  if(d.thrust!=null){
   const u=t-d.thrust
   ant=ease(u/.25)*(1-ease((u-.25)/.06));ext=ease((u-.25)/.08)*(1-ease((u-.45)/.3))
-  if(!d.sent&&u>=.28){d.sent=true;sim.action(d.id,'punch',.35,d.rig.rotation.y,0,null)}
+  if(!d.sent&&u>=.28){d.sent=true;hordeSim().action(d.id,'punch',.35,d.rig.rotation.y,0,null)}
   if(u>.8){d.thrust=null;d.nextAttack=t+1.2+Math.random()*.8}
  }
+ zombieAnimate(d,dt,ant,ext)
+}
+function zombieAnimate(d,dt,ant,ext){
+ const r=d.rig.position
  // The Toro walk (slowed a little, one leg dragging), then the zombie on top: hunched forward, head lolling,
  // arms held out in front, raised on the wind-up and thrown forward on the claw.
  d.walkPhase+=dt*walkCadence(d.walkSpeed)*.85
@@ -7915,11 +7990,12 @@ function hordeHit(id,hard,broken){
  const at=d.rig.position
  bloodPool(at.x+(Math.random()-.5)*.8,at.z+(Math.random()-.5)*.8,.6+.4*Math.random()+(hard?.4:0))
  motes(at.clone().setY(at.y+1.2),5)
+ if(horde.online&&!horde.host)return   // guests: the splash only; the host keeps the health and says who dies
  d.hp-=broken?ZOMBIE_HP:hard?2:1
  if(d.hp<=0)zombieDie(d)
 }
 function hordeHurt(source,broken){
- if(!horde||horde.over||!isZombie(source))return
+ if(!horde||horde.over||!isZombie(source)||horde.online&&!horde.host)return
  if(!broken&&++horde.scratches<4)return
  horde.scratches=0;horde.hearts--;hint(horde.hearts?'Ouch: '+horde.hearts+' hearts left':'Overrun!',1800)
  if(!horde.hearts)horde.over=true
@@ -7943,6 +8019,8 @@ function zombieDie(d){
  while(gibs.length>GIB_CAP)scene.remove(gibs.shift().o)
  bloodPool(at.x,at.z,1.5);motes(at.clone().setY(at.y+1),26)
  scene.remove(d.rig,d.guard);sim.players.delete(d.id);trainees.delete(d.id)
+ if(hordeRoom){hordeRoom.sim.players.delete(d.id);hordeRoom.lag.forget(d.id)}
+ if(horde.online&&!horde.host)horde.gone.set(d.id,t)   // a late state packet must not bring it back
  tone(180,60,.25,.09)
 }
 function updateGibs(dt){
@@ -8027,6 +8105,8 @@ function hordeLod(){
   scene.add(im);return im})
  }
  if(!lodParts)return
+ // A cleared wave: nothing far to draw (and no nearest model to copy the look from).
+ if(!zs.length){for(const im of lodParts)im.count=0;return}
  // The zombie look swaps part shapes and materials on the real models (Custom body, zombie face), so take the
  // current ones from the nearest full model each frame.
  const ref=[];zs[0].rig.traverse(o=>{if(o.isMesh)ref.push(o)})
@@ -8040,7 +8120,13 @@ function hordeLod(){
  for(const im of lodParts)im.instanceMatrix.needsUpdate=true
 }
 function hordeFrame(dt){
- if(horde)hordeUpdate(dt)
+ if(horde&&(!horde.online||horde.host))hordeUpdate(dt)
+ if(horde&&hordeRoom)hordeHostSync()
+ // Guest: a puppet the host stopped sending (killed) falls apart; ids can come back after 3 s (slots are reused).
+ if(horde?.online&&!horde.host){
+  for(const d of [...trainees.values()])if(d.ai==='puppet'&&t-d.seen>.6&&!d.dead)zombieDie(d)
+  for(const [id,at] of horde.gone)if(t-at>3)horde.gone.delete(id)
+ }
  if(horde)hordeLod()
  if(pools.length||gibs.length||moteList.length){updatePools();updateGibs(dt);updateMotes(dt)}
 }
