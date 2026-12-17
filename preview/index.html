@@ -2834,8 +2834,27 @@ function createInk(T,renderer,night){
  const lightPass=makeRadiance(T,material)
  // The draw function also hands out the scene's depth (after a draw), so things drawn over the finished picture can be
  // covered by the world in front of them (the online menu, client/limbo.js).
+ // GPU timer (toroGpu.on(), then toroGpu.report() a few seconds later). Uses EXT_disjoint_timer_query_webgl2 where the browser allows it.
+ const gl=renderer.getContext(),timerExt=gl.getExtension('EXT_disjoint_timer_query_webgl2'),gpu={on:false,pending:[],ms:{}}
+ const timed=(name,fn)=>{
+  if(!gpu.on||!timerExt||gpu.pending.length>40){fn();return}
+  const q=gl.createQuery();gl.beginQuery(timerExt.TIME_ELAPSED_EXT,q);fn();gl.endQuery(timerExt.TIME_ELAPSED_EXT);gpu.pending.push([name,q])
+ }
+ const collect=()=>{
+  const bad=gl.getParameter(timerExt.GPU_DISJOINT_EXT)
+  while(gpu.pending.length&&gl.getQueryParameter(gpu.pending[0][1],gl.QUERY_RESULT_AVAILABLE)){
+   const [name,q]=gpu.pending.shift(),ns=gl.getQueryParameter(q,gl.QUERY_RESULT);gl.deleteQuery(q)
+   if(!bad){const m=ns/1e6,o=gpu.ms[name]??={avg:m,max:m,n:0};o.avg+=(m-o.avg)*.1;o.max=Math.max(o.max*.995,m);o.n++}
+  }
+ }
+ window.toroGpu={
+  on:()=>{gpu.on=true;gpu.ms={};return timerExt?'timing on':'this browser has no GPU timer (EXT_disjoint_timer_query_webgl2)'},
+  off:()=>{gpu.on=false;return 'off'},
+  report:()=>{let sum=0;const rows=Object.entries(gpu.ms).map(([k,v])=>{sum+=v.avg;return k.padEnd(14)+v.avg.toFixed(2)+' ms avg   '+v.max.toFixed(2)+' ms peak   ('+v.n+' samples)'});return rows.join('\n')+'\nTOTAL '+sum.toFixed(2)+' ms'}
+ }
  const draw=(scene,camera,quality,lights)=>{
   const u=material.uniforms
+  if(gpu.on&&timerExt)collect()
   renderer.getDrawingBufferSize(size)
   const next=Number(aa.value)
   if(next!==mode||target.width!==size.x||target.height!==size.y){
@@ -2862,22 +2881,22 @@ function createInk(T,renderer,night){
   target.setSize(size.x,size.y)
   material.uniforms.pixel.value.set(1/size.x,1/size.y)
   material.uniforms.clip.value.set(camera.near,camera.far)
-  renderer.setRenderTarget(target);renderer.render(scene,camera)
-  scatter(renderer,camera,ortho,size)
-  if(quality)lightPass(renderer,camera,ortho,size,lights)
+  timed('1 main scene',()=>{renderer.setRenderTarget(target);renderer.render(scene,camera)})
+  timed('2 god rays',()=>scatter(renderer,camera,ortho,size))
+  if(quality)timed('3 radiance',()=>lightPass(renderer,camera,ortho,size,lights))
   composite.setSize(size.x,size.y)
-  renderer.setRenderTarget(composite);renderer.render(pass,ortho)
+  timed('4 ink composite',()=>{renderer.setRenderTarget(composite);renderer.render(pass,ortho)})
   grade.uniforms.image.value=composite.texture
   if(history){
    const dst=history[frame%2]
    resolve.uniforms.past.value=frame?history[1-frame%2].texture:composite.texture
-   renderer.setRenderTarget(dst);renderer.render(temporal,ortho)
+   timed('5 TAA',()=>{renderer.setRenderTarget(dst);renderer.render(temporal,ortho)})
    grade.uniforms.image.value=dst.texture;frame++
    e[8]=ox;e[9]=oy;camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
   }
   sun.copy(dir).multiplyScalar(1200).add(camera.position).project(camera)
   sun.set(sun.x*.5+.5,sun.y*.5+.5,sun.z<1?1:0)
-  renderer.setRenderTarget(null);renderer.render(screen,ortho)
+  timed('6 grade+AA',()=>{renderer.setRenderTarget(null);renderer.render(screen,ortho)})
  }
  draw.depth=target.depthTexture
  return draw
