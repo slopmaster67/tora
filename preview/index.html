@@ -9378,93 +9378,61 @@ window.toroPauseShoreDebug={
  hide(){this.stop?.();this.stop=null}
 }
 
-// "Lost the TV channel" transition for the Esc pause place. Drop-in for the screen shader in limbo.js: same uniforms (world, shore, p, time, res, centre).
-// p runs 0 -> 1 on the way in (1 -> 0 on the way out). One curve, built to crescendo:
-//   0 .. .5    the picture only darkens and drains of colour (the world is slowing to a stop, see tvTimeScale)
-//   .12 .. .9  analog wobble fades in (tape jitter, soft colour smear), then the signal goes: tearing, tracking creases, a slanting horizontal hold,
-//              the colour lock slips (rainbow streaks), head-switching noise at the bottom, streaked snow, a vertical roll with a black bar
-//   .6 .. .86  the peak: a few hard flashes of the no-signal colour bars, snow thick, picture rolling
-//   .74 .. .93 the shore comes through in torn strips, the noise dies; at 1 the shore is clean
-// Technique (analog video): luma stays sharp while chroma is smeared sideways and its phase slips per scanline (that is the rainbow of a lost colour
-// lock); tape wave, tracking creases and head-switching noise follow the structure of FMS_Cat's VCR shader (MIT, shadertoy MdffD7), written fresh here.
+// Pixel-warp transition for the Esc pause place. Drop-in for the screen shader in limbo.js: same uniforms (world, shore, p, time, res, centre).
+// p runs 0 -> 1 on the way in (1 -> 0 on the way out). The frozen frame is dragged into the new pose by static noise:
+//   0 .. .45   the picture only darkens and drains of colour (the world is slowing to a stop, see tvTimeScale)
+//   .25 .. .85 blocks of static noise (changing 20x a second, two sizes) push the pixels of the old frame around and pull them toward the Toro; the blocks
+//              grow while red, green and blue are pushed by different amounts (rainbow fringes); coloured static bands tear through
+//   .5 .. .95  the new pose's pixels stream in along the same noise (nearest the Toro first), the blocks shrink back to sharp and the push dies away
 const tvGlitchFragment=`varying vec2 vUv;uniform sampler2D world,shore;uniform float p,time;uniform vec2 centre,res;
 float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
-float hash1(float x){return fract(sin(x*91.3458)*47453.5453);}
-float vnoise(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}
 vec3 hsv(float h,float s,float v){vec3 k=clamp(abs(fract(h+vec3(0.,.6667,.3333))*6.-3.)-1.,0.,1.);return v*mix(vec3(1.),k,s);}
-vec3 rgb2yiq(vec3 c){return vec3(dot(c,vec3(.299,.587,.114)),dot(c,vec3(.596,-.274,-.322)),dot(c,vec3(.211,-.523,.312)));}
-vec3 yiq2rgb(vec3 c){return vec3(c.x+.956*c.y+.621*c.z,c.x-.272*c.y-.647*c.z,c.x-1.106*c.y+1.703*c.z);}
-// One picture as a tape plays it: sharp luma, chroma smeared to the right of where it belongs and rotated by hue (the colour-lock slip).
-vec3 tape(sampler2D tex,vec2 uv,float smear,float hue,float gain){
- float y=rgb2yiq(texture2D(tex,uv).rgb).x;vec2 iq=vec2(0.);
- for(int i=0;i<6;i++)iq+=rgb2yiq(texture2D(tex,uv-vec2(float(i)*smear/res.x,0.)).rgb).yz;
- iq*=gain/6.;float c=cos(hue),s=sin(hue);iq=mat2(c,-s,s,c)*iq;
- return yiq2rgb(vec3(y,iq));
+// Static noise as a push: a vector per block, from two block sizes, re-rolled 20 times a second.
+vec2 push(vec2 uv,float block,float f){
+ vec2 a=floor(uv*res/block),b=floor(uv*res/(block*6.));
+ vec2 n1=vec2(hash(a+f*1.7),hash(a.yx+f*2.3+9.))-.5;
+ vec2 n2=vec2(hash(b+f*3.1+4.),hash(b.yx+f*1.3+2.))-.5;
+ return n1*.55+n2*1.1;
+}
+// One picture sampled on its own block grid, pushed by the noise and pulled toward the Toro.
+vec3 pic(sampler2D tex,vec2 uv,float block,float f,float amount,float toward,float sign_){
+ vec2 snap=(floor(uv*res/block)+.5)*block/res;
+ vec2 d=push(uv,block,f)*vec2(1.,res.x/res.y)*amount*.5+(centre-snap)*toward;
+ return texture2D(tex,snap+d*sign_).rgb;
 }
 void main(){
  vec2 uv=vUv;
- float dark=pow(smoothstep(0.,.5,p),1.3)*(1.-.88*smoothstep(.5,.68,p));                // slow and dark, deepest just before the signal goes, then the glitch bursts out of it in colour
- float vhs=smoothstep(.12,.45,p)*(1.-smoothstep(.9,1.,p));                              // light analog wobble, from early on
- float g=pow(smoothstep(.3,.8,p),2.2)*(1.-smoothstep(.86,1.,p));                        // the signal going, crescendo then clearing
- float hold=smoothstep(.55,.82,p)*(1.-smoothstep(.86,.95,p));                           // vertical hold
- float flick=floor(time*24.);                                                           // the picture jumps 24 times a second
- float line=floor(vUv.y*res.y/2.);                                                      // 2 px scanlines
- // Vertical roll, with the black blanking bar that rides through it.
- float roll=hold*fract(time*1.15+hash1(flick)*.15)*.9;
- uv.y=fract(uv.y+roll);
- float barAt=fract(1.-roll);float bar=hold*smoothstep(.05,.0,abs(vUv.y-barAt))*.92;
- // Horizontal hold loss: lines drift sideways and the picture slants and sways.
- uv.x+=g*.14*sin(uv.y*3.2+time*5.+hash1(flick)*6.)*smoothstep(.15,.6,g);
- // Tape wave: per-line jitter that grows with the glitch.
- uv.x+=(vnoise(vec2(line*.35,time*30.))-.5)*(.003+.05*g)*(.4+vhs);
- // Tracking creases: bands that crawl up the picture and shove the lines sideways, with bright speckle inside them.
- float ph=smoothstep(.86,.97,sin(uv.y*6.-time*(1.+3.*g)+hash1(flick)*.4));
- float tn=smoothstep(.2,1.,vnoise(vec2(uv.y*4.77,time*8.)));
- float crease=ph*tn*smoothstep(.04,.35,vhs)*(.4+.8*g);
- uv.x-=crease*.08;
- // Torn strips: random-height bands jump sideways, more of them and further as g climbs.
- float rows=mix(7.,70.,hash1(flick*1.3)),band=floor(uv.y*rows);
- float torn=step(1.-.1-.55*g,hash(vec2(band,flick+3.)));
- uv.x+=(hash(vec2(band,flick))-.5)*(.1+.5*g)*g*torn;
- // Head-switching noise: the bottom strip of the picture shreds sideways.
- float sw=smoothstep(.05+.09*g,0.,vUv.y)*vhs;
- uv.x+=sw*(vnoise(vec2(vUv.y*220.,time*40.))-.5)*.25;
- uv.x=fract(uv.x);
- // The colour lock: smear grows with the glitch, and the chroma phase slips line by line (rainbow streaks), rising and falling with g.
- float smear=.8+5.*g+2.*hold;
- float hue=g*6.2832*(hash(vec2(floor(vUv.y*res.y/3.),flick))*1.6-.8)+g*uv.x*5.+time*g*2.;
- float gain=1.+2.2*g;
- float cs=(.002+.012*g)*vhs;                                                            // plus a small whole-picture colour split
- vec3 wc=tape(world,uv+vec2(cs,0.),smear,hue,gain),sc=tape(shore,uv-vec2(cs,0.),smear,hue,gain);
- // The world dims and drains.
- float wl=dot(wc,vec3(.299,.587,.114));
- wc=mix(vec3(wl),wc,1.-.75*dark)*(1.-.82*dark);
- // The shore arrives in long torn strips (about 40 x 3 px), random strips first.
- float reveal=smoothstep(.74,.93,p);
- float strip=hash(floor(vUv*res/vec2(40.,3.))+floor(flick/2.));
- float use=step(strip,reveal*1.25-.12);
- vec3 col=mix(wc,sc,use);
- // Snow: grain streaked sideways by a random run length per line (not square pixels), brighter inside creases.
- float run=1.+3.*hash(vec2(line,flick));
- float snow=hash(vec2(floor(vUv.x*res.x/run),line+flick*131.));
- vec3 snowCol=yiq2rgb(vec3(snow*.9+.04,(hash(vec2(line,flick+2.))-.5)*1.1,(hash(vec2(line,flick+5.))-.5)*1.1));
- col=mix(col,snowCol,clamp(g*g*.5,0.,.5)*(1.-use*.5));
- // Rainbow: wide bands of hue slide up the picture (the colour burst going haywire) and tint it where the signal is worst.
- float rb=smoothstep(.45,.72,p)*(1.-smoothstep(.82,.95,p));
+ float dark=pow(smoothstep(0.,.45,p),1.3)*(1.-.8*smoothstep(.45,.72,p));            // slow and dark, deepest just before it breaks, then it comes back in colour
+ float k=smoothstep(.25,.8,p)*(1.-smoothstep(.88,1.,p));                              // how hard the noise pushes: builds, then dies as the pose settles
+ float f=floor(time*20.);
+ float block=max(1.,mix(2.,78.,pow(smoothstep(.28,.74,p),1.5))*(1.-smoothstep(.8,1.,p)));
+ vec2 dd=(uv-centre)*vec2(res.x/res.y,1.);float r=length(dd);
+ float toward=k*.16*(1.-r*.4);
+ float amount=k*.9;
+ // Red, green and blue are pushed by different amounts: every edge fringes into a rainbow.
+ float spread=.35*k;
+ vec3 o=vec3(pic(world,uv,block,f,amount*(1.+spread),toward,1.).r,pic(world,uv,block,f,amount,toward,1.).g,pic(world,uv,block,f,amount*(1.-spread),toward,1.).b);
+ vec3 n=vec3(pic(shore,uv,block,f,amount*(1.+spread),toward,-1.).r,pic(shore,uv,block,f,amount,toward,-1.).g,pic(shore,uv,block,f,amount*(1.-spread),toward,-1.).b);
+ float ol=dot(o,vec3(.299,.587,.114));
+ o=mix(vec3(ol),o,1.-.75*dark)*(1.-.82*dark);
+ // The new pose streams in, nearest the Toro first, with a noisy edge.
+ vec2 bid=floor(uv*res/max(block,5.));
+ float order=r*.8+hash(bid+floor(f*.5))*.6;float front=smoothstep(.5,.95,p)*1.75;
+ float use=step(order,front);
+ float edge=use*(1.-smoothstep(0.,.1,front-order))*step(.01,k);
+ vec3 col=mix(o,n,use);
+ // Static: fine grain, plus bands of coloured static that tear across the picture at the worst of it.
+ float grain=hash(uv*res+f*7.1);
+ col=mix(col,vec3(grain*.9+.05),k*.18);
+ float row=floor(uv.y*res.y/mix(3.,18.,hash(vec2(f,3.))));
+ float on=step(1.-.35*k,hash(vec2(row,f)));
+ vec3 bandCol=hsv(hash(vec2(row,f+1.)),.9,.4+.6*grain);
+ col=mix(col,bandCol,on*k*.8);
  float lum=dot(col,vec3(.299,.587,.114));
- col=mix(col,hsv(uv.y*1.7-time*.7+hash(vec2(floor(uv.y*14.),flick))*.4,.95,.25+.85*lum),rb*.6*(.3+.7*hash(vec2(floor(vUv.y*30.),flick+1.))));
- col+=vec3(pow(snow,10.))*crease*1.4;
- // The no-signal colour bars: a few hard flashes at the peak, torn like everything else.
- float bars=smoothstep(.6,.68,p)*(1.-smoothstep(.8,.86,p))*step(.38,hash1(flick+5.));
- float i=floor(uv.x*7.);
- vec3 bc=i<1.?vec3(.75):i<2.?vec3(.75,.75,0.):i<3.?vec3(0.,.75,.75):i<4.?vec3(0.,.75,0.):i<5.?vec3(.75,0.,.75):i<6.?vec3(.75,0.,0.):vec3(0.,0.,.75);
- col=mix(col,bc,bars*.9*step(.2,fract(uv.y*3.+flick*.37)));
- // Roll bar, CRT scanlines, corner dark, then the snap: a flash as the last strips lock in.
- col*=1.-bar;
- col*=1.-.18*vhs*(.5+.5*sin(vUv.y*res.y*3.14159));
- float vig=smoothstep(.95,.35,length((vUv-.5)*vec2(1.2,1.)));
- col*=mix(1.,vig,dark*(1.-reveal));
- col+=vec3(.5)*exp(-pow((p-.9)*28.,2.))*step(.3,hash1(flick+9.));
+ col=mix(col,hsv(r*1.5-time*.8+hash(bid)*.2,.9,.3+.9*lum),k*.3*(1.-use*.6));
+ col+=edge*vec3(1.,.97,.9)*.7;
+ col+=vec3(.5)*exp(-pow((p-.88)*24.,2.))*step(.3,hash(vec2(f,9.)));                   // one white flicker as it locks
+ col*=mix(1.,smoothstep(.95,.35,length((vUv-.5)*vec2(1.2,1.))),dark);
  gl_FragColor=vec4(col,1.);
 }`
 // Time scale for the world while the picture darkens: s = 0..1 across the slow-down. Gentle at first, then it winds down hard
