@@ -7685,7 +7685,7 @@ const CARS={
 }
 // Tricks (layer 5): in the air the arrow keys pitch the car (Down = backflip, Up = frontflip) and roll it (Left/Right = side flip), Q/E spin it; W/S/A/D only drive on the ground. Landing on the wheels after enough air scores; flips and spins multiply it;
 // landing again within chainWindow seconds raises the chain. Landing on the roof or side is a crash: nothing scores and the chain is lost.
-const TRICKS={minAir:.55,spinRate:10,spinAccel:45,idleDamping:.93,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.12,crashUp:.25}
+const TRICKS={assist:5,assistPitch:4,assistRoll:4,assistMax:.9,minAir:.55,spinRate:10,spinAccel:45,idleDamping:.93,pointsPerAirSecond:40,backflip:400,frontflip:400,sideflip:350,spin:250,chainWindow:2.2,chainBonus:.5,tolerance:.12,crashUp:.25}
 const cart={on:false,trick:null,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
 const cartAt=new V(3000,6,3000)   // the test field sits far from the island and 6 m up, clear of the sea
 function cartBuildCar(C,def){
@@ -7838,7 +7838,7 @@ function cartImpact(c,dt,fwd){
  const b=c.body,vn=b.velocity,pv=cart.pv,q=new T.Quaternion(b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w)
  const right=new V(1,0,0).applyQuaternion(q),H=CRASH
  if(pv&&dt>0){
-  const drop=(pv.x-vn.x)*fwd.x+(pv.z-vn.z)*fwd.z,accel=drop/Math.max(dt,1/120),braking=cart.keys.KeyS||cart.keys.Space
+  const drop=(pv.x-vn.x)*fwd.x+(pv.y-vn.y)*fwd.y+(pv.z-vn.z)*fwd.z,accel=drop/Math.max(dt,1/120),braking=cart.keys.KeyS||cart.keys.Space
   if(braking&&accel>2&&accel<H.hitAccel&&pv.speed>3){      // hard braking: nose dives (and can tip over at speed)
    const w=b.angularVelocity,along=w.x*right.x+w.y*right.y+w.z*right.z,add=Math.min(accel*H.diveGain*dt,Math.max(0,H.diveMax-along))
    w.x+=right.x*add;w.y+=right.y*add;w.z+=right.z*add
@@ -7894,7 +7894,20 @@ function cartTricks(dt){
    if(keys.ArrowUp)push(right,a);if(keys.ArrowDown)push(right,-a)        // positive turn about the car's left side tips the nose down
    if(keys.ArrowRight)push(fwd,a);if(keys.ArrowLeft)push(fwd,-a)
    if(keys.KeyQ)push(up,a);if(keys.KeyE)push(up,-a)
-   k.pitch+=(w.x*right.x+w.y*right.y+w.z*right.z)*dt;k.roll+=(w.x*fwd.x+w.y*fwd.y+w.z*fwd.z)*dt;k.yaw+=(w.x*up.x+w.y*up.y+w.z*up.z)*dt
+   // Air assist: with no trick key held, the car eases toward its direction of travel and level, so a plain jump lands on its wheels (a kicker
+   // pitched the roadster nose-down 57 degrees and one steer key tipped it onto its roof). Off while a trick is under way (assistMax) or a key is held.
+   const trickKey=keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight||keys.KeyQ||keys.KeyE
+   if(!trickKey&&k.air>.15&&Math.abs(k.pitch)<TRICKS.assistMax&&Math.abs(k.roll)<TRICKS.assistMax){
+    const sp=Math.hypot(b.velocity.x,b.velocity.y,b.velocity.z),g=Math.min(1,dt*TRICKS.assist)
+    if(sp>4){
+     const ux=b.velocity.x/sp,uy=b.velocity.y/sp,uz=b.velocity.z/sp
+     const cx=fwd.y*uz-fwd.z*uy,cy=fwd.z*ux-fwd.x*uz,cz=fwd.x*uy-fwd.y*ux   // forward x velocity direction: the turn that points the nose along the flight
+     w.x+=cx*g*TRICKS.assistPitch;w.y+=cy*g*TRICKS.assistPitch;w.z+=cz*g*TRICKS.assistPitch
+    }
+    const tx=fwd.y*up.z-fwd.z*up.y,ty=fwd.z*up.x-fwd.x*up.z,tz=fwd.x*up.y-fwd.y*up.x,lvl=ty         // (forward x up).y: how far the car's roof leans to its side
+    w.x+=fwd.x*lvl*g*TRICKS.assistRoll;w.y+=fwd.y*lvl*g*TRICKS.assistRoll;w.z+=fwd.z*lvl*g*TRICKS.assistRoll
+   }
+      k.pitch+=(w.x*right.x+w.y*right.y+w.z*right.z)*dt;k.roll+=(w.x*fwd.x+w.y*fwd.y+w.z*fwd.z)*dt;k.yaw+=(w.x*up.x+w.y*up.y+w.z*up.z)*dt
   }
  }else if(k.air>0){
   const landed=k.air,upright=up.y>TRICKS.crashUp
