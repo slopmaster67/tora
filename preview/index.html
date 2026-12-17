@@ -7747,7 +7747,7 @@ const CART_MODELS={
   cartBox(g,m.glass,0,.72,-.34,1.35,.4,.05)                                           // rear window
   for(const s of [-1,1]){
    cartExtrude(g,cartRR(-2.0,.3,-.52,.78,.06,3),.14,m.body,s*.9)                      // bed sides
-   for(const z of [d.front,d.rear]){const arch=mesh(new T.TorusGeometry(d.wheelRadius*1.2,.075,8,20,PI),m.body,g,s*.96,0,z);arch.rotation.y=PI/2}   // round wheel-arch trim over each wheel
+   if(!d.tread)for(const z of [d.front,d.rear]){const arch=mesh(new T.TorusGeometry(d.wheelRadius*1.2,.075,8,20,PI),m.body,g,s*.96,0,z);arch.rotation.y=PI/2}   // round wheel-arch trim over each wheel
    cartLamp(g,m.lamp,s*.7,.13,2.12,.2,1,1,.45)                                        // headlight
    cartBox(g,m.tail,s*.84,.28,-2.07,.3,.22,.08)                                       // taillight
    cartBox(g,m.chrome,s*1.0,.78,.5,.05,.1,.1)                                         // mirror arm
@@ -7758,7 +7758,7 @@ const CART_MODELS={
   for(const i of [-1,0,1])cartBox(g,m.chrome,i*.22,.1,2.18,.04,.28,.03)
   cartBox(g,m.chrome,0,-.2,2.22,2.0,.16,.18);cartBox(g,m.chrome,0,-.2,-2.1,2.0,.16,.18)   // bumpers
   const pipe=mesh(new T.CylinderGeometry(.06,.06,.5,8),m.chrome,g,-.7,-.38,-2.0);pipe.rotation.x=PI/2
-  for(const z of [d.front,d.rear])for(const s of [-1,1]){const well=mesh(new T.CylinderGeometry(d.wheelRadius*1.16,d.wheelRadius*1.16,.03,22),m.black,g,s*.955,0,z);well.rotation.z=PI/2}   // dark wheel wells so the wheels sit in arches
+  for(const z of [d.front,d.rear])for(const s of [-1,1]){const wr=d.wheelRadius*(d.tread?.78:1.16),well=mesh(new T.CylinderGeometry(wr,wr,.03,22),m.black,g,s*.955,0,z);well.rotation.z=PI/2}   // dark wheel wells so the wheels sit in arches
  },
  // The roadster: low and wide, two seats, folded soft top, round lights, a roll bar and a short tail.
  roadster(g,d,m){
