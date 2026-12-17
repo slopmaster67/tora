@@ -8674,6 +8674,57 @@ function hookFrame(){
   K.rope.position.copy(hand);K.rope.lookAt(end);K.rope.scale.set(1,1,hand.distanceTo(end))}
 }
 
+// Play recorder (only with ?rec in the page address): logs how the owner really plays, so the main menu's Toro AI
+// (menutoro.js) can copy the common habits. 20 rows a second while the game runs (not paused, not in the Studio):
+// time, held keys, camera turn, place, speed, vertical speed, swimming, attack, weapon, on the ground, move (ledge
+// grab, climb, wall run...). Events: every key and mouse press, take-offs, landings (fall speed, height), move changes,
+// hits landed and hits taken. F8 saves the file (tora-rec-<time>.json) to the browser's downloads; nothing
+// leaves the PC. A small "REC" tag in the corner shows the time and the F8 hint.
+const playRec={on:/[?&]rec\b/.test(location.search),rows:[],presses:[],events:[],t0:performance.now(),last:0,tag:null,ground:true,vy:0,peak:0,move:''}
+const PLAYREC_KEYS=['KeyW','KeyA','KeyS','KeyD','ShiftLeft','Space','ControlLeft','KeyX','KeyZ','primary','secondary','skill','grab']
+if(playRec.on){
+ const tag=playRec.tag=document.createElement('div')
+ tag.style.cssText='position:fixed;left:12px;bottom:12px;z-index:99;font:600 13px DM Sans,sans-serif;color:#fff;background:rgba(10,12,16,.7);padding:5px 9px;border-left:3px solid #e33;pointer-events:none'
+ document.body.appendChild(tag)
+ const now=()=>+((performance.now()-playRec.t0)/1000).toFixed(2)
+ addEventListener('keydown',e=>{if(e.repeat)return;if(e.code==='F8'){e.preventDefault();playRecSave();return}playRec.presses.push([now(),e.code])},true)
+ addEventListener('mousedown',e=>playRec.presses.push([now(),'mouse'+e.button]),true)
+ // Hits, from the game's own hit events (each says who was hit and who hit): one you land, one you take.
+ const handle=handleEvents
+ handleEvents=list=>{
+  if(!paused&&!editing&&!menuToro.on)for(const [id,,,hard,counter,broken,,source,type,item] of list){
+   if(type==='prop')continue
+   if(source===myId&&id!==myId)playRec.events.push([now(),'hitLanded',type||'',item||0,hard?1:0,broken?1:0])
+   else if(id===myId)playRec.events.push([now(),'gotHit',type||'',item||0,hard?1:0,broken?1:0])
+  }
+  return handle(list)
+ }
+}
+function playRecFrame(){
+ if(!playRec.on)return
+ const s=(performance.now()-playRec.t0)/1000
+ playRec.tag.textContent=`REC ${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}  ·  ${playRec.rows.length} rows  ·  F8 saves`
+ if(paused||editing||!active||menuToro.on||limbo.studio)return   // the menu Toro's own AI keys are not yours
+ // Every frame (not only every row, so none are missed): take-off, landing (fall speed and height), and a change of
+ // move: grabbing a ledge, climbing up, wall run, wall kick, vault, swimming, knocked down.
+ const p=player.position,y=p.y+altitude,ground=!p.y,at=+s.toFixed(2)
+ const move=rag?'knocked':grip?'grip':pullUp?'climb':wallRide?'wallrun':wallFlight?'wallkick':vault?'vault':paddle>.5?'swim':''
+ if(ground&&!playRec.ground)playRec.events.push([at,'land',+playRec.vy.toFixed(2),+(playRec.peak-y).toFixed(2)])
+ if(!ground&&playRec.ground){playRec.events.push([at,'takeoff',+vy.toFixed(2)]);playRec.peak=y}
+ if(!ground)playRec.peak=max(playRec.peak,y)
+ if(move!==playRec.move){playRec.events.push([at,'move',move||'none']);playRec.move=move}
+ playRec.ground=ground;playRec.vy=vy
+ if(s-playRec.last<.05)return
+ playRec.last=s
+ const held=PLAYREC_KEYS.filter(k=>keys[k]).join('+')
+ playRec.rows.push([+s.toFixed(2),held,+yaw.toFixed(3),+p.x.toFixed(2),+(p.y+altitude).toFixed(2),+p.z.toFixed(2),+vel.length().toFixed(2),+vy.toFixed(2),+paddle.toFixed(2),attack||'',equipped(),p.y?0:1,move])
+}
+function playRecSave(){
+ const data={columns:['t','keys','yaw','x','y','z','speed','vy','swim','attack','weapon','ground','move'],rows:playRec.rows,presses:playRec.presses,events:playRec.events}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+ a.download=`tora-rec-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+
 let shoveUntil=-1,tossTime=-2,holdBegan=-1,claspSent=false,hug=0,ignoreGrabUntil=-1,panic=0
 // Spring grab. The grabber's hands and the held Tora are joined by a damped spring; each client moves its own end.
 // hand: spring anchor distance in front of the grabber (m). stiffness: pull per metre of stretch (per unit mass).
@@ -12964,7 +13015,7 @@ function frame(now){
   else if(freeze>0)freeze-=dt
   else{const a=perf.on?performance.now():0;seatedIn?.drive?.(keys);while(dt>.000001){let h=min(dt,.005);seatStep(h);dt-=h;perf.steps++}if(perf.on)stepMs=performance.now()-a}
  }
- cartFrame(dt0);pkFrame(dt0);hookFrame()
+ cartFrame(dt0);pkFrame(dt0);hookFrame();playRecFrame()
  if(!paused||editing||!localMode){const a=perf.on?performance.now():0;if(limbo.studio)studioPlaceFrame(dt0);else impacts.paint(render);if(perf.on)renderMs=performance.now()-a}   // the Studio stands in the pause place (studiomenu.js)
  studioMoshFrame(dt0)   // going into or out of the Studio
  if(limbo.live)liveMenuFrame()   // online Esc menu: drawn over the running game (limbo.js)
