@@ -11725,15 +11725,17 @@ const limboVert='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatri
 // tiny squares (the edge colour) on depth slices (one in front, the box's own, three behind), like a file in a rack: the square on the
 // slice the box sits on is the darkest, the others fade with distance. Pointed at, the box jolts back a slice (the dark
 // square follows) and the text jolts out towards you, its copies spreading. Pressed, the box is pushed back a little further and comes forward again.
-const LIMBO_SLICES=[.1,0,-.1,-.2,-.3],LIMBO_BOLT=.016,LIMBO_TEXT_Z=.045
+const LIMBO_SLICES=[.05,0,-.05,-.1,-.15],LIMBO_BOLT=.016,LIMBO_TEXT_Z=.045
 function limboPanel(title,sub,w,h,opts={}){
  const accent=opts.accent??LIMBO_COL.cyan
  const cv=document.createElement('canvas');cv.width=1024;cv.height=max(64,Math.round(1024*h/w))
  const tex=new T.CanvasTexture(cv);tex.premultiplyAlpha=true   // no dark fringe from the clear canvas pixels
  const box=new T.Mesh(new T.PlaneGeometry(w,h),new T.ShaderMaterial({transparent:true,depthWrite:false,premultipliedAlpha:true,fog:false,
-  uniforms:{openX:{value:0},openY:{value:0},fade:{value:1},on:{value:0},time:{value:0},seed:{value:Math.random()*9},size:{value:new T.Vector2(w,h)},accent:{value:new T.Color(accent)}},
+  uniforms:{openX:{value:0},openY:{value:0},fade:{value:1},on:{value:0},time:{value:0},seed:{value:Math.random()*9},size:{value:new T.Vector2(w,h)},accent:{value:new T.Color(accent)},
+   map:{value:tex},sub:{value:null}},
   vertexShader:limboVert,
-  fragmentShader:`varying vec2 vUv;uniform float openX,openY,fade,on,time,seed;uniform vec2 size;uniform vec3 accent;
+  fragmentShader:`varying vec2 vUv;uniform float openX,openY,fade,on,time,seed;uniform vec2 size;uniform vec3 accent;uniform sampler2D map,sub;
+  float ink(vec2 uv){return max(texture2D(map,uv).a,texture2D(sub,uv).a);}
   void main(){
    vec2 c=abs(vUv-.5)*2.;
    if(c.x>openX||c.y>max(openY,.06))discard;
@@ -11742,7 +11744,13 @@ function limboPanel(title,sub,w,h,opts={}){
    // .66 opaque at the top down to .3 at the bottom.
    float soft=min(1.,exp(-d/.02)*.5),line=(1.-smoothstep(.0035,.007,d))*.85;
    float fill=mix(.3,.66,smoothstep(0.,1.,vUv.y));
-   float a=mix(fill,1.,max(soft,line));
+   // Under the letters (a widened copy of the text sheet, wide enough for the text's parallax) the white behind them is
+   // turned down: the glass gets denser (the shore's foam, the island) and the box's own edge line fades. Not a shadow:
+   // nothing dark is drawn round the letters, what is behind them just shows less.
+   float m=0.,wt=0.;vec2 st=vec2(.016/size.x,.018/size.y);
+   for(int i=-3;i<=3;i++)for(int j=-2;j<=2;j++){float g=exp(-float(i*i)/5.-float(j*j)/2.5);m+=ink(vUv+vec2(float(i),float(j))*st)*g;wt+=g;}
+   m=smoothstep(.02,.3,m/wt);line*=1.-.8*m;
+   float a=mix(fill,1.,max(soft,line));a=mix(a,max(a,.86),m);
    vec3 col=mix(vec3(.89,.91,.91),accent,on)*line;   // white edge; the weapon you have: in its blue
    // Faint highlight just inside the top edge.
    float ty=(1.-vUv.y)*size.y;float top=(1.-smoothstep(.0,.004,abs(ty-.011)))*.22*openY;
@@ -11765,6 +11773,7 @@ function limboPanel(title,sub,w,h,opts={}){
  const subCv=document.createElement('canvas');subCv.width=cv.width;subCv.height=cv.height
  const subTex=new T.CanvasTexture(subCv);subTex.premultiplyAlpha=true
  const subMesh=new T.Mesh(text.geometry,textMat(1,subTex));subMesh.renderOrder=12
+ box.material.uniforms.sub.value=subTex
  const group=new T.Group;group.add(box,text,...echoes,subMesh);box.renderOrder=10;text.renderOrder=12
  text.position.z=LIMBO_TEXT_Z   // the text and icon float in front of the box
  // Corner stacks: 4 corners x 5 slices, each square its own material (its own fade). Weapon rows sit close together,
@@ -11986,10 +11995,22 @@ function limboTitleBuild(){
  const W=1024,H=256,make=()=>{const cv=document.createElement('canvas');cv.width=W;cv.height=H;return cv}
  const fill=make(),line=make(),text='SUPER TORO',font='italic 900 150px '+LIMBO_FONT
  const draw=()=>{
+  // Letters set one by one: each ink gap is 65% of what it was at 6px spacing (owner: 35% closer), and neighbours never
+  // overlap by more than 5% of the narrower letter. The space between the words shrinks the same way.
+  const m=fill.getContext('2d');m.font=font;m.letterSpacing='0px'
+  const chars=[...text],box=chars.map(k=>{const r=m.measureText(k);return {adv:r.width,l:-r.actualBoundingBoxLeft,r:r.actualBoundingBoxRight,ink:k!==' '}})
+  const pen=[];let x=0;for(const b of box){pen.push(x);x+=b.adv+6}
+  const at=[0];let prev=0   // prev: the last letter with ink
+  for(let k=1;k<chars.length;k++){
+   if(!box[k].ink){at.push(at[k-1]+(pen[k]-pen[k-1]));continue}
+   const was=pen[k]+box[k].l-(pen[prev]+box[prev].r),w=min(box[k].r-box[k].l,box[prev].r-box[prev].l)
+   at.push(at[prev]+box[prev].r+max(was*.65,-.05*w)-box[k].l);prev=k
+  }
+  const left=W/2-(at.at(-1)+box.at(-1).r+at[0]+box[0].l)/2
   for(const [cv,stroke] of [[fill,false],[line,true]]){
-   const c=cv.getContext('2d');c.clearRect(0,0,W,H);c.font=font;c.textAlign='center';c.textBaseline='middle';c.letterSpacing='6px'
-   if(stroke){c.lineJoin='miter';c.miterLimit=3;c.lineWidth=16;c.strokeStyle=limboHex(LIMBO_COL.text);c.strokeText(text,W/2,H/2)}
-   else{c.fillStyle=limboHex(LIMBO_COL.green);c.fillText(text,W/2,H/2)}
+   const c=cv.getContext('2d');c.clearRect(0,0,W,H);c.font=font;c.textAlign='left';c.textBaseline='middle';c.letterSpacing='0px'
+   if(stroke){c.lineJoin='miter';c.miterLimit=3;c.lineWidth=16;c.strokeStyle=limboHex(LIMBO_COL.text)}else c.fillStyle=limboHex(LIMBO_COL.green)
+   chars.forEach((k,j)=>{if(k!==' ')(stroke?c.strokeText(k,left+at[j],H/2):c.fillText(k,left+at[j],H/2))})
   }
   fillTex.needsUpdate=lineTex.needsUpdate=true
  }
@@ -12133,7 +12154,7 @@ function limboMenuFrame(){
   p.joltV+=((p===hover?1:0)-p.jolt)*900*dt-p.joltV*34*dt;p.jolt+=p.joltV*dt
   // Press: the box is pushed back a further half slice and comes forward again (50 ms in, 250 ms out).
   const pa=now-p.press,pr=pa<.05?ease(pa/.05):pa<.3?1-ease((pa-.05)/.25):0
-  const j=p.jolt,boxZ=LIMBO_SLICES[2]*j-.05*pr   // the box sinks one slice back
+  const j=p.jolt,boxZ=LIMBO_SLICES[3]*j-.025*pr   // pointed at, the box jumps from the 2nd square to the 4th
   p.box.position.z=boxZ
   p.text.position.z=LIMBO_TEXT_Z+.13*j   // the text jumps out towards you
   p.echoes.forEach((e,k)=>{e.position.z=p.text.position.z-(k+1)*(.012+.03*j);e.material.uniforms.mul.value=e.userData.mul*(k<2?1:max(0,min(1,j)))})
@@ -12147,16 +12168,17 @@ function limboMenuFrame(){
   for(const m of [p.text,...p.echoes,p.subMesh]){const mu=m.material.uniforms;mu.open.value=smoothstep(.5,1,oy);mu.flick.value=flick;mu.fade.value=fade*(m===p.subMesh?1-tk:1)}
   // Corner stacks pop in after the box (front to back, a beat apart); the square on the box's slice is the darkest.
   p.tabs.forEach(tab=>{
-   const k=tab.userData.slice,dist=abs(LIMBO_SLICES[k]-boxZ)/.1
+   const k=tab.userData.slice,dist=abs(LIMBO_SLICES[k]-boxZ)/.05
    tab.scale.setScalar(max(.001,ease(max(0,min(1,(age-.12-k*.03)/.1)))*min(1,oy*1.5)))
    tab.material.opacity=.8*exp(-dist*1.1)*fade*(1-tk)   // at most 80%
    tab.material.color.setHex(LIMBO_COL.text).lerp(p.accentCol??=new T.Color(p.accent),p.on)   // edge colour: white, blue on the weapon you have
   })
   if(age>0)limboText(p,age)
  }
- // The outlined part: the hovered box's part, or the hand while the weapon list is open.
+ // The outlined part: the hovered box's part, or the hand while the weapon list is open; the hand's outline takes in the
+ // weapon it holds (on the main menu the real one, which is not a child of the hand).
  const part=hover?.part||(limbo.listOpen?'hand':null)
- if(!limbo.live)limboOutlineSet(part==='hand'?[limbo.hand[0],...(limbo.current===8?[limbo.hand[1]]:[])].filter(Boolean):[])
+ if(!limbo.live)limboOutlineSet(part==='hand'?[limbo.hand[0],...(limbo.current===8?[limbo.hand[1]]:[]),...(limbo.main?[menuToro.weapon,menuToro.twin]:[])].filter(Boolean):[])
  limbo.outline.strength+=((part?1:0)-limbo.outline.strength)*.3
  limbo.outline.quad.material.uniforms.col.value.setHex(0xffffff)   // the outline on the Toro: always white
 }
@@ -12555,7 +12577,7 @@ function cartGo(name){modeStop();playSolo();cartStart(name)}
 // The shore's sea surface is at 0, so the shore is used shifted down by MENU_SHIFT (menuFloor), and the Toro is drawn
 // lifted back up by MENU_SHIFT plus altitude (the lift group: render.js adds altitude the same way while it draws).
 const MENU_SHIFT=1.03
-const menuToro={on:false,lift:null,home:null,saved:null,weapon:null,keys:{}}
+const menuToro={on:false,lift:null,home:null,saved:null,weapon:null,twin:null,keys:{}}
 // The floor under the Toro on the menu (climb.js stepTerrain and world.js ground use it while menuToro.on).
 const menuFloor=(x,z)=>max(pauseShoreGround(x,z)-MENU_SHIFT,-1.03-.89)
 function menuToroStart(){
@@ -12572,6 +12594,7 @@ function menuToroStop(){
  const M=menuToro;if(!M.on)return
  M.on=false
  if(M.weapon){scene.add(M.weapon);M.weapon=null}
+ if(M.twin){limbo.scene.remove(M.twin);M.twin=null}
  const s=M.saved;(s.parent||scene).add(player);limbo.scene.remove(M.lift)
  player.position.copy(s.pos);player.rotation.y=s.rot;altitude=s.altitude;menuFloorFn=null;vel.set(0,0,0);vy=0
  menuVisitEnd();menuPlayStop();clearKeys();dx=dz=0
@@ -12588,6 +12611,10 @@ function menuToroFrame(dt){
  const i=equipped(),want=i?toyList[i-1].obj:null
  if(M.weapon!==want){if(M.weapon)scene.add(M.weapon);M.weapon=want;if(want)limbo.scene.add(want)}
  if(want){const hand=sides[0].hand;want.visible=true;want.scale.setScalar(1);want.position.copy(hand.getWorldPosition(new V()));want.quaternion.copy(hand.getWorldQuaternion(new T.Quaternion()))}
+ // twin blades: the second blade in the other hand, as the game's draw does it (gear.js showBuild, 'offhand')
+ if(i===8&&!M.twin){M.twin=want.clone();limbo.scene.add(M.twin)}
+ if(i!==8&&M.twin){limbo.scene.remove(M.twin);M.twin=null}
+ if(M.twin){const hand=sides[1].hand;M.twin.visible=true;M.twin.position.copy(hand.getWorldPosition(new V()));M.twin.quaternion.copy(hand.getWorldQuaternion(new T.Quaternion()))}
 }
 // ---- layer 2: the beach camera and the boxes pinned to it ----------------------------------------------------------------
 // Where the Toro is in the shore scene (its middle).
@@ -12943,7 +12970,7 @@ function studioMenuBuild(){
    subFn:()=>brush.on?'on: click the Toro to paint':'brush and stickers',isOn:()=>brush.on,click:()=>{brush.on=!brush.on;paintDockSync()}}),
   limboPanel('Undo','',.5,.22,{accent:LIMBO_COL.cyan,big:76,keep:true,spot:'undo',click:studioUndo}),
   limboPanel('Redo','',.5,.22,{accent:LIMBO_COL.cyan,big:76,keep:true,spot:'redo',click:studioRedo}),
-  limboPanel('DONE','',1.0,.3,{icon:'play',accent:LIMBO_COL.green,keep:true,spot:'done',sub:'drag turns, wheel zooms',click:studioDone})
+  limboPanel('DONE','',.7,.22,{accent:LIMBO_COL.green,big:76,keep:true,spot:'done',click:studioDone})
  ]
  const code=row('Code',{kind:'field',hint:'type a code',get:()=>'',done:v=>{$('#codeBox').value=v;$('#codeBox').onkeydown({key:'Enter',stopPropagation(){}})}})
  const rows={
@@ -13088,7 +13115,9 @@ function studioMenuPlace(){
  // Toro's distance, so it lands there whatever the Studio camera's offset or tilt.
  const at=(r,u,yaw)=>{const dir=new V(r/v.wide,u/1.57,.5).unproject(camera).sub(v.pos).normalize();return {pos:v.pos.clone().addScaledVector(dir,v.d/dir.dot(v.fwd)).addScaledVector(toCam,.2*v.s),quat:q.clone().multiply(new T.Quaternion().setFromAxisAngle(up,yaw))}}
  const X=min(1.5,v.wide-.6),home=new Map,page=new Map   // the lists: beside the Toro, clear of the screen's edges
- const spots={done:at(X,-1.3,-.25),paint:at(X,-.98,-.25),undo:at(-X-.28,-1.3,.25),redo:at(-X+.28,-1.3,.25)}
+ // the bottom boxes: a margin from the screen's edges (they lean toward the camera, so they need more than their size)
+ const B=min(1.4,v.wide-.75)
+ const spots={done:at(B,-1.12,-.25),paint:at(B,-.84,-.25),undo:at(-B-.28,-1.12,.25),redo:at(-B+.28,-1.12,.25)}
  for(const p of limbo.panels)home.set(p,p.side?at(p.side*X,1.1,-p.side*.25):spots[p.spot])
  const stack=(rows,x,top,yaw)=>{let y=top;for(const p of [...rows].sort((a,b)=>(a.slot??99)-(b.slot??99))){home.set(p,at(x,y-p.h/2,yaw));if(p.slot!==undefined&&limboShows(p)&&!p.closing)y-=p.h+.035}}
  for(const [key,rows] of Object.entries(limbo.rows)){
