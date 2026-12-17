@@ -7741,7 +7741,7 @@ const CARS={
   rest:.42,travel:.38,stiffness:30,compress:4.4,relax:2.4,       // suspension: rest length, how far it may move, spring stiffness, damping in and out
   roll:.12,grip:2.6,                                              // body roll (0 = none, higher = leans more in turns), tyre grip
   engine:3200,reverse:1600,brake:60,handbrake:36,steerMax:.52,steerAtSpeed:.2,top:30,   // engine push, reverse push, brakes, steering angle (full at rest, less when fast), top speed m/s
-  body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a,model:'pickup',seats:4
+  groundSpin:.35,airSpin:.75,body:0x2f9e93,cab:0xf3e7c9,trim:0x30323a,model:'pickup',seats:4
  },
  roadster:{
   mass:380,size:[1.55,.36,3.4],comY:-.3,
@@ -7749,7 +7749,7 @@ const CARS={
   rest:.32,travel:.28,stiffness:40,compress:5,relax:2.9,
   roll:.07,grip:3.3,
   engine:2700,reverse:1300,brake:60,handbrake:40,steerMax:.62,steerAtSpeed:.24,top:36,
-  body:0xd9483b,cab:0xe9e2d0,trim:0x2a2b31,model:'roadster',seats:2
+  groundSpin:.35,airSpin:.8,body:0xd9483b,cab:0xe9e2d0,trim:0x2a2b31,model:'roadster',seats:2
  },
  monster:{
   mass:1100,size:[2.3,.9,4.5],comY:-1.2,
@@ -7757,7 +7757,7 @@ const CARS={
   rest:.8,travel:.65,stiffness:19,compress:3.3,relax:1.8,
   roll:.07,grip:3.0,
   engine:9500,reverse:4500,brake:130,handbrake:80,steerMax:.46,steerAtSpeed:.2,top:26,
-  body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
+  groundSpin:.35,airSpin:.6,body:0x6b3fc4,cab:0xf2c230,trim:0x30323a,model:'monster',seats:4
  }
 }
 const cart={on:false,car:null,keys:{},world:null,field:null,steer:0,nextId:0}
@@ -7895,6 +7895,8 @@ function cartFrame(dt,headless=false){
  }
  v.setSteeringValue(cart.steer,0);v.setSteeringValue(cart.steer,1)
  if(k.KeyR){const p=body.position;body.position.set(p.x,p.y+1.2,p.z);body.quaternion.setFromEuler(0,Math.atan2(fwd.x,fwd.z),0);body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);k.KeyR=false}
+ // In the air the car turns slowly (a high damping on its spin); on the ground it can lean and roll freely. airSpin is per car in the table.
+ body.angularDamping=v.wheelInfos.some(w=>w.isInContact)?d.groundSpin:d.airSpin
  cart.world.step(1/60,dt,4)
  if(headless){cart.speed=speed;return}
  // Copy the physics onto the look.
