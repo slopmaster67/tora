@@ -119,6 +119,13 @@ body{font-family:"Arial",sans-serif;color:var(--ink);font-weight:750}
 #closeStudio{display:none!important;position:absolute;top:8px;right:10px;z-index:3;width:34px!important;min-width:0!important;height:34px!important;padding:0!important;font:900 18px Arial,sans-serif;background:var(--paper)!important;color:var(--ink)!important}
 #panel.edit #closeStudio{display:flex!important}
 #panel.edit h2:after{display:none}
+#gearMenu{display:flex;flex-direction:column;align-items:stretch;gap:5px;width:calc(100% - 36px);margin:0 18px;text-align:center}
+#gearMenu[hidden]{display:none}
+#gearPrev{height:190px;border:3px solid var(--ink);background:linear-gradient(#8fc4ff,#d9efff 62%,#9bd35f 62%);box-shadow:3px 3px var(--ink);overflow:hidden}
+#gearName{font-size:13px}
+#gearButtons{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+#panel #gearButtons button{width:auto;height:auto;padding:4px 2px;font-size:12px;font-weight:800;box-shadow:2px 2px var(--ink)}
+#panel #gearButtons button.on{background:var(--sun)}
 #menuCard small{text-align:center;font-size:11px;font-weight:700;opacity:.75}
 body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #help,body.mainmenu header{display:none}
 @media(max-width:720px){#menuCard{left:50%;top:auto;bottom:10px;transform:translateX(-50%);width:min(340px,94vw);gap:8px}#wordmark b{font-size:40px}#wordmark b small{font-size:20px}#mmPlay{padding:10px!important}}
@@ -136,7 +143,7 @@ body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #he
 <button id="mmEdit">Edit Toro</button>
 </div>
 <div id="panel" hidden><h2 id="title">Super Toro</h2><button id="closeStudio" aria-label="Leave the Toro Studio" title="Leave the Studio">✕</button>
-<label id="gearMenu">Equip at base <select id="loadout"><option value="0">Paws</option><option value="1">Waraxe</option><option value="2">Polearm</option><option value="3">Rapier</option><option value="4">Sword</option><option value="5">Katana</option><option value="6">Greatsword</option><option value="7">Scythe</option><option value="8">Twin blades</option></select></label>
+<div id="gearMenu"><strong>Equip at base</strong><div id="gearPrev"></div><b id="gearName"></b><div id="gearButtons"></div><select id="loadout" hidden><option value="0">Paws</option><option value="1">Waraxe</option><option value="2">Polearm</option><option value="3">Rapier</option><option value="4">Sword</option><option value="5">Katana</option><option value="6">Greatsword</option><option value="7">Scythe</option><option value="8">Twin blades</option></select></div>
 <section id="home">
 <div class="row"><button id="toMenu">← Main menu</button></div>
 <label id="nameRow">Your name<input id="nick" maxlength="16" value="Toro" autocomplete="off"></label>
@@ -145,7 +152,7 @@ body.mainmenu #menuBtn,body.mainmenu #pause,body.mainmenu #cam,body.mainmenu #he
 <div id="joinRow" hidden><label>Invite link<input id="code" placeholder="Paste your friend's invite link"></label><div class="row"><button id="joinGo">Join</button></div></div>
 <div class="row"><button id="practice">Fruit practice</button><button id="online" hidden>Private room</button></div>
 <p id="guide">WASD move · Shift sprint · Space jump<br>Mouse look · Left attack · Right special / headbutt<br>F pick up / throw · Hold F to grab a player<br>Tap again to shove, or press E while holding<br>Move, jump or attack to escape · E skill or throw<br>Q wave · C center camera · Esc menu</p>
-<p>Hold an action to build power. Steal fruit and return it home. First to 3 wins. B builds a wall, V builds spikes.</p>
+<p>Hold an action to build power. Steal fruit and return it home. First to 3 wins. B builds a spiked wall.</p>
 <label>Anti-aliasing <select id="aa"><option value="0">Off</option><option value="1">AA1</option><option value="2" selected>TAA</option></select></label>
 <label class="row">Motion blur <input id="motionBlur" type="range" min="0" max="100" value="12"></label>
 
@@ -507,6 +514,8 @@ function bodyOverlap(b,center,{rx,ry,rz}){
  return best
 }
 
+// The spiked wall: half sizes of its box (the Blender 'barrier' is 6.445 x 3.988 x 2.879; the box is as wide and tall, a bit shallower than the spikes), where it is placed and how much room it needs.
+const WALL={hx:3.22,hy:1.99,hz:1.04,ahead:3.5,clearBase:5,clearWall:6.4,clearPlayer:3}
 function hitProtection(hard,broken,source){return broken?4.1:hard?(source===-1?2.65:1.98):.042}
 function belowTarget(p,candidates){
  let best=null,range=6.7
@@ -761,17 +770,16 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   if(who!=null){grabs.set(id,who);struggle.set(who,0);meter(id).releaseAt=clock+GRAB.hold}
  }
  function leave(id){separate(id);freeUntil.delete(id);pending.delete(id);stats.delete(id);drop(id);release(id);protection.delete(id);players.delete(id);last.delete(id)}
- function build(p,spikes){
-  const team=p.team,a=p.a,x=p.x+Math.sin(a)*2.4,z=p.z+Math.cos(a)*2.4
+ // The one building: a spiked wall, the "barrier" from the Blender asset file at its real size (6.45 wide, 4 tall, about 2.9 deep with spikes).
+ function build(p){
+  const team=p.team,a=p.a,x=p.x+Math.sin(a)*WALL.ahead,z=p.z+Math.cos(a)*WALL.ahead
   if(platform(x,z)!==0||!stock[team]||p.y>.35||Math.hypot(x-teams[team][0],z-teams[team][1])>8||
-   teams.some(pos=>Math.hypot(x-pos[0],z-pos[1])<2.7)||blocks.some(b=>Math.hypot(x-b.position.x,z-b.position.z)<2.65)||
-   [...players.values()].some(q=>Math.hypot(x-q.x,z-q.z)<1.65))return
+   teams.some(pos=>Math.hypot(x-pos[0],z-pos[1])<WALL.clearBase)||blocks.some(b=>Math.hypot(x-b.position.x,z-b.position.z)<WALL.clearWall)||
+   [...players.values()].some(q=>Math.hypot(x-q.x,z-q.z)<WALL.clearPlayer))return
   stock[team]--
-  for(let i=0;i<(spikes?2:3);i++){
-   const b=make(spikes?1.5:2.7,new C.Box(new V(1.25,.324,.33)),x,.326+i*.65,z)
-   b.quaternion.setFromEuler(0,a,0);b.team=team;b.spikes=spikes;b.sleep()
-   blocks.push(b)
-  }
+  const b=make(8,new C.Box(new V(WALL.hx,WALL.hy,WALL.hz)),x,WALL.hy+.01,z)
+  b.quaternion.setFromEuler(0,a,0);b.team=team;b.spikes=true;b.sleep()
+  blocks.push(b)
  }
  function action(id,kind,strength=0,heading,load=0,sweep=null,elevation=0){
   if(sweep!==null&&!validSweep(sweep,gear.get(id)))return
@@ -779,7 +787,7 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   const {x,y,z,m}=p
   const a=Number.isFinite(heading)&&(kind==='use'||kind==='dive'||kind==='punch'||kind==='ram'||kind==='special'||kind==='skill'&&[3,5,6].includes(gear.get(id)))?heading:p.a
   const s=Math.sin(a),c=Math.cos(a)
-  if(kind==='spikes'||kind==='wall'){build(p,kind==='spikes');return}
+  if(kind==='spikes'||kind==='wall'){build(p);return} // both old build keys make the same spiked wall
   const mtr=meter(id)
   if(kind==='clasp'){clasp(id,p);return}
   if(kind==='free'){
@@ -1098,7 +1106,7 @@ function fitBody(c,moved){
  if(c[a]>c[b]*BODY_RATIO)c[b]=c[a]/BODY_RATIO
  return c
 }
-arena.bodyOk=bodyOk;arena.fitBody=fitBody;arena.MASS_CAP=MASS_CAP
+arena.bodyOk=bodyOk;arena.fitBody=fitBody;arena.MASS_CAP=MASS_CAP;arena.WALL=WALL
 
 
 // Lag compensation for the room host (shared by server.cjs and p2p.js; bundled with the simulation).
@@ -3763,7 +3771,7 @@ const settings=[
  ['Ears',['Bunny','Cat','Devil','None']],['Tail',['Ball','Cat','Devil','None']],['Fur red',0,1],['Fur green',0,1],['Fur blue',0,1],
  ['Pants',['None','Shorts','Pants']],['Pants red',0,1],['Pants green',0,1],['Pants blue',0,1],['Hat',hatNames],
  ['Hand size',.6,2.5],['Foot size',.6,2.5],['Ear size',.6,2.5]]
-const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,.21,.52,1,0,0,1,.98,.94,0,.2,.24,.36,0,1,1,1]
+const defaults=[1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,.21,.52,1,3,3,1,.98,.94,0,.2,.24,.36,0,1,1,1]
 let cfg=defaults.slice()
 function validCfg(c){
  const free=c?.[CFG_FREE]===1
@@ -4283,15 +4291,8 @@ const ground=(x,z)=>sim.platform(x,z)
 function place(obj,b){obj.position.copy(b.position);obj.quaternion.copy(b.quaternion)}
 function ensureWalls(types){
  for(let i=rows.length-order.length;i<types.length;i++){
-  let [team,spikes]=types[i],block=group(ruins);rows.push(block)
-  if(spikes){barrierPart(block,i%2,team);continue}
-  shape(block,cube,lit(spikes?0xb57240:0xd99250),0,0,0,2.5,.635,.66)
-  for(const x of [-.96,.96]){
-   shape(block,cube,lit(palette[team]),x,0,0,.17,.65,.686)
-   for(let sign of [-1,1])shape(block,sphere,lit(0x54362c),x,0,.35*sign,.046)
-  }
-  if(spikes)for(let x of [-.63,0,.63])for(let sign of [-1,1])
-   mesh(new T.ConeGeometry(.204,.48,6),lit(0xffe7af),block,x,0,sign*.556).rotation.x=sign*PI/2
+  const block=group(ruins);rows.push(block)
+  barrierPart(block,types[i][0])
  }
 }
 function physics(dt,impact,power){
@@ -4345,7 +4346,7 @@ function physics(dt,impact,power){
  if(playing){
   const scores=packet?.scores||sim.scores,stock=packet?.stock||sim.stock,i=order.indexOf(myId)
   if(!finish&&scores.some(n=>n>=3))finish=labels[scores.indexOf(3)]+' wins!   ·   Esc for rematch'
-  const msg=finish||labels[i]+' base   ·   '+scores.map((n,j)=>labels[j]+' '+n).join(' / ')+'   ·   '+stock[i]+' builds\n'+(owner===myId?'Return to your base': 'E to steal  ·  B wall  ·  V spikes')
+  const msg=finish||labels[i]+' base   ·   '+scores.map((n,j)=>labels[j]+' '+n).join(' / ')+'   ·   '+stock[i]+' builds\n'+(owner===myId?'Return to your base': 'E to steal  ·  B spiked wall')
   if($('#status').textContent!==msg){$('#status').textContent=msg;updateFlags(scores)}
  }
 }
@@ -6484,11 +6485,12 @@ function makeToy(i){
  if(i===4){const cap=pommelTemplate.clone();cap.position.y=-.19358;o.add(cap)}
  return o
 }
-function barrierPart(block,j,team){
- const g=itemGeometry('barrier',(h,m)=>m?0x773f33:0xd89252,j)
- g.scale(.388,.325,.32);g.translate(0,-.325-.65*j,0)
+// The spiked wall, whole and at the size it has in the Blender file (the block's origin is its centre).
+function barrierPart(block,team){
+ const g=itemGeometry('barrier',(h,m)=>m?0x773f33:0xd89252)
+ g.translate(0,-arena.WALL.hy,0)
  block.add(prop(g))
- shape(block,cube,lit(palette[team]),0,0,.434,.4,.22,.057)
+ shape(block,cube,lit(palette[team]),0,.15,arena.WALL.hz+.1,1.1,.62,.16)
 }
 // The pommel is a separate set of triangles at the bottom of the Blender sword.
 let pommelAt=-10,pommelFired=false,drawAmount=0,lastCut=-10
@@ -6707,7 +6709,7 @@ function validBuild(){
  const i=order.indexOf(myId),a=sim.teams[i],p=player.position
  const x=p.x+2.4*sin(player.rotation.y),z=p.z+2.4*cos(player.rotation.y)
  homeGhost.position.set(x,.68,z);homeGhost.rotation.y=player.rotation.y
- return (packet?.stock||sim.stock)[i]>0&&altitude+p.y<.35&&!sim.platform(x,z)&&Math.hypot(x-a[0],z-a[1])<=8&&!sim.teams.some(q=>Math.hypot(x-q[0],z-q[1])<2.7)&&!rows.slice(order.length).some(o=>Math.hypot(x-o.position.x,z-o.position.z)<2.65)
+ return (packet?.stock||sim.stock)[i]>0&&altitude+p.y<.35&&!sim.platform(x,z)&&Math.hypot(x-a[0],z-a[1])<=8&&!sim.teams.some(q=>Math.hypot(x-q[0],z-q[1])<arena.WALL.clearBase)&&!rows.slice(order.length).some(o=>Math.hypot(x-o.position.x,z-o.position.z)<arena.WALL.clearWall)
 }
 function showBuild(){
  homeGhost.visible=!!(validBuild()&&!paused&&speed<2.8)
@@ -7131,7 +7133,7 @@ function menu(fromEsc=false){if(inMenu)return;if(paused){if(editing)$('#done').c
  else if(!socket||playing)fromEsc?closeMenu():resumeMouse();else panel('rooms')}else panel(socket?'rooms':'home')}
 $('#cam').onclick=()=>control('KeyC');$('#sound').onclick=()=>control('KeyM')
 $('#menuBtn').onclick=$('#pause').onclick=menu
-$('#loadout').onchange=chooseGear
+$('#loadout').onchange=chooseGear // (the visible picker is client/gearpick.js)
 $('#resume').onclick=resumeMouse
 
 $('#reefTrips').onclick=e=>{
@@ -7173,6 +7175,70 @@ $('#mmSettings').onclick=()=>panel('home')
 $('#toMenu').onclick=()=>panel('menu')
 const guide=$('#guide').innerHTML
 let previousDevice
+
+// Weapon picker for the Esc menu: a little copy of your own Toro (same look, hat, colours) holding the weapon.
+// It has its own small renderer, so the game scene and its lights are not touched. Hover a button to preview, click to equip.
+const gearNames=['Paws','Waraxe','Polearm','Rapier','Sword','Katana','Greatsword','Scythe','Twin blades']
+const gearPrev={renderer:null,scene:null,cam:null,figure:null,key:'',shown:-1,spin:0,hover:-1}
+function gearPrevSetup(){
+ const box=$('#gearPrev'),r=gearPrev.renderer=new T.WebGLRenderer({antialias:true,alpha:true})
+ r.setPixelRatio(min(devicePixelRatio||1,2));r.setSize(box.clientWidth||300,box.clientHeight||190,false)
+ r.domElement.style.cssText='width:100%;height:100%;display:block';box.appendChild(r.domElement)
+ const s=gearPrev.scene=new T.Scene
+ s.add(new T.HemisphereLight(0xfffaff,0x979bed,1.9))
+ const k=new T.DirectionalLight(0xffefd2,2.4);k.position.set(-4,6,5);s.add(k)
+ const f=new T.DirectionalLight(0xfffbdd,1.6);f.position.set(3,3,-5);s.add(f)
+ gearPrev.cam=new T.PerspectiveCamera(30,(box.clientWidth||300)/(box.clientHeight||190),.1,60)
+}
+// Find the copy of a node inside a cloned tree (the clone has the same shape as the original).
+function gearTwin(original,clone,target){
+ if(original===target)return clone
+ for(let i=0;i<original.children.length;i++){const hit=gearTwin(original.children[i],clone.children[i],target);if(hit)return hit}
+ return null
+}
+function gearPrevBuild(choice){
+ const p=gearPrev
+ if(p.figure)p.scene.remove(p.figure)
+ const fig=player.clone(true);fig.position.set(0,0,0);fig.rotation.set(0,.55,0);fig.scale.setScalar(1)
+ if(choice>0){
+  for(const [side,hand] of [[0,sides[0].hand],[1,sides[1].hand]]){
+   if(side&&choice!==8)continue
+   const twin=gearTwin(player,fig,hand);if(!twin)continue
+   const toy=makeToy(choice);toy.position.set(0,0,0);toy.quaternion.identity();toy.scale.setScalar(1);twin.add(toy)
+  }
+ }
+ p.scene.add(fig);p.figure=fig;p.shown=choice
+ fig.updateMatrixWorld(true)
+ const b=new T.Box3().setFromObject(fig),c=b.getCenter(new V),size=b.getSize(new V)
+ const half=max(size.y,size.x*(p.cam.aspect<1?1/p.cam.aspect:1))/2*1.12
+ const dist=half/Math.tan(p.cam.fov*PI/360)+size.z/2
+ p.target=c;p.dist=dist
+}
+function gearPrevFrame(){
+ requestAnimationFrame(gearPrevFrame)
+ const panel=$('#panel');if(panel.hidden||$('#home').hidden||$('#gearMenu').hidden)return
+ if(!gearPrev.renderer)gearPrevSetup()
+ const sel=+$('#loadout').value,want=gearPrev.hover>=0?gearPrev.hover:sel
+ const key=JSON.stringify(cfg)+'|'+want
+ if(key!==gearPrev.key){gearPrev.key=key;gearPrevBuild(want)}
+ document.querySelectorAll('#gearButtons button').forEach((b,i)=>b.classList.toggle('on',i===sel))
+ $('#gearName').textContent=gearNames[want]+(want===sel?' · equipped':' · click to equip')
+ const p=gearPrev;p.spin+=.012
+ p.figure.rotation.y=.55+Math.sin(p.spin)*.35
+ p.cam.position.set(p.target.x,p.target.y+.15,p.target.z+p.dist);p.cam.lookAt(p.target)
+ p.renderer.render(p.scene,p.cam)
+}
+{
+ const row=$('#gearButtons')
+ gearNames.forEach((n,i)=>{
+  const b=document.createElement('button');b.textContent=n;b.type='button'
+  b.onmouseenter=b.onfocus=()=>{gearPrev.hover=i}
+  b.onmouseleave=b.onblur=()=>{if(gearPrev.hover===i)gearPrev.hover=-1}
+  b.onclick=()=>{$('#loadout').value=i;chooseGear();gearPrev.hover=-1}
+  row.appendChild(b)
+ })
+ requestAnimationFrame(gearPrevFrame)
+}
 
 canvas.addEventListener('pointermove',e=>{
  if(paintMove(e))return
@@ -7239,7 +7305,7 @@ function control(k){
  if(k==='grab'){cancelAlt();holdBegan=t;claspSent=false;attack='';hover=false}
  if(playing&&(k==='KeyB'||k==='KeyV')){
   if(!validBuild())hint('Build near home on open ground, outside the fruit pad')
-  else{action(k==='KeyB'?'wall':'spikes');lastBuild=t}
+  else{action('wall');lastBuild=t}
  }
 }
 function release(k){
