@@ -9378,6 +9378,91 @@ window.toroPauseShoreDebug={
  hide(){this.stop?.();this.stop=null}
 }
 
+// "Lost the TV channel" transition for the Esc pause place. Drop-in for the screen shader in limbo.js: same uniforms (world, shore, p, time, res, centre).
+// p runs 0 -> 1 on the way in (1 -> 0 on the way out). One curve, built to crescendo:
+//   0 .. .5   the picture only darkens and drains of colour (the world is slowing to a stop, see tvTimeScale)
+//   .3 .. .8  the signal goes: sideways tearing, colour split, scanlines, rainbow smears, snow, a vertical hold that starts to roll
+//   .62 .. .86 the peak: snow, a flash of the colour bars every TV shows on no signal, the picture rolling
+//   .74 .. .93 the shore comes through in torn strips and the noise dies; at 1 the shore is clean
+const tvGlitchFragment=`varying vec2 vUv;uniform sampler2D world,shore;uniform float p,time;uniform vec2 centre,res;
+float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
+float hash1(float x){return fract(sin(x*91.3458)*47453.5453);}
+vec3 hsv(float h,float s,float v){vec3 k=clamp(abs(fract(h+vec3(0.,.6667,.3333))*6.-3.)-1.,0.,1.);return v*mix(vec3(1.),k,s);}
+void main(){
+ vec2 uv=vUv;
+ float dark=smoothstep(0.,.55,p);dark=pow(dark,1.3);                                  // slow and dark
+ float g=pow(smoothstep(.3,.8,p),2.2)*(1.-smoothstep(.86,1.,p));                       // the glitch crescendo, then it clears
+ float flick=floor(time*24.);                                                          // the picture jumps 24 times a second
+ // Vertical hold: from about p=.55 the picture starts to roll and a black bar runs through it.
+ float hold=smoothstep(.55,.82,p)*(1.-smoothstep(.86,.95,p));
+ float roll=hold*fract(time*1.15+hash1(flick)*.2);
+ uv.y=fract(uv.y+roll*(.35+.65*hold));
+ float bar=hold*(1.-smoothstep(0.,.05,abs(fract(uv.y-roll*(.35+.65*hold)+.5)-.5)))*0.;
+ float rollBar=hold*smoothstep(.04,0.,abs(vUv.y-fract(1.-roll*.9)))*.9;
+ // Tearing: bands of random height jump sideways, more of them and further as g climbs. Plus a fine per-line shiver.
+ float rows=mix(7.,70.,hash1(flick*1.3));
+ float band=floor(uv.y*rows);
+ float torn=step(1.-.12-.55*g,hash(vec2(band,flick+3.)));
+ uv.x+=(hash(vec2(band,flick))-.5)*(.1+.5*g)*g*torn;
+ uv.x+=(hash(vec2(floor(uv.y*res.y*.5),flick))-.5)*.02*g;
+ uv.x=fract(uv.x+.0*bar);
+ // Colour split: the red and blue pictures slide apart sideways.
+ float cs=(.004+.03*g)*g*(.6+.4*sin(time*40.+uv.y*20.));
+ vec3 wc=vec3(texture2D(world,uv+vec2(cs,0.)).r,texture2D(world,uv).g,texture2D(world,uv-vec2(cs,0.)).b);
+ vec3 sc=vec3(texture2D(shore,uv+vec2(cs,0.)).r,texture2D(shore,uv).g,texture2D(shore,uv-vec2(cs,0.)).b);
+ // The world dims and drains.
+ float wl=dot(wc,vec3(.299,.587,.114));
+ wc=mix(vec3(wl),wc,1.-.7*dark)*(1.-.8*dark);
+ // The shore arrives in long torn strips (about 40 x 3 px), random strips first.
+ float reveal=smoothstep(.74,.93,p);
+ float strip=hash(floor(vUv*res/vec2(40.,3.))+floor(flick/2.));
+ float use=step(strip,reveal*1.25-.12);
+ vec3 col=mix(wc,sc,use);
+ // Rainbow smear and snow.
+ float l=dot(col,vec3(.299,.587,.114));
+ vec3 rainbow=hsv(uv.y*2.2+uv.x*.35+time*.9,.85,.35+.65*l);
+ col=mix(col,rainbow,g*.5*(.4+.6*hash1(floor(uv.y*40.)+flick)));
+ float snow=hash(floor(vUv*res/2.)+flick*17.);
+ col=mix(col,vec3(snow*.9+.05),clamp(g*g*.85,0.,.85)*(1.-use*.4));
+ // The no-signal colour bars: a few hard flashes at the peak.
+ float bars=smoothstep(.6,.68,p)*(1.-smoothstep(.8,.86,p))*step(.38,hash1(flick+5.));
+ float i=floor(uv.x*7.);
+ vec3 bc=i<1.?vec3(.75):i<2.?vec3(.75,.75,0.):i<3.?vec3(0.,.75,.75):i<4.?vec3(0.,.75,0.):i<5.?vec3(.75,0.,.75):i<6.?vec3(.75,0.,0.):vec3(0.,0.,.75);
+ col=mix(col,bc,bars*.9*step(.2,fract(uv.y*3.+flick*.37)));
+ // Rolling hold bar, scanlines, a little extra dark at the corners.
+ col*=1.-rollBar;
+ col*=1.-.16*g*(.5+.5*sin(vUv.y*res.y*3.14159));
+ float vig=smoothstep(.95,.35,length((vUv-.5)*vec2(1.2,1.)));
+ col*=mix(1.,vig,dark*(1.-reveal));
+ // A last flicker at the snap: one frame of white-out as the strips finish.
+ col+=vec3(.5)*exp(-pow((p-.9)*28.,2.))*step(.3,hash1(flick+9.));
+ gl_FragColor=vec4(col,1.);
+}`
+// Time scale for the world while the picture darkens: s = 0..1 across the slow-down. Gentle at first, then it winds down hard
+// and stops (a record player cut off), so the slowdown itself builds instead of snapping.
+function tvTimeScale(s){s=Math.max(0,Math.min(1,s));return Math.pow(1-s*s*(3-2*s),1.4)}
+// Debug: toroTvGlitchDebug.show(p) holds p; .play(seconds) runs 0..1; .hide(). Stand-in pictures (a "game" and a "shore"), own canvas, island untouched.
+window.toroTvGlitchDebug={
+ show(p=.5){
+  this.hide()
+  const r=new T.WebGLRenderer({antialias:false});r.setSize(innerWidth,innerHeight);const c=r.domElement;c.style.cssText='position:fixed;inset:0;z-index:99999';document.body.appendChild(c)
+  const pic=draw=>{const k=document.createElement('canvas');k.width=960;k.height=540;draw(k.getContext('2d'),960,540);const t=new T.CanvasTexture(k);t.colorSpace=T.SRGBColorSpace;return t}
+  const world=pic((x,w,h)=>{let g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#2e7bf0');g.addColorStop(.55,'#bfe4ff');g.addColorStop(.56,'#3fbf4a');g.addColorStop(1,'#23802f');x.fillStyle=g;x.fillRect(0,0,w,h)
+   x.fillStyle='#fff';x.beginPath();x.ellipse(w/2,h*.62,70,100,0,0,7);x.fill();x.fillStyle='#222';x.fillRect(w/2-30,h*.55,10,10);x.fillRect(w/2+20,h*.55,10,10);x.fillStyle='#ffd23f';x.fillRect(60,40,180,40);x.fillStyle='#e8453c';x.fillRect(w-260,60,200,24)
+   x.fillStyle='#fff';x.font='bold 44px sans-serif';x.fillText('GAME',100,150)})
+  const shore=pic((x,w,h)=>{let g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#7da0d6');g.addColorStop(.42,'#bccbd8');g.addColorStop(.43,'#0a1018');g.addColorStop(.62,'#1b2733');g.addColorStop(.64,'#f2eee4');g.addColorStop(1,'#e6e0d2');x.fillStyle=g;x.fillRect(0,0,w,h)
+   x.fillStyle='#fff';x.beginPath();x.ellipse(w/2,h*.7,70,100,0,0,7);x.fill()})
+  const m=new T.ShaderMaterial({uniforms:{world:{value:world},shore:{value:shore},p:{value:p},time:{value:0},centre:{value:new T.Vector2(.5,.5)},res:{value:new T.Vector2(innerWidth,innerHeight)}},
+   vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:tvGlitchFragment,depthTest:false})
+  const s=new T.Scene();s.add(new T.Mesh(new T.PlaneGeometry(2,2),m));const cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
+  let on=true,t0=performance.now(),play=0;this.m=m
+  this.play=sec=>{play=sec;t0=performance.now()};this.stop=()=>{on=false;c.remove();r.dispose()}
+  const loop=()=>{if(!on)return;const t=(performance.now()-t0)/1000;m.uniforms.time.value=t;if(play)m.uniforms.p.value=Math.min(1,t/play);r.render(s,cam);requestAnimationFrame(loop)}
+  loop();return 'shown'
+ },
+ hide(){this.stop?.();this.stop=null}
+}
+
 canvas.addEventListener('pointermove',e=>{
  if(gizmoMove(e)||paintMove(e))return
  if(!editing||editorDrag?.id!==e.pointerId)return
