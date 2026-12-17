@@ -12285,7 +12285,24 @@ function menuToroPick(){
 function menuToroThink(dt){
  const M=menuToro,a=M.ai,k=M.keys,p=player.position
  for(const n in k)delete k[n];M.dx=M.dz=0
- a.t+=dt;if(a.t>=a.until)menuToroPick()
+ a.t+=dt
+ // ---- layer 4: menu attention. Using the menu (a box under the mouse, a list or box open, typing) calms him down
+ // for 4 s after: keys off at once (a jump in the air finishes by itself, nothing freezes), a short stand once he
+ // lands, then he goes back to his spot (the menu's home, 0 0) and idles there. Then he plays again.
+ const now=performance.now()/1000
+ if(limbo.hover||limbo.open||limbo.listOpen||limbo.typing)M.calm=now+4
+ if(now<(M.calm||0)){
+  if(a.act!=='attend'){a.act='attend';a.stand=0}
+  if(p.y>0||attack)return
+  if((a.stand+=dt)<.4)return
+  const to=M.home.clone().sub(p).setY(0),d=to.length()
+  if(d>1.2){yaw=Math.atan2(to.x,to.z)+PI;pitch=0;if(d>6)k.KeyW=true;else M.dz=-.5;return}
+  // home: turn to face the camera, as the menu's usual pose (a slow turn, about a third of a second for a half turn)
+  const c=limbo.cam.position,want=Math.atan2(c.x-p.x,c.z-p.z),r=player.rotation.y,dr=Math.atan2(sin(want-r),cos(want-r))
+  player.rotation.y=r+max(-dt*9,min(dt*9,dr))
+  return
+ }
+ if(a.act==='attend'||a.t>=a.until)menuToroPick()
  if(a.act==='idle')return
  if(a.act==='wave'){if(a.t<dt*1.5&&!attack)start('wave');return}
  // steer at the target; arrived: a swim turns round to the sand, anything else stops
