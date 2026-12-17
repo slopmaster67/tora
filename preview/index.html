@@ -7694,7 +7694,7 @@ window.toroChainDebug={show(length=3,sag=.4,roll=1.2){
  mesh.frustumCulled=false;scene.add(mesh);return count
 }}
 // Debug: lines every weapon up 5 m in front of the camera (rotY turns them, tilt leans them) so shape, faces and pivots can be checked without playing.
-window.toroGearDebug={equip:i=>{sim.equip(myId,i);return i},blast:(dx=0,dy=1.2,dz=4)=>{bombBlast(player.position.clone().add(new V(dx,altitude+dy,dz)));return 'boom'},show(rotY=0,tilt=0,only=-1){
+window.toroGearDebug={equip:i=>{sim.equip(myId,i);return i},kitchen:()=>{modeStop();playSolo();startKitchen();return 'kitchen'},blast:(dx=0,dy=1.2,dz=4)=>{bombBlast(player.position.clone().add(new V(dx,altitude+dy,dz)));return 'boom'},show(rotY=0,tilt=0,only=-1){
  window.toroGearDebug.hide()
  const forward=camera.getWorldDirection(new V()),right=new V().crossVectors(forward,camera.up).normalize(),shown=[]
  toyList.forEach((q,j)=>{
