@@ -12123,7 +12123,7 @@ function limboTitleBuild(){
   uniforms:{map:{value:tex},time:{value:0},open:{value:0},flick:{value:1}},vertexShader:limboVert,
   fragmentShader:`varying vec2 vUv;uniform sampler2D map;uniform float time,open,flick;${noise}
   void main(){
-   if(abs(vUv.x-.5)*2.>open)discard;
+   if(abs(vUv.x-.5)*2.>=open)discard;   // (>=: fully closed leaves no centre column)
    float n=field(vUv,time);
    vec4 t=texture2D(map,vUv);
    ${isLine?`// the outline: sharp, no blur, locked under the letters (same place, same depth); it only flickers
@@ -12748,7 +12748,7 @@ function menuToroStart(){
  menuFloorFn=menuFloor   // the floor is the shore; with it on, the island's ledges, trees and physics are skipped (climb.js, player.js)
  M.lift??=new T.Group();limbo.scene.add(M.lift);M.lift.add(player)
  player.position.set(0,0,0);player.rotation.y=0;vel.set(0,0,0);vy=0;altitude=menuFloor(0,0)
- M.home=new V(0,0,0);M.camPos=M.camLook=M.camFov=M.shot=M.fwd=null;M.turn=0;M.mode=null;M.spell=null;M.ai={act:'idle',until:1.5,t:0}
+ M.home=new V(0,0,0);M.camPos=M.camLook=M.camFov=M.shot=M.fwd=M.subj=null;M.cut=false;M.right=0;M.mode=null;M.spell=null;M.ai={act:'idle',until:1.5,t:0}
  menuToroFrame(0)
 }
 function menuToroStop(){
@@ -12787,62 +12787,80 @@ const menuToroAt=()=>new V(player.position.x,menuToro.lift.position.y+player.pos
 // is, where it looks and its lens angle, from: at (his middle), f (where he heads, smoothed), r (his right), g (the
 // heading when the shot began), sg (a side, picked per shot), u (the shot's age), w (his hand). The lens never goes
 // under the sand or the sea (30 cm above both). Shots blend in over about a second.
+// Race-broadcast set (owner 12-17: "race camera vibes, and sometimes zoom the camera out a lot"; the close and low styles
+// sat in awkward spots): a lagging chase, a trackside long lens that pans as he goes by, a helicopter follow, a far
+// pull-out, plus the calm ones. Every style aims at his smoothed middle (menuToroCamera), so a hop does not shake it.
+// Shots cut from one to the next as a broadcast does (a glide between two of them passed through him); going home for
+// the menu still glides. Weights: how often each comes up (UNREVIEWED).
 const MENU_SHOTS={
  home:(at)=>[at.clone().add(new V(1.8,12.5,6)),at.clone().add(new V(-3.6,-.4,-1.1)),46],
- chase:(at,f)=>[at.clone().addScaledVector(f,-4.5).setY(at.y+1.6),at.clone().addScaledVector(f,4),55],
- sideTrack:(at,f,r,g,sg)=>[at.clone().addScaledVector(r,5*sg).addScaledVector(f,-1).setY(at.y+.8),at.clone().addScaledVector(f,1.5),40],
- helmet:(at,f)=>[at.clone().addScaledVector(f,-1.3).setY(at.y+1.1),at.clone().addScaledVector(f,6).setY(at.y-.4),70],
- weaponCam:(at,f,r,g,sg,u,w)=>{const out=w.clone().sub(at).setY(0);if(out.lengthSq()<.01)out.copy(r);return [at.clone().addScaledVector(out.normalize(),2.4).setY(w.y+.45),at,66]},
- feet:(at,f)=>[at.clone().addScaledVector(f,-1.8).setY(-9),at.clone().addScaledVector(f,3).setY(at.y+.3),62],
- lead:(at,f)=>[at.clone().addScaledVector(f,4).setY(at.y+1),at,50],
- orbit:(at,f,r,g,sg,u)=>{const t=Math.atan2(g.x,g.z)+sg*u*.25;return [at.clone().add(new V(Math.sin(t)*7,5,Math.cos(t)*7)),at,48]},
- topDown:(at)=>[at.clone().add(new V(0,14,4.5)),at,50],   // about 18 degrees off straight down, so his face shows
- tripod:(at,f,r,g,sg,u,w,M)=>[M.shot.fixed,at,40],
+ chase:(at,f)=>[at.clone().addScaledVector(f,-8).setY(at.y+2.6),at.clone().addScaledVector(f,2).setY(at.y+.4),55],
+ trackside:(at,f,r,g,sg,u,w,M)=>[M.shot.fixed,at,26],   // a lens on the course ahead and off to one side: he comes, passes, goes
+ heli:(at,f,r,g)=>[at.clone().addScaledVector(g,-14).setY(at.y+16),at,45],
+ wideOut:(at,f,r,g,sg)=>[at.clone().addScaledVector(g,-34).addScaledVector(r,10*sg).setY(at.y+22),at,36],
+ sideTrack:(at,f,r,g,sg)=>[at.clone().addScaledVector(r,9*sg).addScaledVector(f,-1).setY(at.y+1.2),at.clone().addScaledVector(f,.8),40],
+ lead:(at,f)=>[at.clone().addScaledVector(f,5).setY(at.y+1.2),at,50],
+ orbit:(at,f,r,g,sg,u)=>{const t=Math.atan2(g.x,g.z)+sg*u*.25;return [at.clone().add(new V(Math.sin(t)*8,5,Math.cos(t)*8)),at,48]},
+ topDown:(at)=>[at.clone().add(new V(0,22,7)),at,50],   // about 18 degrees off straight down, so his face shows
+ tripod:(at,f,r,g,sg,u,w,M)=>[M.shot.post,at,58],
  tele:(at,f,r,g)=>[at.clone().addScaledVector(g,-26).setY(at.y+6),at,16],
- lowFront:(at,f,r,g,sg)=>[at.clone().addScaledVector(f,4).addScaledVector(r,2*sg).setY(-9),at.clone().setY(at.y+.6),58],
- crane:(at,f,r,g,sg,u)=>[at.clone().addScaledVector(g,-6).setY(at.y+.6+min(8,u*1.2)),at,48],
- vertigo:(at,f,r,g,sg,u)=>{const d=4+u*.9;return [at.clone().addScaledVector(g,-d).setY(at.y+1.5),at,2*Math.atan(1.6/d)*180/PI]},
+ crane:(at,f,r,g,sg,u)=>[at.clone().addScaledVector(g,-7).setY(at.y+1+min(9,u*1.3)),at,48],
  sea:(at,f,r,g,sg)=>[new V(at.x+4*sg,at.y+2,min(at.z-12,-14)),at,42],
- shoulder:(at,f,r,g,sg)=>[at.clone().addScaledVector(f,-1.5).addScaledVector(r,.8*sg).setY(at.y+1.1),at.clone().addScaledVector(f,8),60],
- profile:(at,f,r,g,sg)=>[at.clone().addScaledVector(r,3.4*sg).setY(-9),at.clone().setY(at.y+.4),50],
- spiral:(at,f,r,g,sg,u)=>{const t=Math.atan2(g.x,g.z)+sg*u*.4,d=max(4,9-u*.6);return [at.clone().add(new V(Math.sin(t)*d,max(2,7-u*.6),Math.cos(t)*d)),at,50]},
+ spiral:(at,f,r,g,sg,u)=>{const t=Math.atan2(g.x,g.z)+sg*u*.4,d=max(5,10-u*.6);return [at.clone().add(new V(Math.sin(t)*d,max(2.5,7-u*.6),Math.cos(t)*d)),at,50]},
  skyWide:(at)=>[at.clone().add(new V(0,30,18)),at,40],
- handheld:(at,f,r,g,sg,u)=>{const n=new V(Math.sin(u*1.3)+.5*Math.sin(u*2.9),Math.sin(u*1.7+1),Math.sin(u*1.1+2)).multiplyScalar(.07)
-  return [at.clone().addScaledVector(f,-3).setY(at.y+1.6).add(n),at.clone().addScaledVector(f,2).add(n.multiplyScalar(-1.5)),52]},
 }
+const MENU_SHOT_W=[['chase',3],['trackside',3],['heli',2],['wideOut',2],['sideTrack',2],['tele',2],['lead',1],['orbit',1],['crane',1],['spiral',1],['sea',1],['skyWide',1],['tripod',1],['topDown',1]]
 const MENU_SHOT_NAMES=Object.keys(MENU_SHOTS).filter(n=>n!=='home')
 function menuShot(name){
- const M=menuToro,at=menuToroAt(),g=M.fwd?M.fwd.clone():new V(0,0,1),rnd=Math.random()
- M.shot={name,age:0,len:name==='home'?8+4*rnd:6+3*rnd,sg:rnd<.5?-1:1,g,fixed:at.clone().add(new V(Math.cos(rnd*9)*10,2.5,Math.sin(rnd*9)*10))}
+ const M=menuToro,at=M.subj?M.subj.clone():menuToroAt(),g=M.fwd?M.fwd.clone():new V(0,0,1),rnd=Math.random(),sg=rnd<.5?-1:1,r=new V(-g.z,0,g.x)
+ M.shot={name,age:0,len:name==='home'?8+4*rnd:6+3*rnd,sg,g,
+  post:at.clone().add(new V(Math.cos(rnd*9)*10,2.5,Math.sin(rnd*9)*10)),
+  fixed:at.clone().addScaledVector(g,13).addScaledVector(r,8*sg).setY(at.y+1.6)}
  M.shotCount=(M.shotCount||0)+1
+ if(name!=='home'&&M.camPos)M.cut=true   // a cut, not a glide
 }
-function menuToroCamera(dt,cam){
- const M=menuToro,at=menuToroAt()
+function menuToroCamera(dt,cam){ // (dt is stepped below for the spring, then put back)
+ const M=menuToro,raw=menuToroAt()
+ // what the lens aims at: his middle on a spring (sideways about .25 s, up and down about .6 s: a hop or a landing does not
+ // shake the picture); in a fight, the middle between him and the visitor
+ const v=M.visit,fight=v&&['square','brawl'].includes(v.stage)
+ if(fight)raw.lerp(v.rig.position.clone().setY(raw.y),.5)
+ if(!M.subj||dt<=0){M.subj=raw.clone();M.subjV=new V}
+ else{const sp=(w,ax)=>{const x=M.subj[ax]-raw[ax],vv=M.subjV[ax];const a=-w*w*x-2*w*vv;M.subjV[ax]=vv+a*dt;M.subj[ax]+=M.subjV[ax]*dt}
+  const n=Math.ceil(dt/.012),whole=dt;dt=whole/n;for(let q=0;q<n;q++){sp(16,'x');sp(16,'z');sp(9,'y')}dt=whole}   // small steps: steady on a long frame
+ const at=M.subj.clone()
  // where he heads: his facing, smoothed (no jitter when he turns on the spot)
  const face=new V(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));M.fwd=M.fwd?M.fwd.lerp(face,1-exp(-dt*3)).normalize():face
  const f=M.fwd,r=new V(-f.z,0,f.x),w=sides[0].hand.getWorldPosition(new V())
  if(!M.shot)menuShot('home')
  if(M.pinned){if(M.shot.name!==M.pinned)menuShot(M.pinned)}   // the ?menucam panel holds one shot
  else if(M.ai?.act==='attend'){if(M.shot.name!=='home')menuShot('home')}
- else if((M.shot.age+=dt)>M.shot.len)menuShot(M.shot.name==='home'?MENU_SHOT_NAMES[Math.floor(Math.random()*MENU_SHOT_NAMES.length)]:'home')
+ else if((M.shot.age+=dt)>M.shot.len)menuShot(M.shot.name==='home'?menuPickW(MENU_SHOT_W):'home')
  const S=M.shot,[want,look,fov]=MENU_SHOTS[S.name](at,f,r,S.g,S.sg,S.age,w,M)
  want.y=max(want.y,pauseShoreGround(want.x,want.z)+.3,.3)
  // blend: soft for the first second and a half of a shot, then a calm follow (the owner: it tracked too hard); a 4 m leash
  // held while you use the menu (a box under the pointer, a list open): following him home moved the world behind the
  // boxes at every hover; it eases on again when you let go
  M.hold=(M.hold||0)+((limbo.hover||limbo.open?1:0)-(M.hold||0))*(1-exp(-dt*8))
- const k=dt>0?(1-exp(-dt*(S.age<1.5?2.2:S.name==='home'?2.5:4)))*(1-M.hold):1
- M.camPos=M.camPos?M.camPos.lerp(want,k):want.clone();M.camLook=M.camLook?M.camLook.lerp(look,k):look.clone()
+ let k=dt>0?(1-exp(-dt*(S.age<1.5?2.2:S.name==='home'?2.5:8)))*(1-M.hold):1   // a settled shot keeps up with a sprint (16.8 m/s)
+ if(M.cut&&M.hold<.05){M.cut=false;k=1}
+ // the aim: the subject is already smoothed, so once a shot has settled the look follows it closely (a second slow ease
+ // left him running out of frame on the long lens); a glide home and the menu hold keep the soft ease
+ const kl=S.age<1.5||M.hold>.05||S.name==='home'?k:1-exp(-dt*14)
+ M.camPos=M.camPos?M.camPos.lerp(want,k):want.clone();M.camLook=M.camLook?M.camLook.lerp(look,k===1?1:kl):look.clone()
  M.camFov=M.camFov?M.camFov+(fov-M.camFov)*k:fov
  if(S.age>1.5)for(const [c,v] of [[M.camPos,want],[M.camLook,look]]){const off=c.clone().sub(v);if(off.length()>4)c.copy(v).add(off.setLength(4))}
  // parallax: the camera leans with the pointer round what it looks at (the boxes ride with it, the beach moves behind)
  const lk=limbo.look,toC=M.camPos.clone().sub(M.camLook),side=new V(0,1,0).cross(toC).normalize(),dist=toC.length()
  const lean=side.multiplyScalar(lk.x*.05*dist).add(new V(0,lk.y*.035*dist,0))
- cam.aspect=innerWidth/innerHeight;cam.fov=M.camFov;cam.position.copy(M.camPos).add(lean);cam.lookAt(M.camLook);cam.updateProjectionMatrix();cam.updateMatrixWorld()
- // keep him right of the box column (the boxes are see-through glass with white letters: a white Toro right behind
- // them makes them unreadable): turn the lens so he sits 35% right of the middle, eased like the shot (home has its own)
- const tx=Math.tan(cam.fov*PI/360)*cam.aspect,q=at.clone().project(cam),turn=S.name==='home'||q.z>1?0:Math.atan(tx*.35)-Math.atan(tx*q.x)
- M.turn=(M.turn||0)+(turn-(M.turn||0))*k;cam.rotateY(M.turn);cam.updateMatrixWorld()
+ // keep him right of the box column (the boxes are see-through glass with white letters: a white Toro right behind them
+ // makes them unreadable): the aim point moves left by 35% of the half-width at his distance, so he sits 35% right of
+ // the middle (a turn of the lens did this before: on a lens pointing down it swung him up the screen)
+ M.right=(M.right??0)+((fight||S.name==='home'?0:1)-(M.right??0))*(1-exp(-dt*3))
+ const aim=M.camLook.clone()
+ if(M.right>.001){const fw=aim.clone().sub(M.camPos),dd=fw.length(),rt=fw.clone().cross(new V(0,1,0)).normalize()
+  aim.addScaledVector(rt,-.35*Math.tan(M.camFov*PI/360)*(innerWidth/innerHeight)*dd*M.right)}
+ cam.aspect=innerWidth/innerHeight;cam.fov=M.camFov;cam.position.copy(M.camPos).add(lean);cam.lookAt(aim);cam.updateProjectionMatrix();cam.updateMatrixWorld()
 }
 // The box layout's frame (limbo.js limboMenuPlace): close in front of the lens (.74 m at the usual lens), so the Toro
 // is behind the boxes even in the close shots; scaled with the lens angle so the boxes keep their size on screen.
@@ -12862,7 +12880,7 @@ function menuToroPick(){
  const M=menuToro,a=M.ai,total=MENU_ACTS.reduce((s,[,w])=>s+w,0)
  let r=Math.random()*total,act='idle';for(const [n,w] of MENU_ACTS){if((r-=w)<0){act=n;break}}
  const b=MENU_BOX,p=player.position,rnd=(lo,hi)=>lo+Math.random()*(hi-lo)
- if(!M.visit&&M.time>25&&p.z>-2&&Math.random()<.05)menuVisitStart()   // a rare visitor (layer 6)
+ if(!M.visit&&M.time>25&&p.z>-2&&Math.random()<.08)menuVisitStart()   // a rare visitor (layer 6)
  a.act=act;a.t=0
  // a target a fair way off (not a step), on the sand
  let tx,tz,tries=0;do{tx=rnd(b.x0,b.x1);tz=rnd(b.z0,b.z1);tries++}while(Math.hypot(tx-p.x,tz-p.z)<5&&tries<20)
@@ -12871,8 +12889,8 @@ function menuToroPick(){
  a.stuck=0;a.last=p.clone()
 }
 function menuToroThink(dt){
- const M=menuToro,a=M.ai,k=M.keys,p=player.position
- for(const n in k)delete k[n];M.dx=M.dz=0
+ const M=menuToro,a=M.ai,k=M.keys,p=player.position,P0=MENU_PLAY
+ for(const n in k)delete k[n];M.dx=M.dz=0;M.moves??={}
  a.t+=dt
  // ---- layer 4: menu attention. Using the menu (a box under the mouse, a list or box open, typing) calms him down
  // for 4 s after: keys off at once (a jump in the air finishes by itself, nothing freezes), a short stand once he
@@ -12890,6 +12908,8 @@ function menuToroThink(dt){
   player.rotation.y=r+max(-dt*9,min(dt*9,dr))
   return
  }
+ // a new weapon in his hand: 30 s of trying it out, starting now (after the menu lets him go)
+ const gear=equipped();if(gear!==M.gear){if(M.gear!==undefined&&gear){M.focus=t+P0.focusFor;M.mode='play';M.spell=P0.focusFor;menuPlayStop();menuPlayStart()}M.gear=gear}
  if(menuVisitHold(dt))return
  // spells: calm first (6 s), then play and calm take turns
  if(M.spell==null){M.mode='calm';M.spell=6;menuToroPick()}
@@ -12897,7 +12917,7 @@ function menuToroThink(dt){
   const play=M.mode!=='play';M.mode=play?'play':'calm';M.spell=play?20+25*Math.random():10+15*Math.random()
   if(play)menuPlayStart();else{menuPlayStop();menuToroPick()}
  }
- if(M.mode==='play'){menuPlayThink(dt);return}
+ if(M.mode==='play'){if(!M.play)menuPlayStart();menuPlayThink(dt);return}
  if(a.act==='attend'||a.t>=a.until)menuToroPick()
  if(a.act==='idle')return
  if(a.act==='wave'){if(a.t<dt*1.5&&!attack)start('wave');return}
@@ -12919,9 +12939,15 @@ function menuToroThink(dt){
 // ground, ~1.8 a burst: one burst per ~5.7 s on the ground). Double jump in 45% of jumps (UNREVIEWED: set so the air
 // share and fall height come near his: 41% air with walls/swim, ~4.7 m median fall). Steering: a sharp turn after each measured leg, a little drift between.
 const MENU_PLAY={
- dur:{stand:[.05,.16,.92],run:[.05,.27,1.03],slide:[.05,.22,.44],sprint:[.05,.28,1.77],swim:[.43,1.35,3.55]},
- next:{stand:[['run',81],['air',19]],run:[['air',53],['slide',26],['sprint',16],['swim',5]],slide:[['stand',44],['run',30],['air',26]],
-  sprint:[['run',52],['air',31],['swim',17]],land:[['air',46],['run',26],['slide',12],['stand',4],['sprint',4],['swim',5]],swim:[['swim',70],['air',30]]},
+ dur:{stand:[.05,.16,.92],run:[.05,.27,1.03],slide:[.05,.22,.44],sprint:[.05,.28,1.77],swim:[.43,1.35,3.55],belly:[.5,.8,1.2]},
+ next:{stand:[['run',81],['air',19]],run:[['air',53],['slide',26],['sprint',16],['swim',5],['belly',14]],slide:[['stand',44],['run',30],['air',26]],
+  sprint:[['run',52],['air',31],['swim',17],['belly',22]],land:[['air',46],['run',26],['slide',12],['stand',4],['sprint',4],['swim',5],['belly',10]],swim:[['swim',70],['air',30]],
+  belly:[['run',50],['stand',30],['air',20]]},
+ // belly: the belly slide (Ctrl held while running), not in the recording: added on the owner's ask (UNREVIEWED shares)
+ heli:.55,heliHold:[.9,1.4,2.2],   // helicopter: Space held after the jump, only Waraxe, Polearm, Scythe have it (UNREVIEWED)
+ // weapon moves (not in the recording, owner: "make him much more likely to use the weapon"): a new weapon gives 30 s of
+ // focus, attacks ~4x as often; the mix: a tap burst, a held primary, alt (right mouse), E (UNREVIEWED shares)
+ focusFor:30,focusRate:4,mix:[['tap',40],['hold',25],['alt',20],['skill',15]],holdFor:[.5,.9,1.6],altFor:[.1,.25,.6],
  double:.45,punch:[.76,[.08,.22,.89]],dash:[.52,[.12,.19,.49]],ctrl:[.22,[.56,.95,1.63]],
  groundBurstEvery:5.7,bursts:[1,1,1,1,1,2,2,3,4],gap:.19,rmbEvery:60/3.4,rmb:[.1,.15,2.2],leg:[.5,1,3.5]}
 const menuQ3=([a,b,c])=>{const u=Math.random();return u<.5?a+(b-a)*u*2:b+(c-b)*(u-.5)*2}
@@ -12933,9 +12959,12 @@ function menuPress(k){menuInput(control,k)}
 function menuRelease(k){menuInput(release,k)}
 function menuPlayStart(){
  const P=MENU_PLAY
- menuToro.play={st:'stand',left:.3,h:player.rotation.y,turnTo:null,leg:menuQ3(P.leg),gt:0,punchAt:-Math.log(Math.random())*P.groundBurstEvery,burst:0,
+ const focus=equipped()&&t<(menuToro.focus||0)
+ menuToro.play={st:'stand',left:.3,h:player.rotation.y,turnTo:null,leg:menuQ3(P.leg),gt:0,punchAt:-Math.log(Math.random())*P.groundBurstEvery/(focus?P.focusRate:1),burst:0,
   rmbAt:-Math.log(Math.random())*P.rmbEvery,holds:{},air:null,sea:null,lastSea:-99,stuck:0,last:player.position.clone()}
 }
+// trying out a new weapon: fewer jumps, more standing (to swing from); otherwise the recorded shares
+const menuFocusW=list=>equipped()&&t<(menuToro.focus||0)?list.map(([n,w])=>[n,n==='air'?w/3:n==='stand'?w*4+10:w]):list
 function menuPlayStop(){const G=menuToro.play;if(!G)return;for(const k in G.holds)menuRelease(k);menuToro.play=null}
 function menuPlayThink(dt){
  const M=menuToro,P=MENU_PLAY,G=M.play,k=M.keys,p=player.position,ground=!p.y,swimming=paddle>.5
@@ -12946,11 +12975,13 @@ function menuPlayThink(dt){
   else if(st==='swim'&&!swimming){if(!G.sea&&t-G.lastSea>40){G.sea={out:true,until:t+6+6*Math.random()};G.lastSea=t}st='run'}
   if(st==='air'){
    if(!ground&&!swimming)st='run'
-   else{menuPress('Space');hold('Space',.2)
-    G.air={t:0,w:Math.random()<.75,double:Math.random()<P.double?.25+.3*Math.random():null,
+   else{const heli=[1,2,7].includes(equipped())&&Math.random()<P.heli
+    menuPress('Space');hold('Space',heli?menuQ3(P.heliHold):.2)
+    G.air={t:0,w:Math.random()<.75,double:!heli&&Math.random()<P.double?.25+.3*Math.random():null,
      punch:Math.random()<P.punch[0]?menuQ3(P.punch[1]):null,dash:Math.random()<P.dash[0]?menuQ3(P.dash[1]):null,ctrl:Math.random()<P.ctrl[0]?menuQ3(P.ctrl[1]):null}}
   }
   if(st==='sprint')menuPress('ShiftLeft')
+  if(st==='belly'&&!ground)st='run'
   if(G.st==='sprint'&&st!=='sprint'&&G.holds.ShiftLeft==null)menuRelease('ShiftLeft')
   G.st=st;G.left=st==='air'?0:menuQ3(P.dur[st])
  }
@@ -12962,16 +12993,26 @@ function menuPlayThink(dt){
   if(A.dash!=null&&A.t>=A.dash){A.dash=null;menuPress('ShiftLeft');hold('ShiftLeft',.06)}
   if(A.ctrl!=null&&A.t>=A.ctrl){A.ctrl=null;hold('ControlLeft',.3)}
   if(A.w)k.KeyW=true
-  if((ground||swimming)&&A.t>.15){G.air=null;enter(menuPickW(P.next.land))}
+  if((ground||swimming)&&A.t>.15){G.air=null;enter(menuPickW(menuFocusW(P.next.land)))}
  }
- else if((G.left-=dt)<=0)enter(menuPickW(P.next[G.st]))
+ else if((G.left-=dt)<=0)enter(menuPickW(menuFocusW(P.next[G.st])))
  if(G.st==='run'||G.st==='swim')k.KeyW=true
  if(G.st==='sprint'){k.KeyW=true;k.ShiftLeft=true}
+ if(G.st==='belly'){k.KeyW=true;k.ControlLeft=true}
  // on the ground: punch bursts, right-mouse holds (fists only: a weapon's right mouse can throw it)
  // (their clocks run on ground time only: a clock that ran in the air fired a punch on nearly every landing)
  if(ground&&!swimming){
   G.gt+=dt
-  if(G.gt>=G.punchAt){punch();if(G.burst>1){G.burst--;G.punchAt=G.gt+P.gap}else{G.burst=P.bursts[Math.floor(Math.random()*P.bursts.length)];G.punchAt=G.gt-Math.log(Math.random())*P.groundBurstEvery}}
+  const every=P.groundBurstEvery/(equipped()&&t<(M.focus||0)?P.focusRate:1)
+  if(G.gt>=G.punchAt&&!attack){
+   if(G.burst>1){punch();G.burst--;G.punchAt=G.gt+P.gap}
+   else{G.punchAt=G.gt-Math.log(Math.random())*every
+    const move=equipped()?menuPickW(P.mix):'tap'   // fists: the recorded taps (their right mouse below)
+    if(move==='tap'){punch();G.burst=P.bursts[Math.floor(Math.random()*P.bursts.length)];if(G.burst>1)G.punchAt=G.gt+P.gap}
+    else if(move==='hold'){menuPress('primary');hold('primary',menuQ3(P.holdFor))}
+    else if(move==='alt'){menuPress('secondary');hold('secondary',menuQ3(P.altFor))}
+    else{menuPress('skill');hold('skill',.1)}
+    M.moves[move]=(M.moves[move]||0)+1}}
   if(G.gt>=G.rmbAt){if(!equipped()){menuPress('secondary');hold('secondary',menuQ3(P.rmb))}G.rmbAt=G.gt-Math.log(Math.random())*P.rmbEvery}
  }
  // held keys: on until their time, then let go through the game's release
@@ -12997,7 +13038,10 @@ function menuPlayThink(dt){
 // (so no shirt, hat or shoes), walked by the game's walkRig(). Two moods:
 //  friends: meet, both wave, play together 8 s (it follows you, hops, spins), wave goodbye, then it walks off screen or
 //           jumps in the sea and swims away;
-//  fight:   square up, trade punches ~3.5 s (yours are your real jab; its are the zombie's claw), then it runs off.
+//  fight:   rounds for 9-15 s: it steps in, you both throw a burst (its claw at the invader's rhythm: bursts of 1-4, .19 s
+//           apart; yours are your real moves through the game's input, with your weapon's whole mix), it steps out,
+//           circles and comes in again; hits push and stagger both; a jump dodges its claw. Then it runs off if it took
+//           more than it gave, else it waves (respect) and leaves. Friends spar a little in their play (light taps).
 function menuVisitStart(){
  const M=menuToro,p=player.position,mine=cfg[CFG_STYLE],pick=[0,1,2,3,4].filter(k=>k!==mine)
  const rig=player.clone(true);rig.scale.setScalar(1)
@@ -13005,21 +13049,45 @@ function menuVisitStart(){
  const faceMesh=P.head.children.find(o=>o.renderOrder===2);if(faceMesh)faceMesh.visible=true
  const side=Math.random()<.5?-1:1
  rig.position.set(p.x+side*22,0,max(0,min(10,p.z+(Math.random()-.5)*6)));limbo.scene.add(rig)
- M.visit={rig,P,style:pick[Math.floor(Math.random()*pick.length)],color:Math.floor(Math.random()*5),mood:Math.random()<.6?'friend':'fight',
+ M.visit={rig,P,style:pick[Math.floor(Math.random()*pick.length)],color:Math.floor(Math.random()*5),mood:Math.random()<.45?'friend':'fight',
   stage:'come',t:0,phase:0,walkSpeed:0,exit:Math.random()<.5?'walk':'swim',side,hop:0,spin:0,ant:0,ext:0,hit:-9,next:0,goal:null}
 }
 function menuVisitEnd(){const v=menuToro.visit;if(!v)return;limbo.scene.remove(v.rig);menuToro.visit=null}
 // Your Toro's side of it: during the meeting he stands, turns to the visitor and waves or punches; the menu's attention
 // (layer 4) still wins. True = the AI's own acts wait.
 function menuVisitHold(dt){
- const v=menuToro.visit;if(!v)return false
+ const M=menuToro,v=M.visit,k=M.keys
+ // keys held for the fight: on until their time, then let go through the game's release
+ M.vh??={};for(const key in M.vh){if(t<M.vh[key])k[key]=true;else{menuRelease(key);delete M.vh[key]}}
+ if(!v)return false
  const p=player.position,to=v.rig.position.clone().sub(p).setY(0),d=to.length()
  const meeting=v.stage==='come'&&d<9||['greet','square','brawl','bye'].includes(v.stage)
  if(!meeting)return false
+ if(M.play)menuPlayStop()   // his own play waits (its held keys let go)
  if(p.y>0||rag)return true
  const want=Math.atan2(to.x,to.z),r=player.rotation.y,dr=Math.atan2(sin(want-r),cos(want-r));player.rotation.y=r+max(-dt*8,min(dt*8,dr))
+ yaw=want+PI;pitch=0   // forward = at the visitor
  if((v.stage==='greet'||v.stage==='bye')&&v.t<dt*1.5&&!attack)start('wave')
- if(v.stage==='brawl'&&t>=v.myNext&&!attack&&abs(dr)<.5){start('jab');v.myNext=t+.65+Math.random()*.4;if(d<1.9){v.hit=t;swish(.4,0,true);tone(140,95,.12,.05)}}
+ if(v.stage!=='brawl')return true
+ const P=MENU_PLAY,gear=equipped(),reach=gear?2.7:1.9,hold=(key,s)=>{M.vh[key]=t+s}
+ // its claw coming: a human's reaction (~.25 s), then sometimes a hop out of it or a step back
+ if(v.thrust!=null&&v.dodgeFor!==v.thrust){v.dodgeFor=v.thrust;if(Math.random()<(v.soft?.15:.3))v.dodgeAt=t+.12+Math.random()*.2}
+ if(v.dodgeAt&&t>=v.dodgeAt){v.dodgeAt=0;if(Math.random()<.5){menuPress('Space');hold('Space',.15)}else v.backUntil=t+.4}
+ if(t<(v.backUntil||0)){M.dz=.8;return true}
+ if(d>reach+.4)M.dz=-.6   // close the gap
+ // his attacks: bursts like his own play (fists: taps .19 s apart; a weapon: its mix), when in reach and facing it
+ if(t>=v.myNext&&!attack&&d<reach+.5&&abs(dr)<.6){
+  const move=gear&&!v.soft?menuPickW(P.mix):'tap'
+  if(move==='tap'){menuPress('primary');hold('primary',.1);v.myBurst=v.myBurst>1?v.myBurst-1:(v.soft?1:P.bursts[Math.floor(Math.random()*P.bursts.length)])}
+  else if(move==='hold'){menuPress('primary');hold('primary',menuQ3(P.holdFor));v.myBurst=1}
+  else if(move==='alt'){menuPress('secondary');hold('secondary',menuQ3(P.altFor));v.myBurst=1}
+  else{menuPress('skill');hold('skill',.1);v.myBurst=1}
+  v.myHit={at:t+(move==='tap'?.16:.32),reach:move==='tap'?reach:reach+.5,pow:move==='tap'?(gear?1.4:1):2}
+  v.myNext=v.myBurst>1?t+P.gap:t+.7+Math.random()*.9
+ }
+ if(v.myHit&&t>=v.myHit.at){const h=v.myHit;v.myHit=null
+  if(d<h.reach&&abs(dr)<.8){v.hit=t;v.hitPow=h.pow*(v.soft?.4:1);v.taken++;swish(.4,0,true);tone(140,95,.12,.05)
+   if(v.thrust!=null&&Math.random()<.5){v.thrust=null;v.landed=false;v.next=t+.4}}}   // a hit can break its swing
  return true
 }
 function menuVisitFrame(dt){
@@ -13039,19 +13107,27 @@ function menuVisitFrame(dt){
   const beside=p.clone().add(new V(Math.cos(v.t*.7)*1.6,0,Math.sin(v.t*.7)*1.6))
   if(!go(beside,max(2.5,vel.length()*1.1),.3))face(p.x,p.z)
   if(v.hop<=0&&Math.random()<dt*.7)v.hop=1;if(v.spin<=0&&Math.random()<dt*.25)v.spin=1
+  if(!v.sparred&&v.t>3&&Math.random()<dt*.5){v.sparred=true;v.soft=true;next('square')}   // a little spar now and then
   if(v.t>8)next('bye')
  }
- else if(v.stage==='bye'){face(p.x,p.z);wave=true;if(v.t>1.6){next('leave');v.goal=v.exit==='swim'?new V(r.x+(Math.random()-.5)*8,0,-46):new V(r.x+v.side*30,0,r.z)}}
- else if(v.stage==='square'){face(p.x,p.z);if(d>1.6)go(p,2,1.4);if(v.t>.8){next('brawl');v.next=t+.5;v.myNext=t+.3}}
+ else if(v.stage==='bye'){face(p.x,p.z);wave=true;if(v.afterSpar&&v.t>1.6){v.afterSpar=false;next('play');v.t=5.5;v.sparred=true}else if(v.t>1.6){next('leave');v.goal=v.exit==='swim'?new V(r.x+(Math.random()-.5)*8,0,-46):new V(r.x+v.side*30,0,r.z)}}
+ else if(v.stage==='square'){face(p.x,p.z);if(d>1.6)go(p,2,1.4);if(v.t>.8){next('brawl');Object.assign(v,{round:'in',len:v.soft?4:9+6*Math.random(),next:t+.3,myNext:t+.3,taken:0,dealt:0,burst:0,thrust:null})}}
  else if(v.stage==='brawl'){
-  face(p.x,p.z);if(d>1.8)go(p,2.2,1.5)
-  // its claw: wind up .25 s, lunge, recover (the zombie's); a landed one pushes you back
-  if(v.thrust==null&&t>=v.next){v.thrust=t;tone(120,90,.16,.05)}
-  if(v.thrust!=null){const u=t-v.thrust;v.ant=ease(u/.25)*(1-ease((u-.25)/.06));v.ext=ease((u-.25)/.08)*(1-ease((u-.45)/.3));punch=true
-   if(!v.landed&&u>=.28){v.landed=true;if(d<2){const push=to.clone().setLength(5);vel.add(push);swish(.5,0,true)}}
-   if(u>.8){v.thrust=null;v.landed=false;v.next=t+.9+Math.random()*.5}}
-  if(t-v.hit<.3){const back=to.clone().setLength(-dt*3);r.add(back)}
-  if(v.t>3.5){next('flee');v.thrust=null;v.goal=new V(r.x-to.x*20/max(d,.1),0,max(-2,min(12,r.z-to.z*20/max(d,.1))))}
+  const tan=new V(-to.z,0,to.x).normalize().multiplyScalar(v.side)
+  if(v.round==='in'){if(!go(p,3.4,1.35)){v.round='trade';v.burst=v.soft?1+(Math.random()<.4):INV.bursts[Math.floor(Math.random()*INV.bursts.length)];v.next=t+.12+Math.random()*.25}}
+  else if(v.round==='trade'){face(p.x,p.z);if(d>1.9&&v.thrust==null)go(p,2.6,1.4)}
+  else if(v.round==='out'){if(!go(p.clone().sub(to.clone().setLength(3.4)),4.2)||t>v.until){v.round='circle';v.until=t+1+Math.random()}}
+  else if(v.round==='circle'){go(r.clone().add(tan.multiplyScalar(2)),2.6);if(t>v.until)v.round='in'}
+  // its claw, quicker than the zombie's: wind up .16 s, lunge, recover; a landed one pushes you back (a jump dodges it)
+  if(v.round==='trade'&&v.thrust==null&&t>=v.next&&t-v.hit>.3){v.thrust=t;tone(120,90,.16,.05)}
+  if(v.thrust!=null){const u=t-v.thrust;v.ant=ease(u/.16)*(1-ease((u-.16)/.05));v.ext=ease((u-.16)/.07)*(1-ease((u-.3)/.2));punch=true
+   if(!v.landed&&u>=.19){v.landed=true;if(d<2.1&&p.y<.4){vel.add(to.clone().setLength(v.soft?1.8:5));v.dealt++;swish(.5,0,true)}}
+   if(u>.5){v.thrust=null;v.landed=false
+    if(--v.burst>0)v.next=t+INV.punchGap+.05*Math.random()
+    else{v.round='out';v.until=t+.6+.6*Math.random();v.side=Math.random()<.5?-1:1}}}
+  // hit: knocked back (harder by a weapon), staggers
+  if(t-v.hit<.28){r.add(to.clone().setLength(-dt*3.2*(v.hitPow||1)))}
+  if(v.t>v.len){v.thrust=null;v.afterSpar=v.soft;v.soft=false;if(v.afterSpar)next('bye');else if(v.taken>v.dealt+1)next('flee'),v.goal=new V(r.x-to.x*20/max(d,.1),0,max(-2,min(12,r.z-to.z*20/max(d,.1))));else next('bye')}
  }
  else if(v.stage==='leave'||v.stage==='flee'){if(!go(v.goal,v.stage==='flee'?6.5:3.4)||r.distanceTo(p)>30){menuVisitEnd();return}}
  // look and walk: its style through jiggle (no clothes), the game's walk, then its own bits on top
@@ -13072,7 +13148,7 @@ window.toroMenuDebug={
  visit:(mood='friend',exit)=>{if(!menuToro.on)return 'main menu not on';menuVisitEnd();menuVisitStart();menuToro.visit.mood=mood;if(exit)menuToro.visit.exit=exit;return mood},
  shot:name=>{if(!MENU_SHOTS[name])return Object.keys(MENU_SHOTS);menuShot(name);return name},
  state:()=>({on:menuToro.on,act:menuToro.ai?.act,shot:menuToro.shot?.name,at:player.position.toArray().map(n=>+n.toFixed(2)),
-  visit:menuToro.visit&&{mood:menuToro.visit.mood,stage:menuToro.visit.stage,style:menuToro.visit.style,exit:menuToro.visit.exit,at:menuToro.visit.rig.position.toArray().map(n=>+n.toFixed(2))}})}
+  visit:menuToro.visit&&{mood:menuToro.visit.mood,stage:menuToro.visit.stage,round:menuToro.visit.round,taken:menuToro.visit.taken,dealt:menuToro.visit.dealt,len:menuToro.visit.len&&+menuToro.visit.len.toFixed(1),sparred:!!menuToro.visit.sparred,style:menuToro.visit.style,exit:menuToro.visit.exit,at:menuToro.visit.rig.position.toArray().map(n=>+n.toFixed(2))}})}
 // ---- camera check panel (only with ?menucam in the page address): click a shot to hold it (boxes on, as players see
 // it), Auto goes back to the normal turns. Shows the shot and what the Toro is doing.
 if(/[?&]menucam\b/.test(location.search)){
