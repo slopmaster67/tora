@@ -12226,16 +12226,16 @@ function limboTitleBuild(){
   float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
   float field(vec2 uv,float t){return vn(uv*vec2(7.,2.)+vec2(t*.9,t*.35))*.65+vn(uv*vec2(17.,5.)-vec2(t*1.7,0.))*.35;}`
  const layer=(tex,isLine)=>new T.Mesh(new T.PlaneGeometry(1.7,.425),new T.ShaderMaterial({transparent:true,depthWrite:false,fog:false,premultipliedAlpha:true,
-  uniforms:{map:{value:tex},time:{value:0},open:{value:0},flick:{value:1}},vertexShader:limboVert,
-  fragmentShader:`varying vec2 vUv;uniform sampler2D map;uniform float time,open,flick;${noise}
+  uniforms:{map:{value:tex},time:{value:0},open:{value:0},flick:{value:1},fade:{value:1}},vertexShader:limboVert,
+  fragmentShader:`varying vec2 vUv;uniform sampler2D map;uniform float time,open,flick,fade;${noise}
   void main(){
    if(abs(vUv.x-.5)*2.>=open)discard;   // (>=: fully closed leaves no centre column)
    float n=field(vUv,time);
    vec4 t=texture2D(map,vUv);
    ${isLine?`// the outline: sharp, no blur, locked under the letters (same place, same depth); it only flickers
-   gl_FragColor=vec4(vec3(.89,.91,.91)*t.a*flick,t.a*flick);`:`
+   gl_FragColor=vec4(vec3(.89,.91,.91)*t.a*flick,t.a*flick)*fade;`:`
    float g=0.;for(int i=0;i<12;i++){float a=float(i)*.5236;g+=texture2D(map,vUv+vec2(cos(a),sin(a)*4.)*.008).a;}g/=12.;
-   gl_FragColor=vec4(t.rgb*(.92+.25*n)+vec3(.16,.84,.21)*g*.35*n,max(t.a,g*.25*n));`}
+   gl_FragColor=vec4(t.rgb*(.92+.25*n)+vec3(.16,.84,.21)*g*.35*n,max(t.a,g*.25*n))*fade;`}
   }`}))
  const group=new T.Group,lineMesh=layer(lineTex,true),fillMesh=layer(fillTex,false)
  lineMesh.renderOrder=13;fillMesh.renderOrder=14;group.add(lineMesh,fillMesh);group.visible=false;limbo.scene.add(group)
@@ -12250,8 +12250,10 @@ function limboTitleFrame(){
  // The same drifting field the shader uses, sampled once on the CPU for the depth split between the layers.
  const flick=Math.random()<.05?.7+Math.random()*.15:.93+Math.random()*.07
  // With a list open the title wipes away (and back when it closes), so only that menu is left.
- ti.dim=(ti.dim||0)+((limbo.open?1:0)-(ti.dim||0))*.2;open*=(1-ease(ti.dim))*(limbo.awake??1)
- for(const m of [ti.line,ti.fill]){const u=m.material.uniforms;u.time.value=now;u.open.value=open}
+ ti.dim=(ti.dim||0)+((limbo.open?1:0)-(ti.dim||0))*.2
+ // One fade for the whole menu (limbo.fade, flickering as it goes): the wipe (open) is only for appearing/closing, so no sliver is left when it fades.
+ const fade=(1-ease(ti.dim))*(limbo.fade??1)
+ for(const m of [ti.line,ti.fill]){const u=m.material.uniforms;u.time.value=now;u.open.value=open;u.fade.value=fade}
  ti.line.material.uniforms.flick.value=flick
  ti.fill.position.z=0   // locked to the outline (no parallax between them)
 }
@@ -12351,7 +12353,10 @@ function limboMenuFrame(){
  // Away from the keys and mouse for LIMBO_AFK seconds: the menu fades out (about a second) and leaves the shore and
  // the Toro; any move brings it straight back. Not while typing. (UNREVIEWED timing)
  const idle=(performance.now()-(limbo.active||0))/1000,away=idle>LIMBO_AFK&&!limbo.typing
- limbo.awake=(limbo.awake??1)+((away?0:1)-(limbo.awake??1))*(1-exp(-dt*(away?2.5:14)))
+ limbo.awake=(limbo.awake??1)+((away?0:1)-(limbo.awake??1))*(1-exp(-dt*(away?9:16)))
+ // The one fade every part of the menu uses (boxes, text, corners, the SUPER TORO logo): the level follows 'awake', and while it is changing it stutters like the
+ // rest of the menu's flicker: some frames drop to a quarter, more of them the lower it is. Settled at fully on or off, it is steady.
+ {const a=limbo.awake;limbo.fade=a>.985?1:a<.01?0:(Math.random()<.25+.75*a?a:a*.2)}
  if(limbo.awake<.1&&hover){hover=null;limbo.hover=null;canvas.style.cursor=''}
  for(const p of all){
   if(!p.mesh.visible)continue
@@ -12373,7 +12378,7 @@ function limboMenuFrame(){
   p.subMesh.position.z=LIMBO_TEXT_Z*.6+.045*j   // the thin line moves about a third as far as the title
   // With a list open, the other top boxes fade away (and stop taking the pointer): only that box and its list are left.
   p.dim=(p.dim||0)+((!p.row&&!p.keep&&limbo.open&&p.opens!==limbo.open.split('.')[0]?1:0)-(p.dim||0))*.22   // keep: Studio's Done, Undo...
-  const fade=(1-p.dim)*limbo.awake,tk=ease(p.tk||0)
+  const fade=(1-p.dim)*limbo.fade,tk=ease(p.tk||0)
   u.fade.value=fade*(1-tk)   // as a page title: no box, no corners, just the letters
   p.on+=((p.weapon!==undefined&&p.weapon===limbo.current||limbo.typing===p?1:0)-p.on)*.3;u.on.value=p.on   // blue rim: the weapon you have, the row you type in
   const flick=Math.random()<.035?.72+Math.random()*.2:.96+Math.random()*.04   // micro flicker
