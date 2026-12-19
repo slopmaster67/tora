@@ -13178,8 +13178,8 @@ const MENU_SHOTS={
  skyWide:(at)=>[at.clone().add(new V(0,30,18)),at,40],
  // While a menu list is open the camera comes in on what matters (the weapon list: close, on the hand side, aimed between the Toro and the weapon hand; other lists: the
  // whole Toro, near), instead of the high wide 'home' view where he is a speck far below. Not in the random shot rotation (menuToroCamera picks them).
- weaponView:(at,f,r,g,sg,u,w)=>{const s=Math.sign(w.clone().sub(at).dot(r))||1,mid=at.clone().lerp(w,.5);return [at.clone().addScaledVector(f,2.9).addScaledVector(r,s*.9).setY(at.y+1.5),mid.setY(Math.max(at.y+.6,mid.y)),38]},
- listView:(at,f,r)=>[at.clone().addScaledVector(f,3.6).addScaledVector(r,.8).setY(at.y+1.9),at.clone().setY(at.y+.9),42],
+ weaponView:(at,f,r,g,sg,u,w)=>{const s=Math.sign(w.clone().sub(at).dot(r))||1,mid=at.clone().lerp(w,.35);return [at.clone().addScaledVector(f,3.9).addScaledVector(r,s*1.1).setY(at.y+1.5),mid.setY(Math.max(at.y+.5,mid.y)),44]},
+ listView:(at,f,r)=>[at.clone().addScaledVector(f,4.8).addScaledVector(r,.8).setY(at.y+2),at.clone().setY(at.y+.8),44],
 }
 const MENU_SHOT_W=[['chase',3],['trackside',3],['heli',2],['wideOut',2],['sideTrack',2],['tele',2],['lead',1],['orbit',1],['crane',1],['spiral',1],['sea',1],['skyWide',1],['tripod',1],['topDown',1]]
 const MENU_SHOT_NAMES=Object.keys(MENU_SHOTS).filter(n=>n!=='home'&&n!=='weaponView'&&n!=='listView')
