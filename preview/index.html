@@ -5097,11 +5097,11 @@ function fuseRig(bomb){
  const acc=v.clone().sub(r.vel).divideScalar(dt);r.vel.copy(v);acc.y+=9.8          // what the wick feels: inertia plus gravity
  const local=acc.applyQuaternion(bomb.getWorldQuaternion(new T.Quaternion()).invert())
  for(let k=0;k<2;k++){
-  const gain=k?.03:.018,stiff=k?420:260,damp=k?9:7
-  const tx=max(-1.1,min(1.1,local.z*gain))+.05*sin(t*2.3+k),tz=max(-1.1,min(1.1,-local.x*gain))+.04*sin(t*1.7+k)
+  const gain=k?.03:.034,stiff=k?420:300,damp=k?9:6   // the lower bone swings widely and slowly, the upper one adds a quicker whip on top
+  const tx=max(-1.1,min(1.1,local.z*gain))+(k?.05:.1)*sin(t*2.3+k*1.9),tz=max(-1.1,min(1.1,-local.x*gain))+(k?.04:.08)*sin(t*1.7+k*2.3)
   const b=r.bend[k],s=r.spin[k]
   s.x+=(stiff*(tx-b.x)-damp*s.x)*dt;s.y+=(stiff*(tz-b.y)-damp*s.y)*dt;b.x+=s.x*dt;b.y+=s.y*dt
-  const bone=k?r.b2:r.b1;bone.rotation.x=b.x*(k?.8:1);bone.rotation.z=b.y*(k?.8:1)
+  const bone=k?r.b2:r.b1;bone.rotation.x=b.x;bone.rotation.z=b.y
  }
  wickSkin(bomb,r)
 }
@@ -5110,7 +5110,7 @@ const wickM1=new T.Matrix4(),wickM2=new T.Matrix4(),wickP=new V(),wickA=new V(),
 function wickSkin(bomb,r){
  const w=r.w;if(!w)return
  wickM1.makeRotationFromEuler(r.b1.rotation);wickM2.makeRotationFromEuler(r.b2.rotation)
- const ym=(w.y0+w.y1)/2,d=(w.y1-w.y0)*.18
+ const ym=(w.y0+w.y1)/2,d=(w.y1-w.y0)*.3
  wickJ1.set(w.cx,w.y0,w.cz);wickJ2.set(w.cx,ym,w.cz)
  const j2=wickJ2.clone().sub(wickJ1).applyMatrix4(wickM1).add(wickJ1)
  const pos=bomb.geometry.attributes.position,rest=w.rest
