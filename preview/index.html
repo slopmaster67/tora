@@ -12796,13 +12796,13 @@ function cartGo(name){modeStop();playSolo();cartStart(name)}
 //          head hits that land on the front of the head are moved onto the body.
 // Look: saturated red, a darker crimson outline, and baked-in glossy highlights so it reads as liquid (low roughness). Drops are drawn in the shader, splats and pools are
 // stamp pictures on instanced flat quads, like the dashboard decals idea (a stamp with a soft edge stuck to a surface, fading out).
-const gore={on:false,drops:[],mist:[],splats:[],pools:[],stick:new Map(),nextSplat:0,nextWall:0,walls:[],nextPool:0,ready:false}
+const gore={emit:[],on:false,drops:[],mist:[],splats:[],pools:[],stick:new Map(),nextSplat:0,nextWall:0,walls:[],nextPool:0,ready:false}
 try{gore.on=localStorage.toraGore==='1'}catch{}
-const GORE_DROPS=7000,GORE_MIST=1500,GORE_SPLATS=800,GORE_WALLS=320,GORE_POOLS=24,GORE_SPLAT_LIFE=30,GORE_POOL_LIFE=75,GORE_STICK_MAX=48,GORE_STICK_LIFE=16
+const GORE_DROPS=9000,GORE_MIST=5000,GORE_SPLATS=800,GORE_WALLS=320,GORE_POOLS=24,GORE_SPLAT_LIFE=30,GORE_POOL_LIFE=75,GORE_STICK_MAX=48,GORE_STICK_LIFE=16
 const GORE_RED='#e5001a',GORE_OUTLINE='#5e000f',GORE_LIGHT='#ff6070'
 function goreSet(on){gore.on=!!on;try{localStorage.toraGore=on?'1':'0'}catch{};if(!on)goreClear()}
 function goreClear(){
- gore.drops.length=0;gore.mist.length=0
+ gore.drops.length=0;gore.mist.length=0;gore.emit.length=0
  if(!gore.ready)return
  for(const s of gore.splats)s.age=1e9
  for(const s of gore.pools)s.age=1e9
@@ -12813,29 +12813,34 @@ function goreClear(){
  gore.stick.clear()
 }
 function goreStamp(kind){
+ // Realistic splatter: an uneven main puddle with a ragged edge, long tapered streaks flung outward each ending in a droplet, and small satellite drops. Deep arterial red,
+ // darker at the edges and in the thick middle, with only a faint wet sheen (no outline, no white dots).
  const cv=document.createElement('canvas');cv.width=cv.height=256;const x=cv.getContext('2d')
  let seed=kind==='pool'?11:7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647
- const shapes=[]
+ const blob=(cx,cy,r,rough,col)=>{
+  const n=28,pts=[];for(let i=0;i<n;i++){const a=i/n*6.283,k=1+(rnd()-.5)*rough;pts.push([cx+Math.cos(a)*r*k,cy+Math.sin(a)*r*k])}
+  x.fillStyle=col;x.beginPath();for(let i=0;i<n;i++){const p=pts[i],q=pts[(i+1)%n],mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;if(i===0)x.moveTo(mx,my);else x.quadraticCurveTo(p[0],p[1],mx,my)}
+  x.closePath();x.fill()
+ }
+ const streak=(a,len,w,col)=>{
+  const ex=128+Math.cos(a)*len,ey=128+Math.sin(a)*len
+  x.fillStyle=col;x.beginPath();x.moveTo(128+Math.cos(a+1.57)*w,128+Math.sin(a+1.57)*w);x.quadraticCurveTo((128+ex)/2+Math.cos(a+1.57)*w*.5,(128+ey)/2+Math.sin(a+1.57)*w*.5,ex,ey)
+  x.quadraticCurveTo((128+ex)/2-Math.cos(a+1.57)*w*.5,(128+ey)/2-Math.sin(a+1.57)*w*.5,128-Math.cos(a+1.57)*w,128-Math.sin(a+1.57)*w);x.closePath();x.fill()
+  x.beginPath();x.ellipse(ex+Math.cos(a)*w*1.4,ey+Math.sin(a)*w*1.4,w*1.9,w*1.2,a,0,7);x.fill()
+ }
+ const dark='#5c060b',mid='#8f0b12',bright='#b3121a'
  if(kind==='pool'){
-  // one big lobed puddle
-  for(let i=0;i<14;i++){const a=i/14*6.283+rnd()*.3,d=34+rnd()*26;shapes.push([128+Math.cos(a)*d,128+Math.sin(a)*d,26+rnd()*20])}
-  shapes.push([128,128,62])
+  blob(128,128,70,.5,dark)
+  for(let i=0;i<7;i++){const a=rnd()*6.283,d=40+rnd()*30;blob(128+Math.cos(a)*d,128+Math.sin(a)*d,22+rnd()*20,.7,dark)}
+  blob(128,126,60,.45,mid);blob(122,118,36,.4,bright)
+  for(let i=0;i<10;i++){const a=rnd()*6.283;streak(a,78+rnd()*40,2+rnd()*3,mid)}
  }else{
-  // a splat: a main blob, drops around it, a few tiny ones further out
-  shapes.push([128,128,44]);for(let i=0;i<8;i++){const a=rnd()*6.283,d=34+rnd()*30;shapes.push([128+Math.cos(a)*d,128+Math.sin(a)*d,9+rnd()*17])}
-  for(let i=0;i<12;i++){const a=rnd()*6.283,d=70+rnd()*36;shapes.push([128+Math.cos(a)*d,128+Math.sin(a)*d,3+rnd()*6])}
+  for(let i=0;i<30;i++){const a=rnd()*6.283;streak(a,40+rnd()*86,1.2+rnd()*3.2,i%3?mid:dark)}
+  blob(128,128,30,.6,dark);blob(128,128,24,.5,mid)
+  for(let i=0;i<26;i++){const a=rnd()*6.283,d=60+rnd()*62,r=1.5+rnd()*4.5;blob(128+Math.cos(a)*d,128+Math.sin(a)*d,r,.3,i%2?mid:dark)}
  }
- const fill=(grow,color)=>{x.fillStyle=color;for(const [cx,cy,r] of shapes){x.beginPath();x.arc(cx,cy,r+grow,0,7);x.fill()}}
- fill(7,GORE_OUTLINE)    // the outline: the same shapes, bigger, in dark crimson
- fill(0,GORE_RED)
- // shade the lower edge a little darker, then the glossy highlights: a bright curved sheen on the upper left of each big shape and a white glint
- for(const [cx,cy,r] of shapes){
-  if(r<8)continue
-  const g=x.createRadialGradient(cx-r*.3,cy-r*.35,r*.05,cx,cy,r);g.addColorStop(0,'rgba(255,90,110,.55)');g.addColorStop(.55,'rgba(255,18,48,0)');g.addColorStop(1,'rgba(120,0,25,.5)')
-  x.fillStyle=g;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()
-  x.strokeStyle=GORE_LIGHT;x.lineWidth=Math.max(2,r*.12);x.lineCap='round';x.beginPath();x.arc(cx,cy,r*.62,3.5,4.6);x.stroke()
-  x.fillStyle='#fff';x.beginPath();x.ellipse(cx-r*.38,cy-r*.42,Math.max(1.5,r*.1),Math.max(1.5,r*.16),-.6,0,7);x.fill()
- }
+ // faint wet sheen: a soft lighter glaze over the thick middle only
+ const g=x.createRadialGradient(118,114,2,128,128,46);g.addColorStop(0,'rgba(200,40,40,.28)');g.addColorStop(1,'rgba(200,40,40,0)');x.globalCompositeOperation='source-atop';x.fillStyle=g;x.fillRect(0,0,256,256);x.globalCompositeOperation='source-over'
  const tex=new T.CanvasTexture(cv);tex.anisotropy=4;return tex
 }
 function goreBuild(){
@@ -12863,10 +12868,10 @@ function goreBuild(){
  }
  const vs='attribute float size,alpha;varying float a;void main(){a=alpha;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=size*900./max(.5,-mv.z);gl_Position=projectionMatrix*mv;}'
  // drops: bright red body, crimson outline ring, a small glossy highlight
- gore.points=pts(GORE_DROPS,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;vec3 col=mix(vec3(.9,0.,.07),vec3(.37,0.,.05),smoothstep(.34,.4,d));float h=smoothstep(.1,.02,length(c-vec2(-.14,-.16)));col=mix(col,vec3(1.,.82,.86),h*.9);gl_FragColor=vec4(col,1.);}')
+ gore.points=pts(GORE_DROPS,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;vec3 col=mix(vec3(.66,.03,.07),vec3(.30,0.,.03),smoothstep(.2,.5,d));col+=vec3(.25,.05,.05)*smoothstep(.16,.0,length(c-vec2(-.1,-.12)));gl_FragColor=vec4(col,1.);}')
  gore.points.renderOrder=3
  // mist: tiny soft droplets, translucent
- gore.fog=pts(GORE_MIST,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;gl_FragColor=vec4(1.,.1,.2,a*(1.-d*2.)*.7);}')
+ gore.fog=pts(GORE_MIST,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;gl_FragColor=vec4(.5,.015,.04,a*(1.-d*2.)*.62);}')
  gore.fog.renderOrder=3
 }
 function goreStainAt(x,z,r){
@@ -12909,22 +12914,37 @@ function goreStick(rig,from,weight,key){
  list.push({mesh:s,age:0,r:s.scale.x})
 }
 // A hit: at = where the victim is, (kx,kz) = the knock direction, weight = how hard (0..1.2), rig/key = the victim's model for the body splash.
+// Throw n drops and mn mist droplets from 'at' along (dx,dz): the fan, the all-round burst, a few big gobs, and the fine cloud.
+function goreEmit(at,dx,dz,weight,n,mn){
+ for(let i=0;i<n&&gore.drops.length<GORE_DROPS;i++){
+  const burst=Math.random()<.3,big=Math.random()<.08
+  const sp=3+Math.random()*(9+weight*9),spread=burst?(Math.random()-.5)*6.283:(Math.random()-.5)*2.2,c=Math.cos(spread),s=Math.sin(spread)
+  gore.drops.push({x:at.x+(Math.random()-.5)*.35,y:at.y+.2+Math.random()*1.1,z:at.z+(Math.random()-.5)*.35,
+   vx:(dx*c-dz*s)*sp+(Math.random()-.5)*3,vy:.8+Math.random()*(5+weight*6),vz:(dx*s+dz*c)*sp+(Math.random()-.5)*3,size:big?.12+Math.random()*.1:.045+Math.random()*.06,life:3})
+ }
+ for(let i=0;i<mn&&gore.mist.length<GORE_MIST;i++){
+  const a=Math.random()*6.283,u=Math.random()
+  gore.mist.push({x:at.x+Math.cos(a)*.3*u,y:at.y+.3+Math.random()*1.1,z:at.z+Math.sin(a)*.3*u,
+   vx:Math.cos(a)*(.8+u*2.4)+dx*2.6,vy:.3+Math.random()*1.8,vz:Math.sin(a)*(.8+u*2.4)+dz*2.6,size:.12+Math.random()*.2,life:1.1+Math.random()*1.4,age:0})
+ }
+}
 function goreHit(at,kx,kz,weight,rig,key,heavy){
  if(!gore.on)return
  if(!gore.ready)goreBuild()
  const len=Math.hypot(kx,kz)||1,dx=kx/len,dz=kz/len
  // SPRAY
  // 50x the first version: hundreds of tiny drops per hit in a wide fan along the knock plus a burst in every direction, a few big gobs, all with real speed
- const n=Math.min(520,Math.round(70+weight*330))
- for(let i=0;i<n&&gore.drops.length<GORE_DROPS;i++){
+ const n=Math.min(520,Math.round(70+weight*330)),mn=Math.min(260,Math.round(60+weight*190))
+ gore.emit.push({at:at.clone(),dx,dz,weight,drops:n,mist:mn,t:.32,len:.32})
+ goreEmit(at,dx,dz,weight,Math.round(n*.3),Math.round(mn*.3))
+ if(0)for(let i=0;i<n&&gore.drops.length<GORE_DROPS;i++){
   const burst=Math.random()<.3,big=Math.random()<.08
   const sp=3+Math.random()*(9+weight*9),spread=burst?(Math.random()-.5)*6.283:(Math.random()-.5)*2.2,c=Math.cos(spread),s=Math.sin(spread)
   gore.drops.push({x:at.x+(Math.random()-.5)*.35,y:at.y+.2+Math.random()*1.1,z:at.z+(Math.random()-.5)*.35,
-   vx:(dx*c-dz*s)*sp+(Math.random()-.5)*3,vy:.8+Math.random()*(5+weight*6),vz:(dx*s+dz*c)*sp+(Math.random()-.5)*3,size:big?.09+Math.random()*.09:.025+Math.random()*.045,life:3})
+   vx:(dx*c-dz*s)*sp+(Math.random()-.5)*3,vy:.8+Math.random()*(5+weight*6),vz:(dx*s+dz*c)*sp+(Math.random()-.5)*3,size:big?.12+Math.random()*.1:.045+Math.random()*.06,life:3})
  }
  // MIST: a puff, mostly around the hit point, a bit along the knock
- const mn=Math.min(160,Math.round(30+weight*110))
- for(let i=0;i<mn&&gore.mist.length<GORE_MIST;i++){
+ if(0)for(let i=0;i<mn&&gore.mist.length<GORE_MIST;i++){
   const a=Math.random()*6.283,u=Math.random()
   gore.mist.push({x:at.x+Math.cos(a)*.25*u,y:at.y+.4+Math.random()*.9,z:at.z+Math.sin(a)*.25*u,
    vx:Math.cos(a)*(.6+u*1.6)+dx*1.8,vy:.4+Math.random()*1.3,vz:Math.sin(a)*(.6+u*1.6)+dz*1.8,size:.06+Math.random()*.1,life:.7+Math.random()*.9,age:0})
@@ -12945,6 +12965,11 @@ function goreWall(x,y,z,nx,nz,r){
 }
 function goreFrame(dt){
  if(!gore.ready)return
+ for(let i=gore.emit.length-1;i>=0;i--){   // the spray keeps coming for about a third of a second after the hit
+  const e=gore.emit[i],k=Math.min(dt,e.t)/e.len*.7;e.t-=dt
+  goreEmit(e.at,e.dx,e.dz,e.weight,Math.round(e.drops*k),Math.round(e.mist*k))
+  if(e.t<=0)gore.emit.splice(i,1)
+ }
  gore.stainFade+=dt
  if(gore.stainFade>1.5){gore.stainFade=0;const c=gore.stainCtx;c.save();c.globalCompositeOperation='destination-out';c.fillStyle='rgba(0,0,0,.035)';c.fillRect(0,0,1024,1024);c.restore();gore.stainDirty=true}
  if(gore.stainDirty){gore.stainTex.needsUpdate=true;gore.stainDirty=false}
@@ -12976,7 +13001,7 @@ function goreFrame(dt){
    const m=gore.mist[i];m.age+=dt;if(m.age>=m.life){gore.mist.splice(i,1);continue}
    const drag=Math.exp(-2.6*dt);m.vx*=drag;m.vz*=drag;m.vy=m.vy*drag-.25*dt;m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt
   }
-  let n=0;for(const m of gore.mist){const u=m.age/m.life;pos.setXYZ(n,m.x,m.y,m.z);size.setX(n,m.size*(1+u*1.4));alpha.setX(n,(1-u)*(1-u));n++}
+  let n=0;for(const m of gore.mist){const u=m.age/m.life;pos.setXYZ(n,m.x,m.y,m.z);size.setX(n,m.size*(1+u*1.4));alpha.setX(n,(1-u)*(1-u*.6));n++}
   pos.needsUpdate=size.needsUpdate=alpha.needsUpdate=true;gore.fog.geometry.setDrawRange(0,n)
  }
  // flat splats and pools: spread out, hold, dry up and shrink away in the last seconds
