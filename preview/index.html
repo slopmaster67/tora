@@ -6563,7 +6563,7 @@ function toggleLight(){
 function updateLight(){
  const roots=[player,ruins,ball,drops,...Array.from(trainees.values(),d=>d.rig),...Array.from(remote.values(),g=>g.root)]
  const characters=new Set([player,...Array.from(trainees.values(),d=>d.rig),...Array.from(remote.values(),g=>g.root)])
- const tintedLight=shader=>celLight(shader,true,true),charLight=shader=>celLight(shader,false,true)   // characters do not take the ground's blood stain (they get body stickers)
+ const tintedLight=shader=>celLight(shader,true,true),charLight=shader=>celLight(shader,true,true)   // characters do not take the ground's blood stain (they get body stickers)
  // Patches each standard material once per mode. Runs every frame over every mesh, so it allocates nothing (no per-mesh arrays or closures).
  const patch=(m,root)=>{
   if(!m?.isMeshStandardMaterial||m.userData.bounce===ultra)return
