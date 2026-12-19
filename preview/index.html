@@ -11544,7 +11544,8 @@ void main(){
  vec2 h=texture2D(held,vUv).xy;
  gl_FragColor=vec4(length(bd)>.75?bd:h*.97,0.,1.);                   // real motion, kept going when it stops (the decoder keeps applying the last vectors)
 }`
-const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,push,reveal,gain,seed,step60,stretch;
+const moshFragment=`varying vec2 vUv;uniform sampler2D prevOut,now,key,mv;uniform vec2 res,blocks,centre;uniform float lost,push,reveal,gain,seed,step60,stretch,art,slot;
+float h11(float n){return fract(sin(n*127.1+seed)*43758.5453);}
 void main(){
  vec2 px=floor(vUv*res),asp=vec2(res.x/res.y,1.);
  vec3 live=texture2D(now,vUv).rgb,col=live;
@@ -11552,12 +11553,22 @@ void main(){
   // 1. The vectors the decoder keeps applying are the NEW footage's own motion (the shore: waves rolling toward the camera, the Toro's idle), found by block matching
   //    between its consecutive frames and smoothly interpolated. Nothing is added: still parts of the new picture leave the old picture still, moving parts drag it.
   vec2 v=texture2D(mv,vUv).xy*gain*step60;
+  v=mix(v,floor(v/3.+.5)*3.,art);   // the drag moves in whole steps: hard-edged streaks, like a real decoder
   // 2. Drag the last output along those vectors, over and over: it smears and stretches by itself. The colour channels separate slightly (the only colour added),
   //    and what is left is mostly mono.
   vec2 o=px-v;
+  // Artifacts. (1) A few big slabs of the picture ignore the update and jump by a fixed offset (a decoder applying one block's vector to the wrong place); they re-roll
+  // ten times a second. (2) A few rows tear sideways. Both only while the picture is lost, growing with 'art'.
+  for(int i=0;i<6;i++){
+   float fi=float(i)*7.31+slot*1.713;
+   vec2 cen=vec2(h11(fi),h11(fi+1.7)),sz=vec2(.07+.3*h11(fi+3.1),.025+.15*h11(fi+4.3));
+   if(abs(vUv.x-cen.x)<sz.x&&abs(vUv.y-cen.y)<sz.y&&h11(fi+9.)<.2+.75*art)o-=(vec2(h11(fi+5.),h11(fi+6.))-.5)*vec2(150.,60.)*art;
+  }
+  float band=floor(vUv.y*22.);if(h11(band+slot*3.7)>1.-.12*art)o.x+=(h11(band+slot*1.3+2.)-.5)*120.*art;
   // The data ran out: the last decoded row smeared downward. No line: the pull toward the anchor row fades in smoothly with distance, so streaks grow, nothing sweeps.
   float anchor=res.y*.5;o.y+=(anchor-o.y)*stretch*step60*(1.-smoothstep(.0,.5,vUv.y));
   vec3 fb=texture2D(prevOut,(o+.5)/res).rgb;
+  fb.r=mix(fb.r,texture2D(prevOut,(o+v*.4+.5)/res).r,art);fb.b=mix(fb.b,texture2D(prevOut,(o-v*.4+.5)/res).b,art);   // colour channels smear apart along the drag
   col=mix(live,fb,lost);
  }
  // 3. The new keyframe does not cut in: it arrives through the smear, in different places at different times (a smooth noise field, swept by "reveal"), and the
@@ -11569,15 +11580,16 @@ void main(){
 const moshCopyFragment='varying vec2 vUv;uniform sampler2D tex;void main(){gl_FragColor=vec4(texture2D(tex,vUv).rgb,1.);}'
 function moshParams(p,out={}){
  const ss=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
- out.dark=.8*ss(0,.42,p)*(1-ss(.78,.95,p))                        // properly dark, with the white outlines and ring for contrast
- out.edge=ss(.03,.2,p)*(1-.4*ss(.82,.97,p))
+ out.dark=.8*ss(0,.28,p)*(1-ss(.62,.9,p))                        // properly dark, with the white outlines and ring for contrast
+ out.edge=ss(.02,.12,p)*(1-.4*ss(.75,.95,p))
  out.ring=0
- out.stretch=.02*ss(.5,.72,p)*(1-ss(.84,.96,p))
- out.lost=ss(.46,.56,p)                                      // from here the decoder has lost the keyframe
+ out.stretch=.02*ss(.2,.4,p)*(1-ss(.7,.9,p))
+ out.art=ss(.12,.3,p)*(1-ss(.72,.95,p))   // artifacts peak mid-transition and clear as the shore resolves
+ out.lost=ss(.08,.18,p)                                      // from here the decoder has lost the keyframe
  out.push=0
- out.reveal=ss(.58,.97,p)                                         // the shore arrives through the smear, everywhere by p .97
+ out.reveal=ss(.4,.92,p)                                         // the shore arrives through the smear, everywhere by p .97
  out.gain=4.2                                                     // the shore's motion is small: the vectors are amplified so the drag is clear
- out.useKey=p>.4?1:0                                             // which picture's motion drags the old one
+ out.useKey=p>.2?1:0                                             // which picture's motion drags the old one
  return out
 }
 // Time scale for the world during the time stop: s = 0..1 across the slow-down. Gentle at first, then it winds down hard and stops (a record player cut off).
@@ -11589,7 +11601,7 @@ function moshBuild(renderer){
  const mats={
   grade:mat(moshGradeFragment,{tex:U(null),res:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),dark:U(0),edge:U(0),ring:U(0)}),
   motion:mat(moshMotionFragment,{now:U(null),prev:U(null),held:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2)}),
-  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),stretch:U(0),lost:U(0),push:U(0),reveal:U(0),gain:U(1),seed:U(0),step60:U(1)}),
+  mosh:mat(moshFragment,{prevOut:U(null),now:U(null),key:U(null),mv:U(null),res:U(new T.Vector2),blocks:U(new T.Vector2),centre:U(new T.Vector2(.5,.5)),stretch:U(0),art:U(0),slot:U(0),lost:U(0),push:U(0),reveal:U(0),gain:U(1),seed:U(0),step60:U(1)}),
   copy:mat(moshCopyFragment,{tex:U(null)})
  }
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),mats.copy),scene=new T.Scene,cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
@@ -11614,7 +11626,7 @@ function moshBuild(renderer){
   draw(mats.motion,m.mv[1-m.mvCur])
   const u=mats.mosh.uniforms
   u.prevOut.value=m.out[1-m.cur].texture;u.now.value=m.graded.texture;u.key.value=keyTex;u.mv.value=m.mv[1-m.mvCur].texture
-  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.stretch.value=params.stretch||0;u.push.value=params.push;u.reveal.value=params.reveal;u.gain.value=params.gain;u.seed.value=m.seed;u.step60.value=Math.max(.25,Math.min(4,(time-(m.lastT||time))*60||1));m.lastT=time
+  u.res.value.copy(res);u.blocks.value.copy(blocks);u.centre.value.copy(centre);u.lost.value=params.lost;u.stretch.value=params.stretch||0;u.push.value=params.push;u.reveal.value=params.reveal;u.gain.value=params.gain;u.art.value=params.art||0;u.slot.value=Math.floor(time*10);u.seed.value=m.seed;u.step60.value=Math.max(.25,Math.min(4,(time-(m.lastT||time))*60||1));m.lastT=time
   draw(mats.mosh,m.out[m.cur])
   mats.copy.uniforms.tex.value=m.graded.texture;draw(mats.copy,m.prevGraded)
   mats.copy.uniforms.tex.value=keyTex;draw(mats.copy,m.prevKey)
@@ -11823,7 +11835,7 @@ window.toroPauseSoundDebug={
 // visible pixels of that part, so anything in front still covers it). Weapon: pick from the list; the one in the hand flashes
 // white, bursts into pixel sparkles that drift up and fade, and the new one pops in white and settles into its colours.
 // Online, time can't stop: the same boxes open around your Toro in the live world (liveMenu*).
-const LIMBO_SLOW=1.1,LIMBO_IN=2,LIMBO_OUT=.9,LIMBO_RAMP=.3,LIMBO_SHORE_FROM=.3,LIMBO_GLIDE=.55   // seconds; the pixel warp (tvglitch.js) owns the whole p curve, the shore is drawn from p .4
+const LIMBO_SLOW=.62,LIMBO_IN=1.05,LIMBO_OUT=.9,LIMBO_RAMP=.3,LIMBO_SHORE_FROM=.3,LIMBO_GLIDE=.55   // seconds; the pixel warp (tvglitch.js) owns the whole p curve, the shore is drawn from p .4
 const LIMBO_OUTLINE_LAYER=5,LIMBO_OCCLUDER_LAYER=6   // 6: the Toro's own meshes, all that can hide the outlined part
 // The ink sheet: every box's letters drawn once more, into a screen-sized picture (how much ink, and how near), so a box
 // turns its white line down under ANY letters in front of it (a list's label over the menu behind it), not only its own.
