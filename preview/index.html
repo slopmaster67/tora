@@ -14104,7 +14104,8 @@ function seatSpace(){
 performance.mark('boot:client/input')
 
 for(const obj of [player,ball,mast])obj.traverse(o=>{if(o.isMesh&&o!==face)o.castShadow=o.receiveShadow=true})
-makeTerrain();expandIsland();focus.y=1.65;t=.5;step(.001);practice()
+performance.mark('boot:main-start')
+makeTerrain();performance.mark('boot:makeTerrain');expandIsland();performance.mark('boot:expandIsland');focus.y=1.65;t=.5;step(.001);performance.mark('boot:step');practice();performance.mark('boot:practice')
 let prev=performance.now()
 // Frame cap: draw at most capFps frames a second (0 = every monitor refresh). Skipped refreshes cost nothing.
 // shownAt steps by whole intervals so 144/165/180 Hz monitors still average the cap; 2 ms slack absorbs timing noise.
@@ -14171,6 +14172,7 @@ function frame(now){
 // Startup is done: from here the game decides what shows (index.html keeps the page dark and the old HTML bar and hint
 // hidden until now, so loading never flashes the old blue page).
 document.documentElement.classList.add('booted')
+performance.mark('boot:first-frame-requested')
 requestAnimationFrame(frame)
 
 performance.mark('boot:client/main')
