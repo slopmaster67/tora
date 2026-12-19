@@ -13176,9 +13176,13 @@ const MENU_SHOTS={
  sea:(at,f,r,g,sg)=>[new V(at.x+4*sg,at.y+2,min(at.z-12,-14)),at,42],
  spiral:(at,f,r,g,sg,u)=>{const t=Math.atan2(g.x,g.z)+sg*u*.4,d=max(5,10-u*.6);return [at.clone().add(new V(Math.sin(t)*d,max(2.5,7-u*.6),Math.cos(t)*d)),at,50]},
  skyWide:(at)=>[at.clone().add(new V(0,30,18)),at,40],
+ // While a menu list is open the camera comes in on what matters (the weapon list: close, on the hand side, aimed between the Toro and the weapon hand; other lists: the
+ // whole Toro, near), instead of the high wide 'home' view where he is a speck far below. Not in the random shot rotation (menuToroCamera picks them).
+ weaponView:(at,f,r,g,sg,u,w)=>{const s=Math.sign(w.clone().sub(at).dot(r))||1,mid=at.clone().lerp(w,.5);return [at.clone().addScaledVector(f,2.9).addScaledVector(r,s*.9).setY(at.y+1.5),mid.setY(Math.max(at.y+.6,mid.y)),38]},
+ listView:(at,f,r)=>[at.clone().addScaledVector(f,3.6).addScaledVector(r,.8).setY(at.y+1.9),at.clone().setY(at.y+.9),42],
 }
 const MENU_SHOT_W=[['chase',3],['trackside',3],['heli',2],['wideOut',2],['sideTrack',2],['tele',2],['lead',1],['orbit',1],['crane',1],['spiral',1],['sea',1],['skyWide',1],['tripod',1],['topDown',1]]
-const MENU_SHOT_NAMES=Object.keys(MENU_SHOTS).filter(n=>n!=='home')
+const MENU_SHOT_NAMES=Object.keys(MENU_SHOTS).filter(n=>n!=='home'&&n!=='weaponView'&&n!=='listView')
 function menuShot(name){
  const M=menuToro,at=M.subj?M.subj.clone():menuToroAt(),g=M.fwd?M.fwd.clone():new V(0,0,1),rnd=Math.random(),sg=rnd<.5?-1:1,r=new V(-g.z,0,g.x)
  M.shot={name,age:0,len:name==='home'?8+4*rnd:6+3*rnd,sg,g,
@@ -13201,7 +13205,10 @@ function menuToroCamera(dt,cam){ // (dt is stepped below for the spring, then pu
  const face=new V(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));M.fwd=M.fwd?M.fwd.lerp(face,1-exp(-dt*3)).normalize():face
  const f=M.fwd,r=new V(-f.z,0,f.x),w=sides[0].hand.getWorldPosition(new V())
  if(!M.shot)menuShot('home')
+ const focusShot=limbo.open&&limbo.state==='meadow'?(limbo.open.split('.')[0]==='weapon'?'weaponView':'listView'):null   // a list is open: look at what matters
  if(M.pinned){if(M.shot.name!==M.pinned)menuShot(M.pinned)}   // the ?menucam panel holds one shot
+ else if(focusShot){if(M.shot.name!==focusShot){menuShot(focusShot);M.cut=false}M.shot.age=0}
+ else if(M.shot.name==='weaponView'||M.shot.name==='listView')menuShot('home')
  else if(M.ai?.act==='attend'){if(M.shot.name!=='home')menuShot('home')}
  else if((M.shot.age+=dt)>M.shot.len)menuShot(M.shot.name==='home'?menuPickW(MENU_SHOT_W):'home')
  const S=M.shot,[want,look,fov]=MENU_SHOTS[S.name](at,f,r,S.g,S.sg,S.age,w,M)
@@ -13209,7 +13216,7 @@ function menuToroCamera(dt,cam){ // (dt is stepped below for the spring, then pu
  // blend: soft for the first second and a half of a shot, then a calm follow (the owner: it tracked too hard); a 4 m leash
  // held while you use the menu (a box under the pointer, a list open): following him home moved the world behind the
  // boxes at every hover; it eases on again when you let go
- M.hold=(M.hold||0)+((limbo.hover||limbo.open?1:0)-(M.hold||0))*(1-exp(-dt*8))
+ M.hold=(M.hold||0)+(((limbo.hover||limbo.open)&&!focusShot?1:0)-(M.hold||0))*(1-exp(-dt*8))
  let k=dt>0?(1-exp(-dt*(S.age<1.5?2.2:S.name==='home'?2.5:8)))*(1-M.hold):1   // a settled shot keeps up with a sprint (16.8 m/s)
  if(M.cut&&M.hold<.05){M.cut=false;k=1}
  // the aim: the subject is already smoothed, so once a shot has settled the look follows it closely (a second slow ease
