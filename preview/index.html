@@ -6378,7 +6378,7 @@ function followBoom(from,distance){
  const near=4.9
  for(const slab of sim.ledges){
   // Infinite Parkour: platforms and wall pillars never push the camera in or fade out (only the ground under the Toro limits it, in render.js).
-  const entry=typeof pk!=='undefined'&&pk.on?Infinity:obstruction(slab,from,camera.position)*distance
+  const entry=Infinity   // the camera only collides with the ground (render.js): never with pillars, slabs, water or a height box
   slab.entry=entry
   // Keep the full orbit at point-blank range and fade the intervening wall.
   if(entry<distance){const w=ease((entry-near)/2.25)*ease((distance-entry)/1.7);limit=min(limit,distance+(entry-.38-distance)*w)}
@@ -6456,27 +6456,24 @@ function render(){
  const targetWide=max(ease((speed-10)/18)*3.9,ease(p.y/6)*3.2,wallRide?3:0,rag?4:0,spinWeight*2.1)
  wideView+=(targetWide-wideView)*(1-exp(-elapsed*(targetWide>wideView?4.8:2.3)))
  const submerged=ease(depthBelow/1.6)
- const distance=(editing?max(6.2,5/camera.aspect):dist+wideView+submerged*(max(8.6,dist*.76)-dist))*camScale
+ const distance=(editing?max(6.2,5/camera.aspect):dist+wideView)*camScale
  camera.position.set(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)).multiplyScalar(distance).add(cameraTarget)
  studioFade();gizmoFrame()
  if(editing)orbitEditor()
  else{
-  const above=max(camera.position.y,max(.42,altitude+.4))
-  camera.position.y=above+(min(-1.32,camera.position.y)-above)*submerged
-  const target=cameraTarget.clone();target.y+=ease(-pitch/.88)*distance*.64*(1-submerged)
+  const target=cameraTarget.clone();target.y+=ease(-pitch/.88)*distance*.64
   followBoom(cameraTarget,distance)
-  // Underwater the camera stays off the seabed, done last so the wall pull-in can't push it back into the rock. The floor
-  // is the average seabed in a small ring round the camera, eased, so a steep reef doesn't make it ride every bump;
-  // the seabed right under it is a hard limit, so it never ends up inside.
-  if(submerged>0){
+  // The camera collides with the GROUND only (the island's terrain, the seabed): not with pillars or slabs, not with the water surface, not with any height cap.
+  // The floor is the average ground in a small ring round the camera, eased, so a steep slope doesn't make it ride every bump; the ground right under it is a hard limit.
+  {
    const c=camera.position,ring=1.4,dt=min(.075,elapsed)
    let high=terrainHeight(c.x,c.z,sim.radius)   // the ring's average: smooths slopes without climbing a cliff beside it
    const under=high
    for(let k=0;k<6;k++)high+=terrainHeight(c.x+ring*cos(k*PI/3),c.z+ring*sin(k*PI/3),sim.radius)
    high/=7
    camFloor=camFloor===null?high:camFloor+(high-camFloor)*(1-exp(-dt*6))
-   c.y=max(c.y,c.y+(max(camFloor+.45,under+.2)-c.y)*submerged)
-  }else camFloor=null
+   c.y=max(c.y,max(camFloor+.4,under+.25))
+  }
   camera.lookAt(target)
  }
 
@@ -12868,6 +12865,13 @@ function goreColoured(src){
  x.globalCompositeOperation='source-atop';const g=x.createRadialGradient(cv.width/2,cv.height/2,0,cv.width/2,cv.height/2,cv.width*.34);g.addColorStop(0,'rgba(50,1,5,.6)');g.addColorStop(1,'rgba(50,1,5,0)');x.fillStyle=g;x.fillRect(0,0,cv.width,cv.height)
  const t=new T.CanvasTexture(cv);t.anisotropy=4;return t
 }
+// Blood on a flat sticker (walls, rocks, the Toro's body): the SAME colour rule as the ground stain in the grass/ground shader, from the stamp's thickness: thin = brighter red,
+// thick = deep dark red, soft clean edge. (The old walls used a flat pre-coloured picture, so they never matched the floor.)
+function goreMat(map,side){
+ return new T.ShaderMaterial({transparent:true,depthWrite:false,side,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,uniforms:{map:{value:map},fade:{value:1}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;vec4 p=vec4(position,1.);\n#ifdef USE_INSTANCING\np=instanceMatrix*p;\n#endif\ngl_Position=projectionMatrix*modelViewMatrix*p;}',
+  fragmentShader:'varying vec2 vUv;uniform sampler2D map;uniform float fade;void main(){float cv=texture2D(map,vUv).a,cov=smoothstep(.07,.3,cv),thick=smoothstep(.4,1.,cv);vec3 bc=mix(vec3(.6,.025,.045),vec3(.24,0.,.025),thick);bc+=vec3(.09,.02,.02)*cov*(1.-smoothstep(.3,.6,cv));gl_FragColor=vec4(bc*.8,cov*fade);}'})
+}
 function goreBuild(){
  gore.ready=true
  goreStain.box.value.set(-36,-36,72,72)
@@ -12876,10 +12880,10 @@ function goreBuild(){
   const t=new T.CanvasTexture(cv);t.flipY=false;t.generateMipmaps=false;t.minFilter=T.LinearFilter;t.magFilter=T.LinearFilter;t.premultiplyAlpha=false
   goreStain.tex.value=t;goreStain.on.value=1;gore.stainTex=t;gore.stainDirty=false;gore.stainFade=0
  }
- gore.stamps=[0,1,2].map(goreStampCv);gore.colTex=gore.stamps.map(goreColoured)
+ gore.stamps=[0,1,2].map(goreStampCv);gore.colTex=gore.stamps.map(c=>new T.CanvasTexture(c))
  // wall/rock stamps: three instanced meshes, one per variation
  gore.wallMesh=gore.colTex.map((tex,v)=>{
-  const m=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),GORE_WALL)
+  const m=new T.InstancedMesh(new T.PlaneGeometry(1,1),goreMat(tex,T.FrontSide),GORE_WALL)
   m.frustumCulled=false;m.renderOrder=2;scene.add(m)
   const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<GORE_WALL;i++){m.setMatrixAt(i,z);gore.walls[v].push({age:1e9})}
   return m
@@ -12923,7 +12927,7 @@ function goreStick(rig,from,weight,key){
  const list=gore.stick.get(key)||[];gore.stick.set(key,list)
  while(list.length>=GORE_STICK_MAX){list.shift().mesh.removeFromParent()}
  const r=(.16+Math.random()*.2)*(.8+weight*.6)
- const s=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:gore.colTex[Math.floor(Math.random()*3)],transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,side:T.DoubleSide}))
+ const s=new T.Mesh(new T.PlaneGeometry(1,1),goreMat(gore.colTex[Math.floor(Math.random()*3)],T.DoubleSide))
  s.userData.blood=true;s.renderOrder=1
  s.position.copy(hit.point).addScaledVector(n,.012)
  s.quaternion.setFromUnitVectors(new V(0,0,1),n);s.rotateZ(Math.random()*6.283);s.scale.setScalar(r*2.2)
@@ -13042,7 +13046,7 @@ function goreFrame(dt){
   for(let i=list.length-1;i>=0;i--){
    const s=list[i];s.age+=dt
    if(s.age>=GORE_STICK_LIFE){s.mesh.removeFromParent();s.mesh.material.dispose();list.splice(i,1);continue}
-   s.mesh.material.opacity=Math.min(1,(GORE_STICK_LIFE-s.age)/3)
+   s.mesh.material.uniforms.fade.value=Math.min(1,(GORE_STICK_LIFE-s.age)/3)
   }
   if(!list.length)gore.stick.delete(key)
  }
