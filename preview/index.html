@@ -2760,7 +2760,7 @@ function makeRadiance(T,source){
     vec4 h=texture2D(hist,uv);
     float keep=1.-smoothstep(.015,.05,abs(h.g*80.-(-pp.z))/max(1.,d));   // same surface as last frame?
     keep*=1.-smoothstep(.25,.6,abs(h.r-r.a));                             // a big jump is a real change (something moved): trust the new frame
-    acc=mix(r.a,h.r,.88*keep);
+    acc=mix(r.a,h.r,.93*keep);
    }
   }
   gl_FragColor=mode<.5?vec4(r.rgb,acc):vec4(acc,min(d,79.)/80.,0.,1.);
@@ -2910,9 +2910,9 @@ function createInk(T,renderer,night){
   }
   vec4 filtered(float center){
    vec4 light=vec4(0.);float total=0.;
-   for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+   for(int x=-2;x<=2;x++)for(int y=-2;y<=2;y++){   // 5x5 (was 3x3): wider and softer, so the 1/3-resolution AO grid does not shimmer when the camera moves
     vec2 uv=(floor(v/lightPixel)+.5+vec2(float(x),float(y)))*lightPixel;
-    vec2 d=(uv-v)/lightPixel;float w=exp(-abs(z(uv)-center)*12./max(1.,center*.22)-.49*dot(d,d));
+    vec2 d=(uv-v)/lightPixel;float w=exp(-abs(z(uv)-center)*12./max(1.,center*.22)-.3*dot(d,d));
     light+=texture2D(radiance,uv)*w;total+=w;
    }
    return light/max(.001,total);
