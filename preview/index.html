@@ -13214,9 +13214,9 @@ function menuToroCamera(dt,cam){ // (dt is stepped below for the spring, then pu
  // keep him right of the box column (the boxes are see-through glass with white letters: a white Toro right behind them
  // makes them unreadable): the aim point moves left by 35% of the half-width at his distance, so he sits 35% right of
  // the middle (a turn of the lens did this before: on a lens pointing down it swung him up the screen)
- M.right=(M.right??0)+((fight||S.name==='home'?0:1)-(M.right??0))*(1-exp(-dt*3))
+ M.right=(M.right??0)+((fight||S.name==='home'?0:focusShot?-1:1)-(M.right??0))*(1-exp(-dt*3))
  const aim=M.camLook.clone()
- if(M.right>.001){const fw=aim.clone().sub(M.camPos),dd=fw.length(),rt=fw.clone().cross(new V(0,1,0)).normalize()
+ if(Math.abs(M.right)>.001){const fw=aim.clone().sub(M.camPos),dd=fw.length(),rt=fw.clone().cross(new V(0,1,0)).normalize()
   aim.addScaledVector(rt,-.35*Math.tan(M.camFov*PI/360)*(innerWidth/innerHeight)*dd*M.right)}
  cam.aspect=innerWidth/innerHeight;cam.fov=M.camFov;cam.position.copy(M.camPos).add(lean);cam.lookAt(aim);cam.updateProjectionMatrix();cam.updateMatrixWorld()
 }
