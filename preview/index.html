@@ -13010,9 +13010,9 @@ function goreBuild(){
   const p=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:vs,fragmentShader:fs}));p.frustumCulled=false;scene.add(p);return p
  }
  const vs='attribute float size,alpha;varying float a;void main(){a=alpha;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=size*900./max(.5,-mv.z);gl_Position=projectionMatrix*mv;}'
- gore.points=pts(GORE_DROPS,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;vec3 col=mix(vec3(.62,.03,.06),vec3(.27,0.,.03),smoothstep(.2,.5,d));col+=vec3(.2,.04,.04)*smoothstep(.16,.0,length(c-vec2(-.1,-.12)));gl_FragColor=vec4(col,1.);}')
+ gore.points=pts(GORE_DROPS,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;vec3 col=mix(vec3(.9,.06,.09),vec3(.5,.01,.04),smoothstep(.2,.5,d));col+=vec3(.2,.04,.04)*smoothstep(.16,.0,length(c-vec2(-.1,-.12)));gl_FragColor=vec4(col,a);}')
  gore.points.renderOrder=3
- gore.fog=pts(GORE_MIST,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;gl_FragColor=vec4(.46,.01,.035,a*(1.-d*2.)*.7);}')
+ gore.fog=pts(GORE_MIST,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;gl_FragColor=vec4(.75,.03,.06,a*(1.-d*2.)*.6);}')
  gore.fog.renderOrder=3
 }
 // Paint one stamp into the stain map: (x,z) world, r = how far the streaks reach in metres, v = variation, rot = turn, a = how thick (0..1).
@@ -13071,12 +13071,12 @@ function goreHit(at,kx,kz,weight,rig,key,heavy){
  if(!gore.ready)goreBuild()
  const len=Math.hypot(kx,kz)||1,dx=kx/len,dz=kz/len
  // 1. HIT: a dense puff right at the contact, big and dark, gone in about a fifth of a second
- for(let i=0;i<Math.round(28+weight*34)&&gore.mist.length<GORE_MIST;i++){
+ for(let i=0;i<Math.round(12+weight*16)&&gore.mist.length<GORE_MIST;i++){
   const a=Math.random()*6.283,u=Math.random()
   gore.mist.push({x:at.x+Math.cos(a)*.18*u,y:at.y+.5+Math.random()*.7,z:at.z+Math.sin(a)*.18*u,vx:Math.cos(a)*(1+u*3)+dx*3,vy:.2+Math.random()*1.2,vz:Math.sin(a)*(1+u*3)+dz*3,size:.3+Math.random()*.36,life:.14+Math.random()*.16,age:0,a0:.95})
  }
  // 2. SPRAY: the first third now, the rest keeps coming (goreFrame)
- const n=Math.min(520,Math.round(70+weight*330)),mn=Math.min(160,Math.round(30+weight*110))
+ const n=Math.min(210,Math.round(40+weight*130)),mn=Math.min(50,Math.round(10+weight*34))
  gore.emit.push({at:at.clone(),dx,dz,weight,drops:n,mist:mn,t:.32,len:.32})
  goreEmit(at,dx,dz,weight,Math.round(n*.3),Math.round(mn*.3))
  // 3. SPREAD: a pool under heavy hits that opens up after the spray has started landing
@@ -13103,7 +13103,7 @@ function goreFrame(dt){
  for(let i=gore.grow.length-1;i>=0;i--){
   const g=gore.grow[i];g.t+=dt;if(g.t<0)continue
   const want=Math.min(4,Math.floor(g.t/g.dur*4)+1)
-  while(g.step<want){g.step++;const k=g.step/4;goreStainAt(g.x,g.z,g.r*(.35+.65*k*k*(3-2*k)),g.v,g.rot,.55)}
+  while(g.step<want){g.step++;const k=g.step/4;goreStainAt(g.x,g.z,g.r*.75*(.35+.65*k*k*(3-2*k)),g.v,g.rot,.5)}
   if(g.step>=4)gore.grow.splice(i,1)
  }
  if(gore.stainDirty){gore.stainTex.needsUpdate=true;gore.stainDirty=false}
@@ -13111,15 +13111,17 @@ function goreFrame(dt){
  {
   const pos=gore.points.geometry.attributes.position,size=gore.points.geometry.attributes.size,alpha=gore.points.geometry.attributes.alpha
   for(let i=gore.drops.length-1;i>=0;i--){
-   const d=gore.drops[i],ox=d.x,oy=d.y,oz=d.z;d.vy-=15*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.life-=dt
+   const d=gore.drops[i],ox=d.x,oy=d.y,oz=d.z
+   if(d.fade!==undefined){d.fade-=dt;if(d.fade<=0)gore.drops.splice(i,1);continue}   // landed or hit a wall: it stays a moment and fades (never cut)
+   d.vy-=15*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.life-=dt
    // each drop leaves a faint trail of mist: the cloud follows the spray
-   if(d.size>.06&&Math.random()<dt*9&&gore.mist.length<GORE_MIST)gore.mist.push({x:d.x,y:d.y,z:d.z,vx:d.vx*.12,vy:d.vy*.1,vz:d.vz*.12,size:.1+Math.random()*.12,life:.45+Math.random()*.5,age:0,a0:.45})
+   if(d.size>.1&&Math.random()<dt*5&&gore.mist.length<GORE_MIST)gore.mist.push({x:d.x,y:d.y,z:d.z,vx:d.vx*.12,vy:d.vy*.1,vz:d.vz*.12,size:.1+Math.random()*.12,life:.45+Math.random()*.5,age:0,a0:.45})
    const floor=sim.platform(d.x,d.z)
    if(floor>d.y+.05&&sim.platform(ox,oz)<=oy+.05){   // flew into a wall or rock: stick a stamp on its face
     const e=.3,gx=sim.platform(ox+e,oz)-sim.platform(ox-e,oz),gz=sim.platform(ox,oz+e)-sim.platform(ox,oz-e),gl=Math.hypot(gx,gz)
     let nx=gl>.01?-gx/gl:-d.vx,nz=gl>.01?-gz/gl:-d.vz;const nl=Math.hypot(nx,nz)||1;nx/=nl;nz/=nl
     if(Math.random()<.5)goreWall(ox,oy,oz,nx,nz,.16+d.size*4+Math.random()*.3)
-    gore.drops.splice(i,1);continue
+    d.fade=.2;d.vx=d.vy=d.vz=0;continue
    }
    if(d.y<=floor+.02||d.life<=0){
     // landed: painted straight into the ground map (never a quad above the grass). Big drops are bigger stamps and spread.
@@ -13127,10 +13129,10 @@ function goreFrame(dt){
      if(d.size>.1){goreSpread(d.x,d.z,.3+d.size*2.2+Math.random()*.2,[0,1,4][Math.floor(Math.random()*3)],.3)}
      else goreStainAt(d.x,d.z,.1+d.size*3+Math.random()*.1,Math.random()<.5?3:5,Math.random()*6.283,.8)
     }
-    gore.drops.splice(i,1)
+    d.fade=.2;d.vx=d.vy=d.vz=0
    }
   }
-  let n=0;for(const d of gore.drops){pos.setXYZ(n,d.x,d.y,d.z);size.setX(n,d.size);alpha.setX(n,1);n++}
+  let n=0;for(const d of gore.drops){pos.setXYZ(n,d.x,d.y,d.z);size.setX(n,d.size);alpha.setX(n,d.fade!==undefined?d.fade/.2:Math.min(1,d.life/.25));n++}
   pos.needsUpdate=size.needsUpdate=alpha.needsUpdate=true;gore.points.geometry.setDrawRange(0,n)
  }
  // mist
@@ -13146,7 +13148,7 @@ function goreFrame(dt){
  // wall stamps: pop in with a short spread, hold, then dry and shrink away in the last seconds
  {
   const m4=new T.Matrix4(),qa=new T.Quaternion(),qb=new T.Quaternion(),pp=new V(),ss=new V(),fwd=new V(0,0,1),nn=new V()
-  for(let v=0;v<3;v++){
+  for(let v=0;v<6;v++){
    let dirty=false
    for(let i=0;i<GORE_WALL;i++){
     const w=gore.walls[v][i];if(w.age>1e8)continue;w.age+=dt
