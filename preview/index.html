@@ -12981,12 +12981,13 @@ function goreColoured(src){
  x.globalCompositeOperation='source-atop';const g=x.createRadialGradient(cv.width/2,cv.height/2,0,cv.width/2,cv.height/2,cv.width*.34);g.addColorStop(0,'rgba(50,1,5,.6)');g.addColorStop(1,'rgba(50,1,5,0)');x.fillStyle=g;x.fillRect(0,0,cv.width,cv.height)
  const t=new T.CanvasTexture(cv);t.anisotropy=4;return t
 }
-// Blood on a flat sticker (walls, rocks, the Toro's body): the SAME colour rule as the ground stain in the grass/ground shader, from the stamp's thickness: thin = brighter red,
+// Stickers are ONE flat dark red (stamps overlap, so any colour change across a stamp showed as outlines where they stack; the ground map merges first, so it can shade by thickness).
+// Blood on a flat sticker (walls, rocks, the Toro's body): was the SAME colour rule as the ground stain in the grass/ground shader, from the stamp's thickness: thin = brighter red,
 // thick = deep dark red, soft clean edge. (The old walls used a flat pre-coloured picture, so they never matched the floor.)
 function goreMat(map,side){
  return new T.ShaderMaterial({transparent:true,depthWrite:false,side,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,uniforms:{map:{value:map},fade:{value:1}},
   vertexShader:'varying vec2 vUv;void main(){vUv=uv;vec4 p=vec4(position,1.);\n#ifdef USE_INSTANCING\np=instanceMatrix*p;\n#endif\ngl_Position=projectionMatrix*modelViewMatrix*p;}',
-  fragmentShader:'varying vec2 vUv;uniform sampler2D map;uniform float fade;void main(){float cv=texture2D(map,vUv).a,cov=smoothstep(.07,.3,cv),thick=smoothstep(.4,1.,cv);vec3 bc=mix(vec3(.6,.025,.045),vec3(.24,0.,.025),thick);bc+=vec3(.09,.02,.02)*cov*(1.-smoothstep(.3,.6,cv));gl_FragColor=vec4(bc*.8,cov*fade);}'})
+  fragmentShader:'varying vec2 vUv;uniform sampler2D map;uniform float fade;void main(){float cov=smoothstep(.1,.32,texture2D(map,vUv).a);gl_FragColor=vec4(.3,.006,.036,cov*fade);}'})
 }
 function goreBuild(){
  gore.ready=true
