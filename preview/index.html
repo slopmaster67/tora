@@ -2386,20 +2386,24 @@ function rebuildTerrain(radius){
  if(radius===fieldRadius)return
  const {data,extent,step,n}=terrainGrid(radius)
  performance.mark('boot:terrainGrid')
- const g=new T.PlaneGeometry(2*extent,2*extent,n,n)
- g.rotateX(-PI/2)
- performance.mark('boot:plane')
- const pos=g.attributes.position
- for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)pos.setY(j*(n+1)+i,data[i][n-j])
- // Reverse the default diagonal to match the X,-Z heightfield frame.
- const idx=g.index.array
+ // The ground mesh, built straight into typed arrays (PlaneGeometry + rotate + computeVertexNormals took most of the startup time on this 569 x 569 grid).
+ // Vertex (i,j): x = -extent + i*step, z = -extent + j*step, height data[i][n-j]. Normals come from the height differences between the neighbours.
+ const N=n+1,posA=new Float32Array(N*N*3),norA=new Float32Array(N*N*3),uvA=new Float32Array(N*N*2),idx=new Uint32Array(n*n*6)
+ const H=(i,j)=>data[i<0?0:i>n?n:i][n-(j<0?0:j>n?n:j)],inv=1/(2*step)
+ for(let j=0,v=0;j<=n;j++)for(let i=0;i<=n;i++,v++){
+  posA[v*3]=-extent+i*step;posA[v*3+1]=data[i][n-j];posA[v*3+2]=-extent+j*step
+  const gx=(H(i+1,j)-H(i-1,j))*inv,gz=(H(i,j+1)-H(i,j-1))*inv,l=1/Math.sqrt(gx*gx+1+gz*gz)
+  norA[v*3]=-gx*l;norA[v*3+1]=l;norA[v*3+2]=-gz*l
+  uvA[v*2]=i/n;uvA[v*2+1]=1-j/n
+ }
  for(let j=0,k=0;j<n;j++)for(let i=0;i<n;i++){
-  const a=j*(n+1)+i,b=a+n+1
+  const a=j*N+i,b=a+N
   idx[k++]=a;idx[k++]=b;idx[k++]=b+1
   idx[k++]=a;idx[k++]=b+1;idx[k++]=a+1
  }
- performance.mark('boot:heights')
- g.computeVertexNormals();g.computeBoundingSphere()
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.BufferAttribute(posA,3));g.setAttribute('normal',new T.BufferAttribute(norA,3));g.setAttribute('uv',new T.BufferAttribute(uvA,2));g.setIndex(new T.BufferAttribute(idx,1))
+ g.computeBoundingSphere()
  performance.mark('boot:normals')
  field.geometry.dispose();field.geometry=g;fieldRadius=radius
 }
