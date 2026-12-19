@@ -2452,7 +2452,7 @@ function meadow(blade){
   float glint=pow(max(0.,dot(facet,normalize(normalize(vec3(-.68,.55,.48))+toEye))),120.)*flake*step(.45,fract(h2.x*7.3));
   col+=vec3(1.,.95,.8)*2.2*glint*sandW*(1.-smoothstep(12.,40.,distance(cameraPosition,world)))*smoothstep(-1.,-.6,world.y);
  }
- {vec2 gu=(world.xz-goreBox.xy)/goreBox.zw;if(goreOn>.5&&gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.){vec4 b=texture2D(goreTex,gu);col=mix(col,b.rgb*(.72+.28*(1.-shadow)),b.a);}}
+ {vec2 gu=(world.xz-goreBox.xy)/goreBox.zw;if(goreOn>.5&&gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.){float cv=texture2D(goreTex,gu).a,cov=smoothstep(.07,.3,cv),thick=smoothstep(.4,1.,cv);vec3 bc=mix(vec3(.6,.025,.045),vec3(.24,0.,.025),thick);bc+=vec3(.09,.02,.02)*cov*(1.-smoothstep(.3,.6,cv));col=mix(col,bc*(.7+.3*(1.-shadow)),cov);}}
  float seaBed=smoothstep(.12,3.,-world.y);
  vec2 driftBed=p+.97*sin(p.yx*.31)+3.4*cos(p.yx*.12);float reef=.48+.14*sin(.17*driftBed.x+.09*driftBed.y)+.08*cos(.08*driftBed.y);
  vec3 sand=mix(vec3(.36,.66,.61),vec3(.67,.76,.64),smoothstep(.2,.74,reef));
@@ -2851,7 +2851,7 @@ ${tinted?`
  if(${noStain?'false':'goreOn>.5'}&&wn.y>.35){
   vec3 gwp=cameraPosition+(-vViewPosition)*mat3(viewMatrix);
   vec2 gu=(gwp.xz-goreBox.xy)/goreBox.zw;
-  if(gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.){vec4 gb=texture2D(goreTex,gu);outgoingLight=mix(outgoingLight,gb.rgb*(.62+.38*sun),gb.a*smoothstep(.35,.7,wn.y));}
+  if(gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.){float gcv=texture2D(goreTex,gu).a,gcov=smoothstep(.07,.3,gcv),gth=smoothstep(.4,1.,gcv);vec3 gbc=mix(vec3(.6,.025,.045),vec3(.24,0.,.025),gth)*(.62+.38*sun);outgoingLight=mix(outgoingLight,gbc,gcov*smoothstep(.35,.7,wn.y));}
  }
  #include <opaque_fragment>`)
 }
@@ -12811,107 +12811,100 @@ function modeStop(){if(cart.on)cartStop();pkStop();kitchenStop();juiceStop()}   
 function cartGo(name){modeStop();playSolo();cartStart(name)}
 
 // Gore mode (Settings > Gore, off by default, saved on this device; each player sees their own setting, nothing is sent online).
-// Cartoon blood in four kinds, all from one landed-hit event (party.js handleEvents -> goreHit):
-//   SPRAY  bright round drops thrown out along the knock direction; they fall and leave small splats where they land.
-//   MIST   a puff of tiny soft droplets that hangs and drifts for about a second.
-//   POOLS  big glossy puddles under heavy hits that spread out slowly and stay a long time.
-//   SPLASH blood stickers on the Toro's own body (torso, arms, legs, ears), stuck to the surface so they follow the pose. Never on the face: the face plates are skipped, and
-//          head hits that land on the front of the head are moved onto the body.
-// Look: saturated red, a darker crimson outline, and baked-in glossy highlights so it reads as liquid (low roughness). Drops are drawn in the shader, splats and pools are
-// stamp pictures on instanced flat quads, like the dashboard decals idea (a stamp with a soft edge stuck to a surface, fading out).
+// One landed hit plays as a short sequence, in this order:
+//   1. HIT      a dense dark-red puff at the contact (0 - .15 s).
+//   2. SPRAY    drops thrown along the knock and in every direction (the first third at once, the rest keep coming for .3 s). Each drop leaves a thin trail of mist behind it,
+//               so the cloud follows the spray arcs.
+//   3. SPREAD   the drops that land paint small stamps; the big ones and the pools under heavy hits start small and spread out over about .4 s.
+//   4. SPLATTER what is left on the ground, rocks and the Toro stays, dries and fades slowly.
+// How it is painted (the dashboard decals idea: every stamp of one kind goes into ONE map and the pictures are folded together, so overlapping splats merge into one stain
+// with no layered edges): the ground is a single top-down map of coverage (alpha only). The grass/ground shader and celLight (environment.js / illustration.js) turn the
+// coverage into blood colour: thin = brighter red, thick = deep dark red, soft clean edge. The map is painted onto the ground itself, so nothing floats above grass (grass has no
+// splat hitbox: the ground height is all a drop lands on). Three stamp variations (big splat with streaks, directional splash, fine spatter), drawn once.
+// Walls and rocks get a few flat stamps on their face (same three, coloured); the Toro's body gets stickers on its surface, never on the face plates.
 const goreStain=window.toroGoreStain   // made in environment.js
-const gore={emit:[],on:false,drops:[],mist:[],splats:[],pools:[],stick:new Map(),nextSplat:0,nextWall:0,walls:[],nextPool:0,ready:false}
+const gore={emit:[],on:false,drops:[],mist:[],grow:[],walls:[[],[],[]],nextWall:[0,0,0],stick:new Map(),ready:false}
 try{gore.on=localStorage.toraGore==='1'}catch{}
-const GORE_DROPS=9000,GORE_MIST=5000,GORE_SPLATS=800,GORE_WALLS=320,GORE_POOLS=24,GORE_SPLAT_LIFE=30,GORE_POOL_LIFE=75,GORE_STICK_MAX=48,GORE_STICK_LIFE=16
-const GORE_RED='#e5001a',GORE_OUTLINE='#5e000f',GORE_LIGHT='#ff6070'
+const GORE_DROPS=9000,GORE_MIST=7000,GORE_WALL=110,GORE_WALL_LIFE=45,GORE_STICK_MAX=48,GORE_STICK_LIFE=16,GORE_MAP=1536
 function goreSet(on){gore.on=!!on;try{localStorage.toraGore=on?'1':'0'}catch{};if(!on)goreClear()}
 function goreClear(){
- gore.drops.length=0;gore.mist.length=0;gore.emit.length=0
+ gore.drops.length=0;gore.mist.length=0;gore.emit.length=0;gore.grow.length=0
  if(!gore.ready)return
- for(const s of gore.splats)s.age=1e9
- for(const s of gore.pools)s.age=1e9
- for(const w of gore.walls)w.age=1e9
+ for(const list of gore.walls)for(const w of list)w.age=1e9
  gore.points.geometry.setDrawRange(0,0);gore.fog.geometry.setDrawRange(0,0)
- gore.stainCtx.clearRect(0,0,1024,1024);gore.stainDirty=true
+ gore.stainCtx.clearRect(0,0,GORE_MAP,GORE_MAP);gore.stainDirty=true
  for(const [,list] of gore.stick)for(const s of list)s.mesh.removeFromParent()
  gore.stick.clear()
 }
-function goreStamp(kind){
- // Realistic splatter: an uneven main puddle with a ragged edge, long tapered streaks flung outward each ending in a droplet, and small satellite drops. Deep arterial red,
- // darker at the edges and in the thick middle, with only a faint wet sheen (no outline, no white dots).
- const cv=document.createElement('canvas');cv.width=cv.height=256;const x=cv.getContext('2d')
- let seed=kind==='pool'?11:7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647
- const blob=(cx,cy,r,rough,col)=>{
-  const n=28,pts=[];for(let i=0;i<n;i++){const a=i/n*6.283,k=1+(rnd()-.5)*rough;pts.push([cx+Math.cos(a)*r*k,cy+Math.sin(a)*r*k])}
-  x.fillStyle=col;x.beginPath();for(let i=0;i<n;i++){const p=pts[i],q=pts[(i+1)%n],mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;if(i===0)x.moveTo(mx,my);else x.quadraticCurveTo(p[0],p[1],mx,my)}
-  x.closePath();x.fill()
+// A stamp = a white picture whose alpha is the thickness of blood (centre 1, soft falling edge), three variations. Drawn from blobs, tapered streaks and drops, then blurred a little.
+function goreStampCv(variant){
+ const S=256,c=S/2,raw=document.createElement('canvas');raw.width=raw.height=S;const x=raw.getContext('2d')
+ let seed=[7,19,31][variant];const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647
+ x.strokeStyle='#fff';x.lineCap='round'
+ const dot=(cx,cy,r,a=1)=>{const g=x.createRadialGradient(cx,cy,r*.4,cx,cy,r);g.addColorStop(0,`rgba(255,255,255,${a})`);g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()}
+ const streak=(cx,cy,a,len,w)=>{
+  const n=5;for(let i=0;i<n;i++){const t0=i/n,t1=(i+1)/n;x.lineWidth=Math.max(1.2,w*(1-t0*.82));x.beginPath();x.moveTo(cx+Math.cos(a)*len*t0,cy+Math.sin(a)*len*t0);x.lineTo(cx+Math.cos(a)*len*t1,cy+Math.sin(a)*len*t1);x.stroke()}
+  dot(cx+Math.cos(a)*len*1.04,cy+Math.sin(a)*len*1.04,w*.9+2.5)
  }
- const streak=(a,len,w,col)=>{
-  const ex=128+Math.cos(a)*len,ey=128+Math.sin(a)*len
-  x.fillStyle=col;x.beginPath();x.moveTo(128+Math.cos(a+1.57)*w,128+Math.sin(a+1.57)*w);x.quadraticCurveTo((128+ex)/2+Math.cos(a+1.57)*w*.5,(128+ey)/2+Math.sin(a+1.57)*w*.5,ex,ey)
-  x.quadraticCurveTo((128+ex)/2-Math.cos(a+1.57)*w*.5,(128+ey)/2-Math.sin(a+1.57)*w*.5,128-Math.cos(a+1.57)*w,128-Math.sin(a+1.57)*w);x.closePath();x.fill()
-  x.beginPath();x.ellipse(ex+Math.cos(a)*w*1.4,ey+Math.sin(a)*w*1.4,w*1.9,w*1.2,a,0,7);x.fill()
+ if(variant===0){   // a big splat: a thick middle with lobes and streaks thrown all round
+  dot(c,c,46);for(let i=0;i<7;i++){const a=rnd()*6.283,d=14+rnd()*20;dot(c+Math.cos(a)*d,c+Math.sin(a)*d,18+rnd()*16)}
+  for(let i=0;i<26;i++){const a=rnd()*6.283;streak(c,c,a,38+rnd()*80,2+rnd()*5)}
+  for(let i=0;i<14;i++){const a=rnd()*6.283,d=70+rnd()*46;dot(c+Math.cos(a)*d,c+Math.sin(a)*d,2+rnd()*4.5)}
+ }else if(variant===1){   // a directional splash: one thick side, long streaks flung one way
+  const a0=rnd()*6.283;dot(c-Math.cos(a0)*24,c-Math.sin(a0)*24,34);dot(c,c,28)
+  for(let i=0;i<24;i++){const a=a0+(rnd()-.5)*1.5;streak(c,c,a,50+rnd()*72,2+rnd()*4.5)}
+  for(let i=0;i<10;i++){const a=a0+(rnd()-.5)*2.4,d=60+rnd()*58;dot(c+Math.cos(a)*d,c+Math.sin(a)*d,2+rnd()*4)}
+ }else{   // a fine spatter: a small middle and lots of separate drops
+  dot(c,c,22);for(let i=0;i<6;i++){const a=rnd()*6.283;streak(c,c,a,20+rnd()*34,1.8+rnd()*2.5)}
+  for(let i=0;i<70;i++){const a=rnd()*6.283,d=22+rnd()*98;dot(c+Math.cos(a)*d,c+Math.sin(a)*d,1.6+rnd()*5.5)}
  }
- const dark='#5c060b',mid='#8f0b12',bright='#b3121a'
- if(kind==='pool'){
-  blob(128,128,70,.5,dark)
-  for(let i=0;i<7;i++){const a=rnd()*6.283,d=40+rnd()*30;blob(128+Math.cos(a)*d,128+Math.sin(a)*d,22+rnd()*20,.7,dark)}
-  blob(128,126,60,.45,mid);blob(122,118,36,.4,bright)
-  for(let i=0;i<10;i++){const a=rnd()*6.283;streak(a,78+rnd()*40,2+rnd()*3,mid)}
- }else{
-  for(let i=0;i<30;i++){const a=rnd()*6.283;streak(a,40+rnd()*86,1.2+rnd()*3.2,i%3?mid:dark)}
-  blob(128,128,30,.6,dark);blob(128,128,24,.5,mid)
-  for(let i=0;i<26;i++){const a=rnd()*6.283,d=60+rnd()*62,r=1.5+rnd()*4.5;blob(128+Math.cos(a)*d,128+Math.sin(a)*d,r,.3,i%2?mid:dark)}
- }
- // faint wet sheen: a soft lighter glaze over the thick middle only
- const g=x.createRadialGradient(118,114,2,128,128,46);g.addColorStop(0,'rgba(200,40,40,.28)');g.addColorStop(1,'rgba(200,40,40,0)');x.globalCompositeOperation='source-atop';x.fillStyle=g;x.fillRect(0,0,256,256);x.globalCompositeOperation='source-over'
- const tex=new T.CanvasTexture(cv);tex.anisotropy=4;return tex
+ const cv=document.createElement('canvas');cv.width=cv.height=S;const y=cv.getContext('2d');y.filter='blur(1.4px)';y.drawImage(raw,0,0);y.filter='none'
+ return cv
+}
+// The coloured version for flat stickers on walls and bodies: the same coverage in deep blood red, darker toward the thick middle.
+function goreColoured(src){
+ const cv=document.createElement('canvas');cv.width=cv.height=src.width;const x=cv.getContext('2d')
+ x.drawImage(src,0,0);x.globalCompositeOperation='source-in';x.fillStyle='#8c0a12';x.fillRect(0,0,cv.width,cv.height)
+ x.globalCompositeOperation='source-atop';const g=x.createRadialGradient(cv.width/2,cv.height/2,0,cv.width/2,cv.height/2,cv.width*.34);g.addColorStop(0,'rgba(50,1,5,.6)');g.addColorStop(1,'rgba(50,1,5,0)');x.fillStyle=g;x.fillRect(0,0,cv.width,cv.height)
+ const t=new T.CanvasTexture(cv);t.anisotropy=4;return t
 }
 function goreBuild(){
  gore.ready=true
- // The stain map: a top-down picture of the island's floor (96 m square, ~9 cm a pixel). Every landed drop and pool paints a stamp into it and the grass, ground and
- // rocks show it, so the blood really stains the grass instead of lying on top of it. It dries (fades) slowly.
- {
-  const cv=document.createElement('canvas');cv.width=cv.height=1024;gore.stainCv=cv;gore.stainCtx=cv.getContext('2d')
+ goreStain.box.value.set(-36,-36,72,72)
+ {  // the stain map (alpha only): 72 m square, about 4.7 cm a pixel
+  const cv=document.createElement('canvas');cv.width=cv.height=GORE_MAP;gore.stainCtx=cv.getContext('2d')
   const t=new T.CanvasTexture(cv);t.flipY=false;t.generateMipmaps=false;t.minFilter=T.LinearFilter;t.magFilter=T.LinearFilter;t.premultiplyAlpha=false
   goreStain.tex.value=t;goreStain.on.value=1;gore.stainTex=t;gore.stainDirty=false;gore.stainFade=0
  }
- const quad=(tex,count)=>{
-  const m=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),count)
+ gore.stamps=[0,1,2].map(goreStampCv);gore.colTex=gore.stamps.map(goreColoured)
+ // wall/rock stamps: three instanced meshes, one per variation
+ gore.wallMesh=gore.colTex.map((tex,v)=>{
+  const m=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),GORE_WALL)
   m.frustumCulled=false;m.renderOrder=2;scene.add(m)
-  const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<count;i++)m.setMatrixAt(i,z)
+  const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<GORE_WALL;i++){m.setMatrixAt(i,z);gore.walls[v].push({age:1e9})}
   return m
- }
- gore.splatTex=goreStamp('splat');gore.splatImg=gore.splatTex.image;gore.poolTex=goreStamp('pool')
- gore.splatMesh=quad(gore.splatTex,GORE_SPLATS);gore.wallMesh=new T.InstancedMesh(new T.PlaneGeometry(1,1),gore.splatMesh.material,GORE_WALLS);gore.wallMesh.frustumCulled=false;gore.wallMesh.renderOrder=2;scene.add(gore.wallMesh);{const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<GORE_WALLS;i++){gore.wallMesh.setMatrixAt(i,z);gore.walls.push({age:1e9})}};gore.poolMesh=quad(gore.poolTex,GORE_POOLS)
- for(let i=0;i<GORE_SPLATS;i++)gore.splats.push({age:1e9})
- for(let i=0;i<GORE_POOLS;i++)gore.pools.push({age:1e9})
+ })
  const pts=(count,vs,fs)=>{
   const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(count*3),3));g.setAttribute('size',new T.BufferAttribute(new Float32Array(count),1));g.setAttribute('alpha',new T.BufferAttribute(new Float32Array(count),1))
   const p=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:vs,fragmentShader:fs}));p.frustumCulled=false;scene.add(p);return p
  }
  const vs='attribute float size,alpha;varying float a;void main(){a=alpha;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=size*900./max(.5,-mv.z);gl_Position=projectionMatrix*mv;}'
- // drops: bright red body, crimson outline ring, a small glossy highlight
- gore.points=pts(GORE_DROPS,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;vec3 col=mix(vec3(.66,.03,.07),vec3(.30,0.,.03),smoothstep(.2,.5,d));col+=vec3(.25,.05,.05)*smoothstep(.16,.0,length(c-vec2(-.1,-.12)));gl_FragColor=vec4(col,1.);}')
+ gore.points=pts(GORE_DROPS,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;vec3 col=mix(vec3(.62,.03,.06),vec3(.27,0.,.03),smoothstep(.2,.5,d));col+=vec3(.2,.04,.04)*smoothstep(.16,.0,length(c-vec2(-.1,-.12)));gl_FragColor=vec4(col,1.);}')
  gore.points.renderOrder=3
- // mist: tiny soft droplets, translucent
- gore.fog=pts(GORE_MIST,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;gl_FragColor=vec4(.5,.015,.04,a*(1.-d*2.)*.62);}')
+ gore.fog=pts(GORE_MIST,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;gl_FragColor=vec4(.46,.01,.035,a*(1.-d*2.)*.7);}')
  gore.fog.renderOrder=3
 }
-function goreStainAt(x,z,r){
- const b=goreStain.box.value,W=1024,px=(x-b.x)/b.z*W,pz=(z-b.y)/b.w*W
- if(px<-60||pz<-60||px>W+60||pz>W+60)return
- const c=gore.stainCtx,s=r*2/b.z*W*1.15
- c.save();c.translate(px,pz);c.rotate(Math.random()*6.283);c.drawImage(gore.splatImg,-s/2,-s/2,s,s);c.restore();gore.stainDirty=true
+// Paint one stamp into the stain map: (x,z) world, r = how far the streaks reach in metres, v = variation, rot = turn, a = how thick (0..1).
+function goreStainAt(x,z,r,v,rot,a=1){
+ const b=goreStain.box.value,W=GORE_MAP,px=(x-b.x)/b.z*W,pz=(z-b.y)/b.w*W
+ if(px<-80||pz<-80||px>W+80||pz>W+80)return
+ const c=gore.stainCtx,s=r*2.2/b.z*W
+ c.save();c.globalAlpha=a;c.translate(px,pz);c.rotate(rot);c.drawImage(gore.stamps[v],-s/2,-s/2,s,s);c.restore();gore.stainDirty=true
 }
-function goreSplat(list,mesh,store,x,y,z,r,life,grow){
- goreStainAt(x,z,r*1.25)
- const s=list[store.i];store.i=(store.i+1)%list.length
- s.age=0;s.x=x;s.y=y;s.z=z;s.r=r;s.rot=Math.random()*6.283;s.life=life;s.grow=grow
-}
+// A stamp that spreads: starts at 35% and opens up over 'dur' seconds in four steps (the paint folds together, so the steps leave no rings).
+function goreSpread(x,z,r,v,dur,delay=0){gore.grow.push({x,z,r,v,rot:Math.random()*6.283,t:-delay,dur,step:0})}
 // Where on the Toro's body does the blood go? A ray from the attacker's side toward the victim's middle, against the body meshes only (no face plates, hair, ribbons, snout).
 const goreRay=new T.Raycaster(),goreSkip=new Set(['face','spface','spsnout','snout','hair-0','hair-2','ribbon'])
-const goreStickTex=()=>gore.splatTex
 function goreStick(rig,from,weight,key){
  if(!rig)return
  const targets=[]
@@ -12930,15 +12923,14 @@ function goreStick(rig,from,weight,key){
  const list=gore.stick.get(key)||[];gore.stick.set(key,list)
  while(list.length>=GORE_STICK_MAX){list.shift().mesh.removeFromParent()}
  const r=(.16+Math.random()*.2)*(.8+weight*.6)
- const s=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:gore.splatTex,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,side:T.DoubleSide}))
+ const s=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:gore.colTex[Math.floor(Math.random()*3)],transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,side:T.DoubleSide}))
  s.userData.blood=true;s.renderOrder=1
  s.position.copy(hit.point).addScaledVector(n,.012)
- s.quaternion.setFromUnitVectors(new V(0,0,1),n);s.rotateZ(Math.random()*6.283);s.scale.setScalar(r*2)
+ s.quaternion.setFromUnitVectors(new V(0,0,1),n);s.rotateZ(Math.random()*6.283);s.scale.setScalar(r*2.2)
  scene.add(s);mesh.attach(s)
  list.push({mesh:s,age:0,r:s.scale.x})
 }
-// A hit: at = where the victim is, (kx,kz) = the knock direction, weight = how hard (0..1.2), rig/key = the victim's model for the body splash.
-// Throw n drops and mn mist droplets from 'at' along (dx,dz): the fan, the all-round burst, a few big gobs, and the fine cloud.
+// Throw n drops and mn mist droplets from 'at' along (dx,dz): the fan, the all-round burst, a few big gobs, and a little mist.
 function goreEmit(at,dx,dz,weight,n,mn){
  for(let i=0;i<n&&gore.drops.length<GORE_DROPS;i++){
   const burst=Math.random()<.3,big=Math.random()<.08
@@ -12949,43 +12941,33 @@ function goreEmit(at,dx,dz,weight,n,mn){
  for(let i=0;i<mn&&gore.mist.length<GORE_MIST;i++){
   const a=Math.random()*6.283,u=Math.random()
   gore.mist.push({x:at.x+Math.cos(a)*.3*u,y:at.y+.3+Math.random()*1.1,z:at.z+Math.sin(a)*.3*u,
-   vx:Math.cos(a)*(.8+u*2.4)+dx*2.6,vy:.3+Math.random()*1.8,vz:Math.sin(a)*(.8+u*2.4)+dz*2.6,size:.12+Math.random()*.2,life:1.1+Math.random()*1.4,age:0})
+   vx:Math.cos(a)*(.8+u*2.4)+dx*2.6,vy:.3+Math.random()*1.8,vz:Math.sin(a)*(.8+u*2.4)+dz*2.6,size:.12+Math.random()*.2,life:1.1+Math.random()*1.4,age:0,a0:.7})
  }
 }
+// A hit: at = where the victim is, (kx,kz) = the knock direction, weight = how hard (0..1.2), rig/key = the victim's model for the body splash.
 function goreHit(at,kx,kz,weight,rig,key,heavy){
  if(!gore.on)return
  if(!gore.ready)goreBuild()
  const len=Math.hypot(kx,kz)||1,dx=kx/len,dz=kz/len
- // SPRAY
- // 50x the first version: hundreds of tiny drops per hit in a wide fan along the knock plus a burst in every direction, a few big gobs, all with real speed
- const n=Math.min(520,Math.round(70+weight*330)),mn=Math.min(260,Math.round(60+weight*190))
+ // 1. HIT: a dense puff right at the contact, big and dark, gone in about a fifth of a second
+ for(let i=0;i<Math.round(28+weight*34)&&gore.mist.length<GORE_MIST;i++){
+  const a=Math.random()*6.283,u=Math.random()
+  gore.mist.push({x:at.x+Math.cos(a)*.18*u,y:at.y+.5+Math.random()*.7,z:at.z+Math.sin(a)*.18*u,vx:Math.cos(a)*(1+u*3)+dx*3,vy:.2+Math.random()*1.2,vz:Math.sin(a)*(1+u*3)+dz*3,size:.3+Math.random()*.36,life:.14+Math.random()*.16,age:0,a0:.95})
+ }
+ // 2. SPRAY: the first third now, the rest keeps coming (goreFrame)
+ const n=Math.min(520,Math.round(70+weight*330)),mn=Math.min(160,Math.round(30+weight*110))
  gore.emit.push({at:at.clone(),dx,dz,weight,drops:n,mist:mn,t:.32,len:.32})
  goreEmit(at,dx,dz,weight,Math.round(n*.3),Math.round(mn*.3))
- if(0)for(let i=0;i<n&&gore.drops.length<GORE_DROPS;i++){
-  const burst=Math.random()<.3,big=Math.random()<.08
-  const sp=3+Math.random()*(9+weight*9),spread=burst?(Math.random()-.5)*6.283:(Math.random()-.5)*2.2,c=Math.cos(spread),s=Math.sin(spread)
-  gore.drops.push({x:at.x+(Math.random()-.5)*.35,y:at.y+.2+Math.random()*1.1,z:at.z+(Math.random()-.5)*.35,
-   vx:(dx*c-dz*s)*sp+(Math.random()-.5)*3,vy:.8+Math.random()*(5+weight*6),vz:(dx*s+dz*c)*sp+(Math.random()-.5)*3,size:big?.12+Math.random()*.1:.045+Math.random()*.06,life:3})
- }
- // MIST: a puff, mostly around the hit point, a bit along the knock
- if(0)for(let i=0;i<mn&&gore.mist.length<GORE_MIST;i++){
-  const a=Math.random()*6.283,u=Math.random()
-  gore.mist.push({x:at.x+Math.cos(a)*.25*u,y:at.y+.4+Math.random()*.9,z:at.z+Math.sin(a)*.25*u,
-   vx:Math.cos(a)*(.6+u*1.6)+dx*1.8,vy:.4+Math.random()*1.3,vz:Math.sin(a)*(.6+u*1.6)+dz*1.8,size:.06+Math.random()*.1,life:.7+Math.random()*.9,age:0})
- }
- // POOL under heavy hits
+ // 3. SPREAD: a pool under heavy hits that opens up after the spray has started landing
  const floor=sim.platform(at.x,at.z)
- if(heavy||weight>.85){
-  for(let k=0;k<3;k++)goreSplat(gore.pools,gore.poolMesh,{get i(){return gore.nextPool},set i(v){gore.nextPool=v}},at.x+dx*(.3+k*.5)+(Math.random()-.5)*.8,floor+.09,at.z+dz*(.3+k*.5)+(Math.random()-.5)*.8,.9+weight*.8+k*.2,GORE_POOL_LIFE,1.6)
-  if(0)goreSplat(gore.pools,gore.poolMesh,{get i(){return gore.nextPool},set i(v){gore.nextPool=v}},at.x+dx*.3,floor+.09,at.z+dz*.3,1.1+weight*.7,GORE_POOL_LIFE,1.6)
- }
- // SPLASH on the body, from the attacker's side (opposite of the knock)
+ if(heavy||weight>.85)for(let k=0;k<3;k++)goreSpread(at.x+dx*(.3+k*.5)+(Math.random()-.5)*.8,at.z+dz*(.3+k*.5)+(Math.random()-.5)*.8,1.1+weight*.7+k*.15,k%2?1:0,.5,.18+k*.1)
+ // 4. the body: stickers from the attacker's side (opposite of the knock)
  const from=at.clone().add(new V(-dx*3,1.2+Math.random()*.6,-dz*3))
  for(let i=0,k=3+Math.round(weight*5);i<k;i++)goreStick(rig,from,weight,key)
 }
 function goreWall(x,y,z,nx,nz,r){
- const w=gore.walls[gore.nextWall];gore.nextWall=(gore.nextWall+1)%GORE_WALLS
- w.age=0;w.x=x+nx*.04;w.y=y;w.z=z+nz*.04;w.nx=nx;w.nz=nz;w.r=r;w.rot=Math.random()*6.283;w.life=GORE_SPLAT_LIFE
+ const v=Math.floor(Math.random()*3),i=gore.nextWall[v];gore.nextWall[v]=(i+1)%GORE_WALL
+ const w=gore.walls[v][i];w.age=0;w.x=x+nx*.04;w.y=y;w.z=z+nz*.04;w.nx=nx;w.nz=nz;w.r=r;w.rot=Math.random()*6.283
 }
 function goreFrame(dt){
  if(!gore.ready)return
@@ -12995,23 +12977,35 @@ function goreFrame(dt){
   if(e.t<=0)gore.emit.splice(i,1)
  }
  gore.stainFade+=dt
- if(gore.stainFade>1.5){gore.stainFade=0;const c=gore.stainCtx;c.save();c.globalCompositeOperation='destination-out';c.fillStyle='rgba(0,0,0,.035)';c.fillRect(0,0,1024,1024);c.restore();gore.stainDirty=true}
+ if(gore.stainFade>1.5){gore.stainFade=0;const c=gore.stainCtx;c.save();c.globalCompositeOperation='destination-out';c.fillStyle='rgba(0,0,0,.03)';c.fillRect(0,0,GORE_MAP,GORE_MAP);c.restore();gore.stainDirty=true}
+ // spreading stamps
+ for(let i=gore.grow.length-1;i>=0;i--){
+  const g=gore.grow[i];g.t+=dt;if(g.t<0)continue
+  const want=Math.min(4,Math.floor(g.t/g.dur*4)+1)
+  while(g.step<want){g.step++;const k=g.step/4;goreStainAt(g.x,g.z,g.r*(.35+.65*k*k*(3-2*k)),g.v,g.rot,.55)}
+  if(g.step>=4)gore.grow.splice(i,1)
+ }
  if(gore.stainDirty){gore.stainTex.needsUpdate=true;gore.stainDirty=false}
  // flying drops
  {
   const pos=gore.points.geometry.attributes.position,size=gore.points.geometry.attributes.size,alpha=gore.points.geometry.attributes.alpha
   for(let i=gore.drops.length-1;i>=0;i--){
    const d=gore.drops[i],ox=d.x,oy=d.y,oz=d.z;d.vy-=15*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.life-=dt
+   // each drop leaves a faint trail of mist: the cloud follows the spray
+   if(d.size>.06&&Math.random()<dt*9&&gore.mist.length<GORE_MIST)gore.mist.push({x:d.x,y:d.y,z:d.z,vx:d.vx*.12,vy:d.vy*.1,vz:d.vz*.12,size:.1+Math.random()*.12,life:.45+Math.random()*.5,age:0,a0:.45})
    const floor=sim.platform(d.x,d.z)
-   if(floor>d.y+.05&&sim.platform(ox,oz)<=oy+.05){   // flew into a wall or rock: stick a splat on its face
+   if(floor>d.y+.05&&sim.platform(ox,oz)<=oy+.05){   // flew into a wall or rock: stick a stamp on its face
     const e=.3,gx=sim.platform(ox+e,oz)-sim.platform(ox-e,oz),gz=sim.platform(ox,oz+e)-sim.platform(ox,oz-e),gl=Math.hypot(gx,gz)
     let nx=gl>.01?-gx/gl:-d.vx,nz=gl>.01?-gz/gl:-d.vz;const nl=Math.hypot(nx,nz)||1;nx/=nl;nz/=nl
-    if(Math.random()<.7)goreWall(ox,oy,oz,nx,nz,.12+d.size*5+Math.random()*.3)
+    if(Math.random()<.5)goreWall(ox,oy,oz,nx,nz,.16+d.size*4+Math.random()*.3)
     gore.drops.splice(i,1);continue
    }
    if(d.y<=floor+.02||d.life<=0){
-    if(d.y<=floor+.05)goreStainAt(d.x,d.z,.14+d.size*3)
-    if(d.y<=floor+.05&&Math.random()<.55)goreSplat(gore.splats,gore.splatMesh,{get i(){return gore.nextSplat},set i(v){gore.nextSplat=v}},d.x,floor+.08,d.z,.1+d.size*3.5+Math.random()*.2,GORE_SPLAT_LIFE,.12)
+    // landed: painted straight into the ground map (never a quad above the grass). Big drops are bigger stamps and spread.
+    if(d.y<=floor+.05){
+     if(d.size>.1){goreSpread(d.x,d.z,.3+d.size*2.2+Math.random()*.2,Math.random()<.5?0:1,.3)}
+     else goreStainAt(d.x,d.z,.1+d.size*3+Math.random()*.1,2,Math.random()*6.283,.8)
+    }
     gore.drops.splice(i,1)
    }
   }
@@ -13025,35 +13019,24 @@ function goreFrame(dt){
    const m=gore.mist[i];m.age+=dt;if(m.age>=m.life){gore.mist.splice(i,1);continue}
    const drag=Math.exp(-2.6*dt);m.vx*=drag;m.vz*=drag;m.vy=m.vy*drag-.25*dt;m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt
   }
-  let n=0;for(const m of gore.mist){const u=m.age/m.life;pos.setXYZ(n,m.x,m.y,m.z);size.setX(n,m.size*(1+u*1.4));alpha.setX(n,(1-u)*(1-u*.6));n++}
+  let n=0;for(const m of gore.mist){const u=m.age/m.life;pos.setXYZ(n,m.x,m.y,m.z);size.setX(n,m.size*(1+u*1.4));alpha.setX(n,m.a0*(1-u)*(1-u*.6));n++}
   pos.needsUpdate=size.needsUpdate=alpha.needsUpdate=true;gore.fog.geometry.setDrawRange(0,n)
  }
- // flat splats and pools: spread out, hold, dry up and shrink away in the last seconds
- const m=new T.Matrix4(),q=new T.Quaternion(),p=new V(),sc=new V(),up=new V(0,1,0)
- const run=(list,mesh,fade)=>{
-  let dirty=false
-  for(let i=0;i<list.length;i++){
-   const s=list[i];if(s.age>1e8)continue
-   s.age+=dt
-   const spread=Math.min(1,s.age/s.grow),k=s.age<s.life-fade?1:Math.max(0,(s.life-s.age)/fade)
-   if(k<=0){s.age=1e9;mesh.setMatrixAt(i,m.makeScale(0,0,0));dirty=true;continue}
-   q.setFromAxisAngle(up,s.rot);p.set(s.x,s.y,s.z);sc.setScalar(s.r*(.3+.7*(1-(1-spread)**3))*(.6+.4*k))
-   mesh.setMatrixAt(i,m.compose(p,q,sc));dirty=true
-  }
-  if(dirty)mesh.instanceMatrix.needsUpdate=true
- }
+ // wall stamps: pop in with a short spread, hold, then dry and shrink away in the last seconds
  {
-  const m4=new T.Matrix4(),qa=new T.Quaternion(),qb=new T.Quaternion(),pp=new V(),ss=new V(),fwd=new V(0,0,1),nn=new V();let dirty=false
-  for(let i=0;i<GORE_WALLS;i++){
-   const w=gore.walls[i];if(w.age>1e8)continue;w.age+=dt
-   const k=w.age<w.life-6?1:Math.max(0,(w.life-w.age)/6)
-   if(k<=0){w.age=1e9;gore.wallMesh.setMatrixAt(i,m4.makeScale(0,0,0));dirty=true;continue}
-   qa.setFromUnitVectors(fwd,nn.set(w.nx,0,w.nz));qb.setFromAxisAngle(fwd,w.rot);qa.multiply(qb)
-   ss.setScalar(w.r*(.35+.65*Math.min(1,w.age/.15))*(.6+.4*k));gore.wallMesh.setMatrixAt(i,m4.compose(pp.set(w.x,w.y,w.z),qa,ss));dirty=true
+  const m4=new T.Matrix4(),qa=new T.Quaternion(),qb=new T.Quaternion(),pp=new V(),ss=new V(),fwd=new V(0,0,1),nn=new V()
+  for(let v=0;v<3;v++){
+   let dirty=false
+   for(let i=0;i<GORE_WALL;i++){
+    const w=gore.walls[v][i];if(w.age>1e8)continue;w.age+=dt
+    const k=w.age<GORE_WALL_LIFE-6?1:Math.max(0,(GORE_WALL_LIFE-w.age)/6)
+    if(k<=0){w.age=1e9;gore.wallMesh[v].setMatrixAt(i,m4.makeScale(0,0,0));dirty=true;continue}
+    qa.setFromUnitVectors(fwd,nn.set(w.nx,0,w.nz));qb.setFromAxisAngle(fwd,w.rot);qa.multiply(qb)
+    ss.setScalar(w.r*2.2*(.4+.6*Math.min(1,w.age/.2))*(.6+.4*k));gore.wallMesh[v].setMatrixAt(i,m4.compose(pp.set(w.x,w.y,w.z),qa,ss));dirty=true
+   }
+   if(dirty)gore.wallMesh[v].instanceMatrix.needsUpdate=true
   }
-  if(dirty)gore.wallMesh.instanceMatrix.needsUpdate=true
  }
- run(gore.splats,gore.splatMesh,6);run(gore.pools,gore.poolMesh,10)
  // body stickers: fade out
  for(const [key,list] of gore.stick){
   for(let i=list.length-1;i>=0;i--){
@@ -13064,7 +13047,7 @@ function goreFrame(dt){
   if(!list.length)gore.stick.delete(key)
  }
 }
-window.toroGore={set:goreSet,state:()=>({on:gore.on,drops:gore.drops.length,mist:gore.mist.length,splats:gore.splats.filter(s=>s.age<1e8).length,pools:gore.pools.filter(s=>s.age<1e8).length,stickers:[...gore.stick.values()].reduce((a,l)=>a+l.length,0)}),
+window.toroGore={set:goreSet,state:()=>({on:gore.on,drops:gore.drops.length,mist:gore.mist.length,spreading:gore.grow.length,walls:gore.walls.reduce((a,l)=>a+l.filter(s=>s.age<1e8).length,0),stickers:[...gore.stick.values()].reduce((a,l)=>a+l.length,0)}),
  hit:(heavy=true)=>{goreSet(true);goreHit(player.position.clone().add(new V(0,altitude,0)),1,0,heavy?1:.4,player,'me',heavy);return 'hit'}}
 
 // Focus pause: when the window loses focus (or the tab is hidden) during a solo game, the game pauses by itself. The world winds down (the same slow-down as Esc),
