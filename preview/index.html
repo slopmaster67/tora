@@ -5054,7 +5054,9 @@ function pixelHeat(out,age,grey){if(age>=.45)return out.copy(grey);for(let k=1;k
 // hot: seconds of heat already gone at birth (0 = fresh from the blast; later pops start cooler)
 function pixelSpawn(at,v,size,life,hot=0,spark=false,trail=false){
  const s=new T.Sprite(new T.SpriteMaterial({map:PIXEL_TEX[Math.random()*4|0],transparent:true,depthWrite:false}))
- s.position.copy(at);s.material.rotation=(Math.random()*4|0)*PI/2;scene.add(s)
+ s.position.copy(at);s.material.rotation=(Math.random()*4|0)*PI/2
+ s.scale.setScalar(size);s.material.color.set(spark?0xffe27a:0x888888)   // set at birth: a new sprite is 1 m wide and white until the update loop runs, which showed as a white square for one frame
+ scene.add(s)
  pixelsLive.push({s,v,size,grey:PIXEL_GREYS[Math.random()*7|0],age:0,hot,life,rise:spark?0:.5+.8*Math.random(),wob:Math.random()*6,spark,trail,dropAt:0})
 }
 function pixelBurst(at,n,speed,size,hot=0){
