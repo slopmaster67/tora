@@ -2348,6 +2348,8 @@ const {sin,cos,PI,abs,max,min}=Math
 function point(a,r,h){return [sin(a)*r,h,-cos(a)*r]}
 const caustics=makeCaustics(T,renderer,clock)
 const {sky,clouds}=buildSky(T,scene,clock,night)
+// Blood stains painted on the ground (client/gore.js paints a top-down map; the grass/ground shader and celLight read it)
+const goreStain={tex:{value:null},on:{value:0},box:{value:new T.Vector4(-48,-48,96,96)}}
 const coastRadius={value:0},shoreSize={value:0},pads={value:Array.from({length:4},()=>new T.Vector2(1000,1000))},teamCount={value:0},windAction={value:new T.Vector4()},wake={value:new T.Vector3()}
 const poolAtU={value:new T.Vector2(26,0)}   // the lake basin; moved far away in the bowl
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
@@ -2393,7 +2395,7 @@ const grass=geometry(blades)
 grass.setAttribute("tip",new T.Float32BufferAttribute(tips,1))
 function meadow(blade){
  return new T.ShaderMaterial({
- lights:true,side:T.DoubleSide,uniforms:{...T.UniformsUtils.clone(T.ShaderLib.shadow.uniforms),poolAt:poolAtU,shoreSize,fade:{value:1},time:clock,...caustics.uniforms,hero:{value:player.position},motion:windAction,trail:wake,bases:teamCount,pads},
+ lights:true,side:T.DoubleSide,uniforms:{...T.UniformsUtils.clone(T.ShaderLib.shadow.uniforms),goreTex:goreStain.tex,goreOn:goreStain.on,goreBox:goreStain.box,poolAt:poolAtU,shoreSize,fade:{value:1},time:clock,...caustics.uniforms,hero:{value:player.position},motion:windAction,trail:wake,bases:teamCount,pads},
  vertexShader:`#include <common>
  #include <shadowmap_pars_vertex>
  uniform vec2 poolAt;uniform float time,shoreSize;uniform vec3 hero;uniform vec4 motion;uniform vec3 trail;uniform float bases;uniform vec2 pads[4];varying vec3 world;varying float light;
@@ -2424,7 +2426,7 @@ function meadow(blade){
  #include <lights_pars_begin>
  #include <shadowmap_pars_fragment>
  #include <shadowmask_pars_fragment>
- varying vec3 world;varying float light;uniform vec2 poolAt;uniform float time,fade,shoreSize;
+ varying vec3 world;varying float light;uniform vec2 poolAt;uniform float time,fade,shoreSize;uniform sampler2D goreTex;uniform float goreOn;uniform vec4 goreBox;
  ${caustics.glsl}
  void main(){
  vec2 p=world.xz;
@@ -2448,6 +2450,7 @@ function meadow(blade){
   float glint=pow(max(0.,dot(facet,normalize(normalize(vec3(-.68,.55,.48))+toEye))),120.)*flake*step(.45,fract(h2.x*7.3));
   col+=vec3(1.,.95,.8)*2.2*glint*sandW*(1.-smoothstep(12.,40.,distance(cameraPosition,world)))*smoothstep(-1.,-.6,world.y);
  }
+ {vec2 gu=(world.xz-goreBox.xy)/goreBox.zw;if(goreOn>.5&&gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.){vec4 b=texture2D(goreTex,gu);col=mix(col,b.rgb*(.72+.28*(1.-shadow)),b.a);}}
  float seaBed=smoothstep(.12,3.,-world.y);
  vec2 driftBed=p+.97*sin(p.yx*.31)+3.4*cos(p.yx*.12);float reef=.48+.14*sin(.17*driftBed.x+.09*driftBed.y)+.08*cos(.08*driftBed.y);
  vec3 sand=mix(vec3(.36,.66,.61),vec3(.67,.76,.64),smoothstep(.2,.74,reef));
@@ -2802,7 +2805,9 @@ function waterLight(T,source){
 // Warm paper highlights and a single cool shadow shape, with optional bounce.
 // tinted: character fur that is not white. The warm terminator line, rim and bounce then use the material's own hue instead of the fixed orange-brown, which muddies coloured fur.
 function celLight(shader,tinted=false){
+ shader.uniforms.goreTex=goreStain.tex;shader.uniforms.goreOn=goreStain.on;shader.uniforms.goreBox=goreStain.box
  shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',`#include <shadowmap_pars_fragment>
+uniform sampler2D goreTex;uniform float goreOn;uniform vec4 goreBox;
 #include <shadowmask_pars_fragment>`).replace('#include <opaque_fragment>',`
  vec3 wn=inverseTransformDirection(normal,viewMatrix);
  vec3 sunDir=normalize(vec3(-82.,97.,59.));
@@ -2839,6 +2844,12 @@ ${tinted?`
  outgoingLight+=vec3(.22,.106,.04)*glowLine+vec3(.26,.21,.11)*rim*(.17+.83*sun);
  outgoingLight+=diffuseColor.rgb*vec3(.125,.11,.045)*max(0.,-wn.y)*(1.-sun);
  `}
+ // Blood stains on the ground, rocks and the Toro's feet: the top-down stain map from client/gore.js, on surfaces that face up (walls get their own splats)
+ if(goreOn>.5&&wn.y>.35){
+  vec3 gwp=cameraPosition+(-vViewPosition)*mat3(viewMatrix);
+  vec2 gu=(gwp.xz-goreBox.xy)/goreBox.zw;
+  if(gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.){vec4 gb=texture2D(goreTex,gu);outgoingLight=mix(outgoingLight,gb.rgb*(.62+.38*sun),gb.a*smoothstep(.35,.7,wn.y));}
+ }
  #include <opaque_fragment>`)
 }
 // Metal under the toon look: the (environment) reflection is flattened into three hard light bands plus one white glint, tinted by the base colour.
@@ -12797,6 +12808,7 @@ function goreClear(){
  for(const s of gore.pools)s.age=1e9
  for(const w of gore.walls)w.age=1e9
  gore.points.geometry.setDrawRange(0,0);gore.fog.geometry.setDrawRange(0,0)
+ gore.stainCtx.clearRect(0,0,1024,1024);gore.stainDirty=true
  for(const [,list] of gore.stick)for(const s of list)s.mesh.removeFromParent()
  gore.stick.clear()
 }
@@ -12828,13 +12840,20 @@ function goreStamp(kind){
 }
 function goreBuild(){
  gore.ready=true
+ // The stain map: a top-down picture of the island's floor (96 m square, ~9 cm a pixel). Every landed drop and pool paints a stamp into it and the grass, ground and
+ // rocks show it, so the blood really stains the grass instead of lying on top of it. It dries (fades) slowly.
+ {
+  const cv=document.createElement('canvas');cv.width=cv.height=1024;gore.stainCv=cv;gore.stainCtx=cv.getContext('2d')
+  const t=new T.CanvasTexture(cv);t.flipY=false;t.generateMipmaps=false;t.minFilter=T.LinearFilter;t.magFilter=T.LinearFilter;t.premultiplyAlpha=false
+  goreStain.tex.value=t;goreStain.on.value=1;gore.stainTex=t;gore.stainDirty=false;gore.stainFade=0
+ }
  const quad=(tex,count)=>{
   const m=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),count)
   m.frustumCulled=false;m.renderOrder=2;scene.add(m)
   const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<count;i++)m.setMatrixAt(i,z)
   return m
  }
- gore.splatTex=goreStamp('splat');gore.poolTex=goreStamp('pool')
+ gore.splatTex=goreStamp('splat');gore.splatImg=gore.splatTex.image;gore.poolTex=goreStamp('pool')
  gore.splatMesh=quad(gore.splatTex,GORE_SPLATS);gore.wallMesh=new T.InstancedMesh(new T.PlaneGeometry(1,1),gore.splatMesh.material,GORE_WALLS);gore.wallMesh.frustumCulled=false;gore.wallMesh.renderOrder=2;scene.add(gore.wallMesh);{const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<GORE_WALLS;i++){gore.wallMesh.setMatrixAt(i,z);gore.walls.push({age:1e9})}};gore.poolMesh=quad(gore.poolTex,GORE_POOLS)
  for(let i=0;i<GORE_SPLATS;i++)gore.splats.push({age:1e9})
  for(let i=0;i<GORE_POOLS;i++)gore.pools.push({age:1e9})
@@ -12850,7 +12869,14 @@ function goreBuild(){
  gore.fog=pts(GORE_MIST,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;gl_FragColor=vec4(1.,.1,.2,a*(1.-d*2.)*.7);}')
  gore.fog.renderOrder=3
 }
+function goreStainAt(x,z,r){
+ const b=goreStain.box.value,W=1024,px=(x-b.x)/b.z*W,pz=(z-b.y)/b.w*W
+ if(px<-60||pz<-60||px>W+60||pz>W+60)return
+ const c=gore.stainCtx,s=r*2/b.z*W*1.15
+ c.save();c.translate(px,pz);c.rotate(Math.random()*6.283);c.drawImage(gore.splatImg,-s/2,-s/2,s,s);c.restore();gore.stainDirty=true
+}
 function goreSplat(list,mesh,store,x,y,z,r,life,grow){
+ goreStainAt(x,z,r*1.25)
  const s=list[store.i];store.i=(store.i+1)%list.length
  s.age=0;s.x=x;s.y=y;s.z=z;s.r=r;s.rot=Math.random()*6.283;s.life=life;s.grow=grow
 }
@@ -12919,6 +12945,9 @@ function goreWall(x,y,z,nx,nz,r){
 }
 function goreFrame(dt){
  if(!gore.ready)return
+ gore.stainFade+=dt
+ if(gore.stainFade>1.5){gore.stainFade=0;const c=gore.stainCtx;c.save();c.globalCompositeOperation='destination-out';c.fillStyle='rgba(0,0,0,.035)';c.fillRect(0,0,1024,1024);c.restore();gore.stainDirty=true}
+ if(gore.stainDirty){gore.stainTex.needsUpdate=true;gore.stainDirty=false}
  // flying drops
  {
   const pos=gore.points.geometry.attributes.position,size=gore.points.geometry.attributes.size,alpha=gore.points.geometry.attributes.alpha
@@ -12932,6 +12961,7 @@ function goreFrame(dt){
     gore.drops.splice(i,1);continue
    }
    if(d.y<=floor+.02||d.life<=0){
+    if(d.y<=floor+.05)goreStainAt(d.x,d.z,.14+d.size*3)
     if(d.y<=floor+.05&&Math.random()<.55)goreSplat(gore.splats,gore.splatMesh,{get i(){return gore.nextSplat},set i(v){gore.nextSplat=v}},d.x,floor+.08,d.z,.1+d.size*3.5+Math.random()*.2,GORE_SPLAT_LIFE,.12)
     gore.drops.splice(i,1)
    }
