@@ -12788,7 +12788,7 @@ function cartGo(name){modeStop();playSolo();cartStart(name)}
 const gore={on:false,drops:[],mist:[],splats:[],pools:[],stick:new Map(),nextSplat:0,nextPool:0,ready:false}
 try{gore.on=localStorage.toraGore==='1'}catch{}
 const GORE_DROPS=360,GORE_MIST=260,GORE_SPLATS=90,GORE_POOLS=16,GORE_SPLAT_LIFE=30,GORE_POOL_LIFE=75,GORE_STICK_MAX=16,GORE_STICK_LIFE=16
-const GORE_RED='#ff1230',GORE_OUTLINE='#7d0019',GORE_LIGHT='#ff8a98'
+const GORE_RED='#e5001a',GORE_OUTLINE='#5e000f',GORE_LIGHT='#ff6070'
 function goreSet(on){gore.on=!!on;try{localStorage.toraGore=on?'1':'0'}catch{};if(!on)goreClear()}
 function goreClear(){
  gore.drops.length=0;gore.mist.length=0
@@ -12828,7 +12828,7 @@ function goreStamp(kind){
 function goreBuild(){
  gore.ready=true
  const quad=(tex,count)=>{
-  const m=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),count)
+  const m=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),count)
   m.frustumCulled=false;m.renderOrder=2;scene.add(m)
   const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<count;i++)m.setMatrixAt(i,z)
   return m
@@ -12843,7 +12843,7 @@ function goreBuild(){
  }
  const vs='attribute float size,alpha;varying float a;void main(){a=alpha;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=size*900./max(.5,-mv.z);gl_Position=projectionMatrix*mv;}'
  // drops: bright red body, crimson outline ring, a small glossy highlight
- gore.points=pts(GORE_DROPS,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;vec3 col=mix(vec3(1.,.07,.19),vec3(.49,0.,.1),smoothstep(.34,.4,d));float h=smoothstep(.1,.02,length(c-vec2(-.14,-.16)));col=mix(col,vec3(1.,.82,.86),h*.9);gl_FragColor=vec4(col,1.);}')
+ gore.points=pts(GORE_DROPS,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;vec3 col=mix(vec3(.9,0.,.07),vec3(.37,0.,.05),smoothstep(.34,.4,d));float h=smoothstep(.1,.02,length(c-vec2(-.14,-.16)));col=mix(col,vec3(1.,.82,.86),h*.9);gl_FragColor=vec4(col,1.);}')
  gore.points.renderOrder=3
  // mist: tiny soft droplets, translucent
  gore.fog=pts(GORE_MIST,vs,'varying float a;void main(){vec2 c=gl_PointCoord-.5;float d=length(c);if(d>.5)discard;gl_FragColor=vec4(1.,.1,.2,a*(1.-d*2.)*.7);}')
@@ -12874,7 +12874,7 @@ function goreStick(rig,from,weight,key){
  const list=gore.stick.get(key)||[];gore.stick.set(key,list)
  while(list.length>=GORE_STICK_MAX){list.shift().mesh.removeFromParent()}
  const r=(.16+Math.random()*.2)*(.8+weight*.6)
- const s=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:gore.splatTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,side:T.DoubleSide}))
+ const s=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:gore.splatTex,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,side:T.DoubleSide}))
  s.userData.blood=true;s.renderOrder=1
  s.position.copy(hit.point).addScaledVector(n,.012)
  s.quaternion.setFromUnitVectors(new V(0,0,1),n);s.rotateZ(Math.random()*6.283);s.scale.setScalar(r*2)
@@ -12903,7 +12903,7 @@ function goreHit(at,kx,kz,weight,rig,key,heavy){
  // POOL under heavy hits
  const floor=sim.platform(at.x,at.z)
  if(heavy||weight>.85){
-  if(gore.ready)goreSplat(gore.pools,gore.poolMesh,{get i(){return gore.nextPool},set i(v){gore.nextPool=v}},at.x+dx*.3,floor+.025,at.z+dz*.3,1.1+weight*.7,GORE_POOL_LIFE,1.6)
+  if(gore.ready)goreSplat(gore.pools,gore.poolMesh,{get i(){return gore.nextPool},set i(v){gore.nextPool=v}},at.x+dx*.3,floor+.09,at.z+dz*.3,1.1+weight*.7,GORE_POOL_LIFE,1.6)
  }
  // SPLASH on the body, from the attacker's side (opposite of the knock)
  const from=at.clone().add(new V(-dx*3,1.2+Math.random()*.6,-dz*3))
@@ -12918,7 +12918,7 @@ function goreFrame(dt){
    const d=gore.drops[i];d.vy-=15*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.life-=dt
    const floor=sim.platform(d.x,d.z)
    if(d.y<=floor+.02||d.life<=0){
-    if(d.y<=floor+.05&&Math.random()<.45)goreSplat(gore.splats,gore.splatMesh,{get i(){return gore.nextSplat},set i(v){gore.nextSplat=v}},d.x,floor+.03,d.z,.2+d.size*4+Math.random()*.25,GORE_SPLAT_LIFE,.12)
+    if(d.y<=floor+.05&&Math.random()<.45)goreSplat(gore.splats,gore.splatMesh,{get i(){return gore.nextSplat},set i(v){gore.nextSplat=v}},d.x,floor+.08,d.z,.2+d.size*4+Math.random()*.25,GORE_SPLAT_LIFE,.12)
     gore.drops.splice(i,1)
    }
   }
