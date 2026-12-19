@@ -11949,7 +11949,7 @@ function limboPanel(title,sub,w,h,opts={}){
    for(int i=-3;i<=3;i++)for(int j=-2;j<=2;j++){float g=exp(-float(i*i)/5.-float(j*j)/2.5);
     m+=(inkOn>.5?inkAt(gl_FragCoord.xy+vec2(float(i)*3.,float(j)*2.6)*px):ink(vUv+vec2(float(i),float(j))*st))*g;wt+=g;}
    m=smoothstep(.02,.3,m/wt);line*=1.-.8*m;
-   float a=mix(fill,1.,max(soft,line));a=mix(a,max(a,.86),m);
+   float a=mix(fill,1.,max(soft,line));/* no denser glass under the letters: it read as a black shadow behind the text */
    vec3 col=mix(vec3(.89,.91,.91),accent,on)*line;   // white edge; the weapon you have: in its blue
    // Faint highlight just inside the top edge.
    float ty=(1.-vUv.y)*size.y;float top=(1.-smoothstep(.0,.004,abs(ty-.011)))*.22*openY;
