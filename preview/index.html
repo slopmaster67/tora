@@ -2515,7 +2515,7 @@ function expandIsland(sim){
   coastRadius.value=sim.radius;shoreSize.value=sim.extra
   poolAtU.value.set(bowl?1e5:26,0)
   const scale=sim.radius/24.9
-  rebuildTerrain(sim.radius);lawn.scale.set(scale,1,scale)
+  performance.mark('boot:eI-start');rebuildTerrain(sim.radius);performance.mark('boot:rebuildTerrain');lawn.scale.set(scale,1,scale)
   lawn.visible=!bowl;bowlLawn.visible=bowl;if(bowl&&!bowlLawn.userData.built)buildBowlLawn()
   // The bowl keeps the sea (its outer slope ends on a beach); only the island's lake pool goes.
  if(pool)pool.visible=!bowl
@@ -5243,7 +5243,7 @@ function showPing(){
  }
  pingEl.textContent=netPing>0?'Ping '+netPing+' ms':''
 }
-function expandIsland(){landscape.expandIsland(sim);reef.layout(sim.radius)}
+function expandIsland(){landscape.expandIsland(sim);performance.mark('boot:landscape.expandIsland');reef.layout(sim.radius)}
 function makeTerrain(){boom=0;landscape.makeTerrain(sim,ruins)}
 // Striped fabric follows the same prevailing wind as the grass.
 const mast=group(scene,-10,0,-10)
