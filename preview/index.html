@@ -2351,7 +2351,7 @@ function point(a,r,h){return [sin(a)*r,h,-cos(a)*r]}
 const caustics=makeCaustics(T,renderer,clock)
 const {sky,clouds}=buildSky(T,scene,clock,night)
 // Blood stains painted on the ground (client/gore.js paints a top-down map; the grass/ground shader and celLight read it)
-const goreStain={tex:{value:null},on:{value:0},box:{value:new T.Vector4(-48,-48,96,96)}}
+const goreStain=window.toroGoreStain={tex:{value:null},on:{value:0},box:{value:new T.Vector4(-48,-48,96,96)}}   // shared through window: the modules do not share a scope
 const coastRadius={value:0},shoreSize={value:0},pads={value:Array.from({length:4},()=>new T.Vector2(1000,1000))},teamCount={value:0},windAction={value:new T.Vector4()},wake={value:new T.Vector3()}
 const poolAtU={value:new T.Vector2(26,0)}   // the lake basin; moved far away in the bowl
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
@@ -2807,7 +2807,8 @@ function waterLight(T,source){
 // Warm paper highlights and a single cool shadow shape, with optional bounce.
 // tinted: character fur that is not white. The warm terminator line, rim and bounce then use the material's own hue instead of the fixed orange-brown, which muddies coloured fur.
 function celLight(shader,tinted=false){
- shader.uniforms.goreTex=goreStain.tex;shader.uniforms.goreOn=goreStain.on;shader.uniforms.goreBox=goreStain.box
+ const goreStain=window.toroGoreStain
+ if(goreStain){shader.uniforms.goreTex=goreStain.tex;shader.uniforms.goreOn=goreStain.on;shader.uniforms.goreBox=goreStain.box}
  shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',`#include <shadowmap_pars_fragment>
 uniform sampler2D goreTex;uniform float goreOn;uniform vec4 goreBox;
 #include <shadowmask_pars_fragment>`).replace('#include <opaque_fragment>',`
@@ -12813,6 +12814,7 @@ function cartGo(name){modeStop();playSolo();cartStart(name)}
 //          head hits that land on the front of the head are moved onto the body.
 // Look: saturated red, a darker crimson outline, and baked-in glossy highlights so it reads as liquid (low roughness). Drops are drawn in the shader, splats and pools are
 // stamp pictures on instanced flat quads, like the dashboard decals idea (a stamp with a soft edge stuck to a surface, fading out).
+const goreStain=window.toroGoreStain   // made in environment.js
 const gore={emit:[],on:false,drops:[],mist:[],splats:[],pools:[],stick:new Map(),nextSplat:0,nextWall:0,walls:[],nextPool:0,ready:false}
 try{gore.on=localStorage.toraGore==='1'}catch{}
 const GORE_DROPS=9000,GORE_MIST=5000,GORE_SPLATS=800,GORE_WALLS=320,GORE_POOLS=24,GORE_SPLAT_LIFE=30,GORE_POOL_LIFE=75,GORE_STICK_MAX=48,GORE_STICK_LIFE=16
