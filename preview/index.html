@@ -859,7 +859,30 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   b.quaternion.setFromEuler(0,a,0);b.team=team;b.spikes=true;b.sleep()
   blocks.push(b)
  }
+ // Waraxe alt (the vault): once it lands near an enemy it locks on and chews at them like the thrown scythe/axe does, then ejects. Same beat, weight and eject as the
+ // thrown axe (fly): .06 s beat, 4.5 weight, one heavy hit at the end.
+ const vaultLocks=new Map(),VAULT_LOCK=.7
+ function vaultLock(dt){
+  for(const [id,l] of vaultLocks){
+   const p=players.get(id),q=players.get(l.victim)
+   if(!p||!q||p.down>clock){vaultLocks.delete(id);continue}   // the victim being stunned by the grind is expected: keep going
+   if(Math.hypot(q.x-p.x,q.z-p.z)>7){vaultLocks.delete(id);continue}   // got away
+   const dir=Math.atan2(q.x-p.x,q.z-p.z)
+   if(clock<l.until){
+    if(clock>=l.beat){l.beat+=.07;knock(l.victim,q,.24*Math.sin(dir),.24*Math.cos(dir),false,false,3.4,0,id,'grind')}
+   }else{
+    knock(l.victim,q,16*Math.sin(dir),16*Math.cos(dir),true,false,15,7,id,'eject');vaultLocks.delete(id)
+   }
+  }
+ }
  function action(id,kind,strength=0,heading,load=0,sweep=null,elevation=0){
+  if(kind==='vault'){   // client: the waraxe vault has landed next to an enemy
+   const p=players.get(id);if(!p||p.down>clock||gear.get(id)!==1)return
+   const q=target(id,{...p,a:Number.isFinite(heading)?heading:p.a,elevation:null},5.5)
+   const victim=q?[...players].find(e=>e[1]===q)?.[0]:null
+   if(victim!=null)vaultLocks.set(id,{victim,until:clock+VAULT_LOCK,beat:clock})
+   return
+  }
   if(sweep!==null&&!validSweep(sweep,gear.get(id),weaponScale(players.get(id)?.cfg)))return
   const p=players.get(id);if(!p||p.down>clock)return
   const {x,y,z,m}=p
@@ -1116,7 +1139,7 @@ const heavyFactor=m=>Math.max(1,(m||1)/MASS_CAP)
   while(backlog>=1/60){tick(1/60);backlog-=1/60}
  }
  function tick(dt){
-  clock+=dt;fly(dt)
+  clock+=dt;fly(dt);vaultLock(dt)
   for(const [a,b] of grabs){
    const p=players.get(a),q=players.get(b)
    if(!p||!q){separate(a);continue}
@@ -6885,6 +6908,16 @@ function impulseForward(v,duration){
  surgeUntil=t+duration
 }
 let strikeTarget=null,swingPitch=0
+// Waraxe alt (the vault): it aims at the best enemy in reach, steers toward them in the air, and on landing locks on for VAULT_LOCK seconds of spinning, grinding hits (the sim
+// does the hits, simulation.js vaultLock), like the thrown scythe/axe. vaultAim: that enemy; vaultFollow: until when the lock lasts.
+let vaultAim=null,vaultFollow=0
+const VAULT_LOCK=.7
+function steerToward(q,speed,dt){
+ const dx=q.x-player.position.x,dz=q.z-player.position.z,d=Math.hypot(dx,dz)
+ if(d<1.1){vel.x*=1-min(1,dt*8);vel.z*=1-min(1,dt*8);return}
+ const k=min(speed,2+d*3)/d
+ vel.x+=(dx*k-vel.x)*min(1,dt*7);vel.z+=(dz*k-vel.z)*min(1,dt*7)
+}
 const SWING_PITCH_SIGN=1
 const intentDir=new V()
 function pickOpponent(range,dir=intentDir){
@@ -6911,7 +6944,11 @@ function beginAlt(){
  attack='';swingRequest=false;swingAge=10;altAt=t;altTick=t;altId=i
  if(i===1||i===2){
   altId=0;clearSpin()
-  if(i===1){axeAirSpent=true;vault={start:t,hit:false,angle:0}}
+  if(i===1){
+   axeAirSpent=true;vault={start:t,hit:false,angle:0}
+   vaultAim=pickOpponent(11)   // the best enemy in front or near the camera's view, not just straight ahead
+   if(vaultAim)player.rotation.y=Math.atan2(vaultAim.x-player.position.x,vaultAim.z-player.position.z)
+  }
   else{action('special');boostUntil=t+.72;altReady=t+.47}
   vy=Math.max(vy,(i===1?13:16)/mass**.2);player.position.y=Math.max(player.position.y,.01);flight=0;jumpAt=t-.075
   swish(i===1?.78:.35);impulseForward(7,.22);tone(110,610,.25)
@@ -6977,6 +7014,8 @@ function spearWindup(hand){
 let sweepHeading=0
 function weaponPose(dt,dir){
  if(!player.position.y&&!vault)axeAirSpent=false
+ if(vaultFollow>t&&vaultAim&&!vault)steerToward(vaultAim,9,dt)   // stay on them while the lock lasts
+ else if(vaultFollow&&vaultFollow<=t&&!vault){vaultFollow=0;vaultAim=null}
  offTrail(sides[1].hand,false)
  const hand=sides[0].hand,i=equipped(),m=meterNow()
  hand.rotation.set(0,0,0);sides[1].hand.rotation.set(0,0,0)
@@ -7070,6 +7109,7 @@ function weaponPose(dt,dir){
   const v=vault,elapsed=t-v.start;X=-.13;Z=.69
   rx=.75-3.55*ease(elapsed/.32);Y+=.55;Z+=.23
   const before=v.angle
+  if(vaultAim&&elapsed>.06)steerToward(vaultAim,13,dt)
   if(v.end==null&&vy<0){
    v.from=before;v.end=t+(vy+Math.sqrt(vy*vy+54*player.position.y))/27
    v.apex=t;v.goal=2*PI*Math.max(Math.ceil(before/(2*PI)),Math.round((before+47*(v.end-t))/(2*PI)))
@@ -7086,6 +7126,10 @@ function weaponPose(dt,dir){
   }
   if(!v.hit&&vy<0&&player.position.y<.7){
    v.hit=true;action('special',1);impactFX(myId,.76)
+   if(vaultAim&&Math.hypot(vaultAim.x-player.position.x,vaultAim.z-player.position.z)<5){
+    action('vault',0,Math.atan2(vaultAim.x-player.position.x,vaultAim.z-player.position.z))
+    vaultFollow=t+VAULT_LOCK;tapUntil=max(tapUntil,t+VAULT_LOCK)   // the axe's own spin plays for the whole lock
+   }else vaultAim=null
   }
   if(!player.position.y&&elapsed>.2){vault=null;altReady=t+.12;surgeUntil=t+.16}
  }else if(i===2||i===3){
@@ -7920,7 +7964,7 @@ window.toroChainDebug={show(length=3,sag=.4,roll=1.2){
  mesh.frustumCulled=false;scene.add(mesh);return count
 }}
 // Debug: lines every weapon up 5 m in front of the camera (rotY turns them, tilt leans them) so shape, faces and pivots can be checked without playing.
-window.toroGearDebug={equip:i=>{sim.equip(myId,i);return i},juice:()=>{modeStop();playSolo();startJuice();return 'juice'},kitchen:()=>{modeStop();playSolo();startKitchen();return 'kitchen'},blast:(dx=0,dy=1.2,dz=4)=>{bombBlast(player.position.clone().add(new V(dx,altitude+dy,dz)));return 'boom'},show(rotY=0,tilt=0,only=-1){
+window.toroGearDebug={equip:i=>{sim.equip(myId,i);return i},alt:()=>{beginAlt();return vault?.start??null},juice:()=>{modeStop();playSolo();startJuice();return 'juice'},kitchen:()=>{modeStop();playSolo();startKitchen();return 'kitchen'},blast:(dx=0,dy=1.2,dz=4)=>{bombBlast(player.position.clone().add(new V(dx,altitude+dy,dz)));return 'boom'},show(rotY=0,tilt=0,only=-1){
  window.toroGearDebug.hide()
  const forward=camera.getWorldDirection(new V()),right=new V().crossVectors(forward,camera.up).normalize(),shown=[]
  toyList.forEach((q,j)=>{
