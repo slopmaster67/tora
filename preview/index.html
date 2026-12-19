@@ -12785,9 +12785,9 @@ function cartGo(name){modeStop();playSolo();cartStart(name)}
 //          head hits that land on the front of the head are moved onto the body.
 // Look: saturated red, a darker crimson outline, and baked-in glossy highlights so it reads as liquid (low roughness). Drops are drawn in the shader, splats and pools are
 // stamp pictures on instanced flat quads, like the dashboard decals idea (a stamp with a soft edge stuck to a surface, fading out).
-const gore={on:false,drops:[],mist:[],splats:[],pools:[],stick:new Map(),nextSplat:0,nextPool:0,ready:false}
+const gore={on:false,drops:[],mist:[],splats:[],pools:[],stick:new Map(),nextSplat:0,nextWall:0,walls:[],nextPool:0,ready:false}
 try{gore.on=localStorage.toraGore==='1'}catch{}
-const GORE_DROPS=360,GORE_MIST=260,GORE_SPLATS=90,GORE_POOLS=16,GORE_SPLAT_LIFE=30,GORE_POOL_LIFE=75,GORE_STICK_MAX=16,GORE_STICK_LIFE=16
+const GORE_DROPS=7000,GORE_MIST=1500,GORE_SPLATS=800,GORE_WALLS=320,GORE_POOLS=24,GORE_SPLAT_LIFE=30,GORE_POOL_LIFE=75,GORE_STICK_MAX=48,GORE_STICK_LIFE=16
 const GORE_RED='#e5001a',GORE_OUTLINE='#5e000f',GORE_LIGHT='#ff6070'
 function goreSet(on){gore.on=!!on;try{localStorage.toraGore=on?'1':'0'}catch{};if(!on)goreClear()}
 function goreClear(){
@@ -12795,6 +12795,7 @@ function goreClear(){
  if(!gore.ready)return
  for(const s of gore.splats)s.age=1e9
  for(const s of gore.pools)s.age=1e9
+ for(const w of gore.walls)w.age=1e9
  gore.points.geometry.setDrawRange(0,0);gore.fog.geometry.setDrawRange(0,0)
  for(const [,list] of gore.stick)for(const s of list)s.mesh.removeFromParent()
  gore.stick.clear()
@@ -12834,7 +12835,7 @@ function goreBuild(){
   return m
  }
  gore.splatTex=goreStamp('splat');gore.poolTex=goreStamp('pool')
- gore.splatMesh=quad(gore.splatTex,GORE_SPLATS);gore.poolMesh=quad(gore.poolTex,GORE_POOLS)
+ gore.splatMesh=quad(gore.splatTex,GORE_SPLATS);gore.wallMesh=new T.InstancedMesh(new T.PlaneGeometry(1,1),gore.splatMesh.material,GORE_WALLS);gore.wallMesh.frustumCulled=false;gore.wallMesh.renderOrder=2;scene.add(gore.wallMesh);{const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<GORE_WALLS;i++){gore.wallMesh.setMatrixAt(i,z);gore.walls.push({age:1e9})}};gore.poolMesh=quad(gore.poolTex,GORE_POOLS)
  for(let i=0;i<GORE_SPLATS;i++)gore.splats.push({age:1e9})
  for(let i=0;i<GORE_POOLS;i++)gore.pools.push({age:1e9})
  const pts=(count,vs,fs)=>{
@@ -12887,27 +12888,34 @@ function goreHit(at,kx,kz,weight,rig,key,heavy){
  if(!gore.ready)goreBuild()
  const len=Math.hypot(kx,kz)||1,dx=kx/len,dz=kz/len
  // SPRAY
- const n=Math.min(44,Math.round(8+weight*30))
+ // 50x the first version: hundreds of tiny drops per hit in a wide fan along the knock plus a burst in every direction, a few big gobs, all with real speed
+ const n=Math.min(520,Math.round(70+weight*330))
  for(let i=0;i<n&&gore.drops.length<GORE_DROPS;i++){
-  const sp=2.5+Math.random()*(5+weight*5),spread=(Math.random()-.5)*1.6,c=Math.cos(spread),s=Math.sin(spread)
-  gore.drops.push({x:at.x+(Math.random()-.5)*.3,y:at.y+.3+Math.random()*.9,z:at.z+(Math.random()-.5)*.3,
-   vx:(dx*c-dz*s)*sp+(Math.random()-.5)*2,vy:1.5+Math.random()*(4+weight*3),vz:(dx*s+dz*c)*sp+(Math.random()-.5)*2,size:.07+Math.random()*.11,life:2.2})
+  const burst=Math.random()<.3,big=Math.random()<.08
+  const sp=3+Math.random()*(9+weight*9),spread=burst?(Math.random()-.5)*6.283:(Math.random()-.5)*2.2,c=Math.cos(spread),s=Math.sin(spread)
+  gore.drops.push({x:at.x+(Math.random()-.5)*.35,y:at.y+.2+Math.random()*1.1,z:at.z+(Math.random()-.5)*.35,
+   vx:(dx*c-dz*s)*sp+(Math.random()-.5)*3,vy:.8+Math.random()*(5+weight*6),vz:(dx*s+dz*c)*sp+(Math.random()-.5)*3,size:big?.09+Math.random()*.09:.025+Math.random()*.045,life:3})
  }
  // MIST: a puff, mostly around the hit point, a bit along the knock
- const mn=Math.min(40,Math.round(6+weight*26))
+ const mn=Math.min(160,Math.round(30+weight*110))
  for(let i=0;i<mn&&gore.mist.length<GORE_MIST;i++){
   const a=Math.random()*6.283,u=Math.random()
   gore.mist.push({x:at.x+Math.cos(a)*.25*u,y:at.y+.4+Math.random()*.9,z:at.z+Math.sin(a)*.25*u,
-   vx:Math.cos(a)*(.6+u*1.6)+dx*1.8,vy:.4+Math.random()*1.3,vz:Math.sin(a)*(.6+u*1.6)+dz*1.8,size:.05+Math.random()*.08,life:.55+Math.random()*.6,age:0})
+   vx:Math.cos(a)*(.6+u*1.6)+dx*1.8,vy:.4+Math.random()*1.3,vz:Math.sin(a)*(.6+u*1.6)+dz*1.8,size:.06+Math.random()*.1,life:.7+Math.random()*.9,age:0})
  }
  // POOL under heavy hits
  const floor=sim.platform(at.x,at.z)
  if(heavy||weight>.85){
-  if(gore.ready)goreSplat(gore.pools,gore.poolMesh,{get i(){return gore.nextPool},set i(v){gore.nextPool=v}},at.x+dx*.3,floor+.09,at.z+dz*.3,1.1+weight*.7,GORE_POOL_LIFE,1.6)
+  for(let k=0;k<3;k++)goreSplat(gore.pools,gore.poolMesh,{get i(){return gore.nextPool},set i(v){gore.nextPool=v}},at.x+dx*(.3+k*.5)+(Math.random()-.5)*.8,floor+.09,at.z+dz*(.3+k*.5)+(Math.random()-.5)*.8,.9+weight*.8+k*.2,GORE_POOL_LIFE,1.6)
+  if(0)goreSplat(gore.pools,gore.poolMesh,{get i(){return gore.nextPool},set i(v){gore.nextPool=v}},at.x+dx*.3,floor+.09,at.z+dz*.3,1.1+weight*.7,GORE_POOL_LIFE,1.6)
  }
  // SPLASH on the body, from the attacker's side (opposite of the knock)
  const from=at.clone().add(new V(-dx*3,1.2+Math.random()*.6,-dz*3))
- for(let i=0,k=1+Math.round(weight*2);i<k;i++)goreStick(rig,from,weight,key)
+ for(let i=0,k=3+Math.round(weight*5);i<k;i++)goreStick(rig,from,weight,key)
+}
+function goreWall(x,y,z,nx,nz,r){
+ const w=gore.walls[gore.nextWall];gore.nextWall=(gore.nextWall+1)%GORE_WALLS
+ w.age=0;w.x=x+nx*.04;w.y=y;w.z=z+nz*.04;w.nx=nx;w.nz=nz;w.r=r;w.rot=Math.random()*6.283;w.life=GORE_SPLAT_LIFE
 }
 function goreFrame(dt){
  if(!gore.ready)return
@@ -12915,10 +12923,16 @@ function goreFrame(dt){
  {
   const pos=gore.points.geometry.attributes.position,size=gore.points.geometry.attributes.size,alpha=gore.points.geometry.attributes.alpha
   for(let i=gore.drops.length-1;i>=0;i--){
-   const d=gore.drops[i];d.vy-=15*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.life-=dt
+   const d=gore.drops[i],ox=d.x,oy=d.y,oz=d.z;d.vy-=15*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.life-=dt
    const floor=sim.platform(d.x,d.z)
+   if(floor>d.y+.05&&sim.platform(ox,oz)<=oy+.05){   // flew into a wall or rock: stick a splat on its face
+    const e=.3,gx=sim.platform(ox+e,oz)-sim.platform(ox-e,oz),gz=sim.platform(ox,oz+e)-sim.platform(ox,oz-e),gl=Math.hypot(gx,gz)
+    let nx=gl>.01?-gx/gl:-d.vx,nz=gl>.01?-gz/gl:-d.vz;const nl=Math.hypot(nx,nz)||1;nx/=nl;nz/=nl
+    if(Math.random()<.7)goreWall(ox,oy,oz,nx,nz,.12+d.size*5+Math.random()*.3)
+    gore.drops.splice(i,1);continue
+   }
    if(d.y<=floor+.02||d.life<=0){
-    if(d.y<=floor+.05&&Math.random()<.45)goreSplat(gore.splats,gore.splatMesh,{get i(){return gore.nextSplat},set i(v){gore.nextSplat=v}},d.x,floor+.08,d.z,.2+d.size*4+Math.random()*.25,GORE_SPLAT_LIFE,.12)
+    if(d.y<=floor+.05&&Math.random()<.55)goreSplat(gore.splats,gore.splatMesh,{get i(){return gore.nextSplat},set i(v){gore.nextSplat=v}},d.x,floor+.08,d.z,.1+d.size*3.5+Math.random()*.2,GORE_SPLAT_LIFE,.12)
     gore.drops.splice(i,1)
    }
   }
@@ -12948,6 +12962,17 @@ function goreFrame(dt){
    mesh.setMatrixAt(i,m.compose(p,q,sc));dirty=true
   }
   if(dirty)mesh.instanceMatrix.needsUpdate=true
+ }
+ {
+  const m4=new T.Matrix4(),qa=new T.Quaternion(),qb=new T.Quaternion(),pp=new V(),ss=new V(),fwd=new V(0,0,1),nn=new V();let dirty=false
+  for(let i=0;i<GORE_WALLS;i++){
+   const w=gore.walls[i];if(w.age>1e8)continue;w.age+=dt
+   const k=w.age<w.life-6?1:Math.max(0,(w.life-w.age)/6)
+   if(k<=0){w.age=1e9;gore.wallMesh.setMatrixAt(i,m4.makeScale(0,0,0));dirty=true;continue}
+   qa.setFromUnitVectors(fwd,nn.set(w.nx,0,w.nz));qb.setFromAxisAngle(fwd,w.rot);qa.multiply(qb)
+   ss.setScalar(w.r*(.35+.65*Math.min(1,w.age/.15))*(.6+.4*k));gore.wallMesh.setMatrixAt(i,m4.compose(pp.set(w.x,w.y,w.z),qa,ss));dirty=true
+  }
+  if(dirty)gore.wallMesh.instanceMatrix.needsUpdate=true
  }
  run(gore.splats,gore.splatMesh,6);run(gore.pools,gore.poolMesh,10)
  // body stickers: fade out
