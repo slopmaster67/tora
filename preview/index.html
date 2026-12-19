@@ -2806,7 +2806,7 @@ function waterLight(T,source){
 
 // Warm paper highlights and a single cool shadow shape, with optional bounce.
 // tinted: character fur that is not white. The warm terminator line, rim and bounce then use the material's own hue instead of the fixed orange-brown, which muddies coloured fur.
-function celLight(shader,tinted=false){
+function celLight(shader,tinted=false,noStain=false){
  const goreStain=window.toroGoreStain
  if(goreStain){shader.uniforms.goreTex=goreStain.tex;shader.uniforms.goreOn=goreStain.on;shader.uniforms.goreBox=goreStain.box}
  shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',`#include <shadowmap_pars_fragment>
@@ -2848,7 +2848,7 @@ ${tinted?`
  outgoingLight+=diffuseColor.rgb*vec3(.125,.11,.045)*max(0.,-wn.y)*(1.-sun);
  `}
  // Blood stains on the ground, rocks and the Toro's feet: the top-down stain map from client/gore.js, on surfaces that face up (walls get their own splats)
- if(goreOn>.5&&wn.y>.35){
+ if(${noStain?'false':'goreOn>.5'}&&wn.y>.35){
   vec3 gwp=cameraPosition+(-vViewPosition)*mat3(viewMatrix);
   vec2 gu=(gwp.xz-goreBox.xy)/goreBox.zw;
   if(gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.){vec4 gb=texture2D(goreTex,gu);outgoingLight=mix(outgoingLight,gb.rgb*(.62+.38*sun),gb.a*smoothstep(.35,.7,wn.y));}
@@ -6563,14 +6563,14 @@ function toggleLight(){
 function updateLight(){
  const roots=[player,ruins,ball,drops,...Array.from(trainees.values(),d=>d.rig),...Array.from(remote.values(),g=>g.root)]
  const characters=new Set([player,...Array.from(trainees.values(),d=>d.rig),...Array.from(remote.values(),g=>g.root)])
- const tintedLight=shader=>celLight(shader,true)
+ const tintedLight=shader=>celLight(shader,true,true),charLight=shader=>celLight(shader,false,true)   // characters do not take the ground's blood stain (they get body stickers)
  // Patches each standard material once per mode. Runs every frame over every mesh, so it allocates nothing (no per-mesh arrays or closures).
  const patch=(m,root)=>{
   if(!m?.isMeshStandardMaterial||m.userData.bounce===ultra)return
   // Coloured character materials get the hue-following light; white keeps the original warm line. A material whose colour
   // comes from a picture (userData.tinted, e.g. the Sondars) is white in m.color but needs the hue-following light too.
   const {r,g,b}=m.color,top=max(r,g,b),tint=m.userData.tinted||characters.has(root)&&!((top-min(r,g,b))/max(top,.001)<.1&&top>.85)
-  m.userData.bounce=ultra;m.onBeforeCompile=tint?tintedLight:celLight;m.needsUpdate=true
+  m.userData.bounce=ultra;m.onBeforeCompile=characters.has(root)?(tint?tintedLight:charLight):tint?tintedLight:celLight;m.needsUpdate=true
  }
  for(const root of roots)root.traverse(o=>{
   const m=o.material
